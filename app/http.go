@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbaragiola/gomar/app/frontendembed"
+
+	"github.com/mbaragiola/gomar/app/internal/mcpclient"
 )
 
 type app struct {
@@ -286,6 +288,9 @@ func (a *app) composeRoutes(observe func(method, pattern string)) http.Handler {
 	a.registerNativeSignup(handleFunc, addAPI, frontend)
 	a.registerKnowledge(addAPI)
 	a.registerPOS(addAPI)
+	if a.enablePOS {
+		addAPI(mcpclient.POSReceiptPage, http.MethodGet, a.protectedWithCache(a.posInternalReceiptPage, true))
+	}
 	a.registerDelivery(addAPI)
 	a.registerStock(addAPI, a.enablePOS && a.enableStock)
 	a.registerMCP(addAPI)

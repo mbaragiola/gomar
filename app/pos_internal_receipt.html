@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recibo interno · Gomar</title>
+<style>
+body { margin: 0; font: 1rem/1.45 system-ui, sans-serif; color: #18201d; background: #fff; }
+main { max-inline-size: 35rem; margin-inline: auto; padding: 1rem; overflow-wrap: anywhere; }
+h1 { margin: 0; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: .4rem .25rem; border-bottom: 1px solid #bbb; }
+th:last-child, td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+button { font: inherit; min-height: 44px; padding-inline: 1rem; }
+@media print { .screen-only { display: none; } main { padding: 0; } tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Recibo interno</h1>
+  <p><strong>Documento no válido como factura</strong></p>
+  <p>{{.Entity}} · {{.Outlet}}<br>Venta {{.SaleID}}<br>Registrada en Gomar: {{.Recorded}} (Buenos Aires)</p>
+  <table>
+    <thead><tr><th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Subtotal</th></tr></thead>
+    <tbody>{{range .Lines}}<tr><td>{{.Name}}</td><td>{{.Quantity}}</td><td>{{money .Subtotal}}</td></tr>{{end}}</tbody>
+  </table>
+  <p><strong>Total: {{money .Total}} ARS</strong><br>Medio de pago registrado: {{.Method}}</p>
+  <button id="print" class="screen-only" type="button">Imprimir recibo</button>
+</main>
+<script>{{printScript}}</script>
+</body>
+</html>

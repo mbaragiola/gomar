@@ -737,7 +737,7 @@ onUnmounted(() => {
           <button class="primary" type="button" :disabled="saving || verifying || loadingHistory || !!reviewingSale || tableCartLocked" @click="complete">Confirmar y guardar venta</button>
           <button type="button" :disabled="saving" @click="needsConfirm = false">Volver sin guardar</button>
         </div>
-        <small>Cobrá por fuera de Gomar. Este registro no verifica ni procesa pagos ni emite un comprobante fiscal.</small>
+        <small>Cobrá por fuera de Gomar. Cuando la venta se sincronice, podés imprimir un recibo interno desde Ventas de esta caja.</small>
       </section>
       <section v-if="prebillOpen && prebill" class="card gomar-feature pos-prebill-preview" aria-labelledby="pos-prebill-heading">
         <div ref="prebillPaper" class="pos-prebill-paper">
@@ -799,6 +799,8 @@ onUnmounted(() => {
                 {{ reviewOutcome.state === 'conflict' ? 'Gomar registró una venta distinta con esta referencia.' : 'No se pudo confirmar qué registró Gomar.' }}
               </p>
             </div>
+            <a v-if="sale.status === 'synced' && online" :href="`/caja/recibos/${sale.entity}/${sale.outlet}/${sale.id}`"
+              target="_blank" rel="noopener">Ver recibo interno</a>
             <div v-if="sale.status === 'synced' && grant.tillTimeV1">
               Referencia: <a :href="saleTimeHandoff(sale)" target="_blank" rel="noopener">{{ sale.id }}</a>
             </div>

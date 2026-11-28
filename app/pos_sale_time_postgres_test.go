@@ -55,7 +55,11 @@ func TestPostgresPOSSaleTimeAcrossLocalMonthAndScopedReplay(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
-		if rec.Code != status || rec.Header().Get("Cache-Control") != "no-store" {
+		cache := "no-store"
+		if strings.HasPrefix(path, "/caja/recibos/") {
+			cache = "private, no-store"
+		}
+		if rec.Code != status || rec.Header().Get("Cache-Control") != cache {
 			t.Fatalf("%s %s: HTTP %d (want %d), cache %q, body %s", method, path, rec.Code, status, rec.Header().Get("Cache-Control"), rec.Body)
 		}
 		if status >= 400 && (strings.Contains(rec.Body.String(), "02:58") || strings.Contains(rec.Body.String(), "03:07") ||
@@ -143,6 +147,29 @@ func TestPostgresPOSSaleTimeAcrossLocalMonthAndScopedReplay(t *testing.T) {
 	api(http.MethodGet, recovery, "", nil, creds, 401)
 	api(http.MethodGet, "/api/v1/entities/1/outlets/2/pos"+recoveryPrefix+saleA, "", cashier, "", 404)
 	api(http.MethodGet, "/api/v1/entities/2/outlets/3/pos"+recoveryPrefix+saleA, "", cashier, "", 404)
+
+	printURL := "/caja/recibos/1/1/" + saleA
+	printed := api(http.MethodGet, printURL, "", cashier, "", 200)
+	for _, label := range []string{"Recibo interno", "Documento no válido como factura", "Pan de prueba", "Centro", "$ 3000,00 ARS", "Efectivo"} {
+		if !strings.Contains(printed, label) {
+			t.Errorf("printable receipt is missing %q", label)
+		}
+	}
+	api(http.MethodGet, printURL, "", nil, creds, 401)
+	api(http.MethodGet, printURL, "", other, "", 404)
+	api(http.MethodGet, printURL, "", reader, "", 403)
+	api(http.MethodGet, printURL+"?try=1", "", cashier, "", 422)
+	api(http.MethodGet, "/caja/recibos/1/2/"+saleA, "", cashier, "", 404)
+	api(http.MethodGet, "/caja/recibos/2/3/"+saleA, "", cashier, "", 404)
+	api(http.MethodGet, "/caja/recibos/1/1/92000000-0000-4000-8000-000000000003", "", cashier, "", 404)
+	const receiptMCP = "/api/v1/mcp/entities/1/outlets/1/pos-receipts/"
+	mcpPrint := api(http.MethodGet, receiptMCP+saleA, "", nil, creds, 200)
+	if strings.TrimSpace(mcpPrint) != fmt.Sprintf(`{"handoff_url":%q}`, printURL) {
+		t.Fatalf("expected a link alone, got %s", mcpPrint)
+	}
+	api(http.MethodGet, receiptMCP+saleA, "", nil, token(other, `{"entity_id":1,"outlet_id":1}`), 404)
+	api(http.MethodGet, receiptMCP+saleA, "", nil, token(reader, `{"entity_id":1,"outlet_id":1}`), 403)
+	api(http.MethodGet, receiptMCP+saleA, "", nil, token(cashier, `{"entity_id":1}`), 404)
 
 	nativeA := api(http.MethodGet, native+"/sale-times/"+saleA, "", cashier, "", 200)
 	if mcpA := api(http.MethodGet, mcpBase+saleA, "", nil, creds, 200); mcpA != nativeA {

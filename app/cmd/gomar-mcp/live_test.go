@@ -17,7 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const liveReadToolCount = 44
+const liveReadToolCount = 45
 
 func TestDocumentedLiveReadToolCount(t *testing.T) {
 	raw, err := os.ReadFile("../../MCP-COVERAGE.md")
@@ -55,6 +55,11 @@ func TestLiveStdioScopedTools(t *testing.T) {
 				t.Errorf("incorrect sales query: %s", r.URL.RawQuery)
 			}
 			_, _ = io.WriteString(w, `{"period":"this_month","timezone":"America/Argentina/Buenos_Aires","from":"2026-11-01T00:00:00-03:00","to":"2026-12-01T00:00:00-03:00","currency":"ARS","sale_count":1,"total_minor":1050,"outlets":[{"id":10,"name":"Centro","sale_count":1,"total_minor":1050}]}`)
+		case "/api/v1/mcp/entities/20/outlets/10/pos-receipts/" + saleID:
+			_, _ = io.WriteString(w, `{"handoff_url":"/caja/recibos/20/10/`+saleID+`","private":"`+secret+`"}`)
+		case "/api/v1/mcp/entities/20/outlets/11/pos-receipts/" + saleID:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, secret)
 		case "/api/v1/mcp/entities/20/outlets/10/pos-sale-times/" + saleID:
 			_, _ = io.WriteString(w, `{"request_id":"`+saleID+`","registered_at_utc":"2026-12-01T03:07:00Z","till_reported_at_utc":"2026-12-01T02:58:00Z","till_time_status":"unverified","handoff_url":"/pos#entity=20&outlet=10&venta=`+saleID+`","private":"`+secret+`"}`)
 		case "/api/v1/mcp/entities/20/outlets/11/pos-sale-times/" + saleID,
@@ -252,6 +257,8 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		{"gomar_open_sales_export", map[string]any{"entity_id": 20, "outlet_id": 11}, "permisos", true},
 		{"gomar_open_sales_export", map[string]any{"entity_id": 20, "outlet_id": 12}, "permisos", true},
 		{"gomar_open_sales_export", map[string]any{"entity_id": 21, "outlet_id": 10}, "permisos", true},
+		{"gomar_open_pos_receipt", map[string]any{"entity_id": 20, "outlet_id": 10, "request_id": saleID}, `"handoff_url":"/caja/recibos/20/10/` + saleID + `"`, false},
+		{"gomar_open_pos_receipt", map[string]any{"entity_id": 20, "outlet_id": 11, "request_id": saleID}, "[gomar:scope_unavailable]", true},
 		{"gomar_read_pos_sale_time", map[string]any{"entity_id": 20, "outlet_id": 10, "request_id": saleID}, `"till_reported_at_utc":"2026-12-01T02:58:00Z"`, false},
 		{"gomar_read_pos_sale_time", map[string]any{"entity_id": 20, "outlet_id": 11, "request_id": saleID}, "[gomar:scope_unavailable]", true},
 		{"gomar_read_pos_sale_time", map[string]any{"entity_id": 21, "outlet_id": 10, "request_id": saleID}, "permisos", true},
