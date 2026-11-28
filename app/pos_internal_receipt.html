@@ -25,7 +25,7 @@ button { font: inherit; min-height: 44px; padding-inline: 1rem; }
     <tbody>{{range .Lines}}<tr><td>{{.Name}}</td><td>{{.Quantity}}</td><td>{{money .Subtotal}}</td></tr>{{end}}</tbody>
   </table>
   <p><strong>Total: {{money .Total}} ARS</strong><br>Medio de pago registrado: {{.Method}}</p>
-  <button id="print" class="screen-only" type="button">Imprimir recibo</button>
+  <button id="print" class="screen-only" type="button">Imprimir recibo interno</button>
 </main>
 <script>{{printScript}}</script>
 </body>
