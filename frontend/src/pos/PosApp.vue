@@ -808,8 +808,12 @@ onUnmounted(() => {
                 {{ reviewOutcome.state === 'conflict' ? 'Gomar registró una venta distinta con esta referencia.' : 'No se pudo confirmar qué registró Gomar.' }}
               </p>
             </div>
-            <a v-if="sale.status === 'synced' && online" :href="receiptURL(sale)"
-              target="_blank" rel="noopener">Ver recibo interno</a>
+            <a
+              v-if="sale.status === 'synced' && online"
+              :href="receiptURL(sale)"
+              target="_blank"
+              rel="noopener"
+            >Ver recibo interno</a>
             <div v-else-if="sale.status === 'pending'">El recibo se habilita cuando la venta se sincronice.</div>
             <div v-else-if="sale.status === 'synced'">Conectate para abrir el recibo.</div>
             <div v-if="sale.status === 'synced' && grant.tillTimeV1">
