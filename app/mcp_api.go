@@ -66,6 +66,7 @@ func (a *app) registerMCP(add func(string, string, http.HandlerFunc)) {
 	if a.enablePOS {
 		add("/api/v1/mcp/entities/{entity}/sales-summary", http.MethodGet, a.mcpRead(a.mcpSalesSummary))
 		add(mcpWorkspaceBase+"/pos-sale-times/{request}", http.MethodGet, a.mcpRead(a.mcpPOSSaleTime))
+		add(mcpWorkspaceBase+"/pos-receipts/{request}", http.MethodGet, a.mcpRead(a.mcpPOSReceiptHandoff))
 		if a.enablePOSTableChecks {
 			add(mcpWorkspaceBase+"/pos-table-checks/{table}", http.MethodGet, a.mcpRead(a.mcpPOSTableCheck))
 		}

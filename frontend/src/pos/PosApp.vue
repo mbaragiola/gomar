@@ -43,6 +43,11 @@ const entity = ref(0)
 const outlet = ref(0)
 const grant = ref<Grant | null>(null)
 const recorded = ref<Sale[]>([])
+const lastSavedSale = ref('')
+const lastReceipt = computed(() => online.value
+  ? recorded.value.find((sale) => sale.id === lastSavedSale.value && sale.status === 'synced')
+  : undefined)
+const receiptURL = (sale: Sale) => `/caja/recibos/${sale.entity}/${sale.outlet}/${sale.id}`
 const historyCursor = ref<SalesCursor>()
 const nextHistoryCursor = ref<SalesCursor>()
 const loadingHistory = ref(false)
@@ -102,6 +107,7 @@ function clearView() {
   epoch++
   grant.value = null
   recorded.value = []
+  lastSavedSale.value = ''
   historyCursor.value = nextHistoryCursor.value = undefined
   loadingHistory.value = false
   reviewingSale.value = ''
@@ -469,11 +475,13 @@ async function complete() {
   saving.value = true
   error.value = ''
   notice.value = ''
+  lastSavedSale.value = ''
   const token = epoch
   try {
     const sale = await enqueue(current, new Map(basket.value), crypto.randomUUID(), Date.now(), method)
     if (token !== epoch) return
     recorded.value = [...recorded.value, sale]
+    lastSavedSale.value = sale.id
     resetCart()
     notice.value = 'Venta guardada en este dispositivo. No es un comprobante fiscal.'
   } catch (err) {
@@ -737,7 +745,8 @@ onUnmounted(() => {
           <button class="primary" type="button" :disabled="saving || verifying || loadingHistory || !!reviewingSale || tableCartLocked" @click="complete">Confirmar y guardar venta</button>
           <button type="button" :disabled="saving" @click="needsConfirm = false">Volver sin guardar</button>
         </div>
-        <small>Cobrá por fuera de Gomar. Este registro no verifica ni procesa pagos ni emite un comprobante fiscal.</small>
+        <a v-if="lastReceipt" :href="receiptURL(lastReceipt)" target="_blank" rel="noopener">Ver recibo de la última venta</a>
+        <small>Cobrá por fuera de Gomar. Podés imprimir un recibo interno cuando la venta se sincronice.</small>
       </section>
       <section v-if="prebillOpen && prebill" class="card gomar-feature pos-prebill-preview" aria-labelledby="pos-prebill-heading">
         <div ref="prebillPaper" class="pos-prebill-paper">
@@ -799,6 +808,14 @@ onUnmounted(() => {
                 {{ reviewOutcome.state === 'conflict' ? 'Gomar registró una venta distinta con esta referencia.' : 'No se pudo confirmar qué registró Gomar.' }}
               </p>
             </div>
+            <a
+              v-if="sale.status === 'synced' && online"
+              :href="receiptURL(sale)"
+              target="_blank"
+              rel="noopener"
+            >Ver recibo interno</a>
+            <div v-else-if="sale.status === 'pending'">El recibo se habilita cuando la venta se sincronice.</div>
+            <div v-else-if="sale.status === 'synced'">Conectate para abrir el recibo.</div>
             <div v-if="sale.status === 'synced' && grant.tillTimeV1">
               Referencia: <a :href="saleTimeHandoff(sale)" target="_blank" rel="noopener">{{ sale.id }}</a>
             </div>

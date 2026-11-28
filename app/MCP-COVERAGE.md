@@ -20,7 +20,7 @@ For everyday examples, see the [Spanish prompt guide](MCP-GUIA-DE-CONSULTAS.md).
 | Reconciliation | Scoped counts, paged run list, metadata and setup by ID and a read-only close eligibility check; propose one empty single-outlet draft | Native only: private files, source rows, preparing matches, decisions and closing review. Setup metadata does not prove readiness. |
 | Reservations and menus | Daily counts, setup flags, one exact configured future start and one numbered table check, staff queue and detail, public candidate times, published menu metadata; propose confirmation or cancellation of an existing request and prepare a table, future slot, or fixed informational cancellation notice for an existing disabled venue | Native only: public booking, guest and contact details, custom venue settings and enablement, actual menu files and publication. Preparation never enables or books anything. |
 
-The packaged live server registers 44 baseline read tools. Discovery does not
+The packaged live server registers 45 baseline read tools. Discovery does not
 guarantee access: app flags and current permissions determine which queries
 can run. There are also 26 distinct opt-in proposal actions, not 26
 simultaneous writes. Of those, 22 are named actions and four use distinct older
@@ -702,3 +702,19 @@ and permission on each action and binds confirmation to the original
 requester and exact file digest. The native page keeps the CSV, sales rows,
 digest, and confirmation out of MCP. Preparing a CSV is insufficient to
 record receipt.
+
+### Recibo interno de Caja
+
+`gomar_open_pos_receipt` returns the native print link for an exact,
+server-recorded sale. It requires the original cashier, a current selling
+role, and an MCP credential pinned to the same active outlet. The browser
+requires its own signed-in session and checks the same sale and outlet
+again. Pending offline sales, a different cashier, and sales outside that
+scope do not yield a link.
+
+The receipt shows the amounts and historical product revisions recorded by
+Gomar. Printing stays native because the browser handles the output and
+printer. The tool returns no receipt contents, and opening or printing the
+receipt makes no change. Fiscal issuance remains separate. A table prebill
+shows an open account, while this receipt records a completed POS sale.
+[ARCA lists receipts that do not replace a fiscal invoice](https://www.arca.gob.ar/facturacion/comprobantes/).
