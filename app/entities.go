@@ -305,7 +305,11 @@ func (a *app) entities(w http.ResponseWriter, r *http.Request, u user) error {
 			entry.Capabilities = append(slices.Clone(entry.Capabilities), "read_delivery_orders")
 			slices.Sort(entry.Capabilities)
 		}
-		if a.enablePOS && a.enableStock && slices.Contains([]string{"administration", "purchasing", "accounting"}, entry.Role) {
+		if a.enablePOS && posSellingRole(entry.Role) {
+			entry.Capabilities = append(slices.Clone(entry.Capabilities), "sell_pos")
+			slices.Sort(entry.Capabilities)
+		}
+		if a.enablePOS && a.enableStock && posSellingRole(entry.Role) {
 			entry.Capabilities = append(slices.Clone(entry.Capabilities), "read_pos_stock")
 			slices.Sort(entry.Capabilities)
 		}

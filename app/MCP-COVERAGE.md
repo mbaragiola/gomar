@@ -727,3 +727,25 @@ it advertises only Google when the explicit Google-only mode is configured.
 MCP does not acquire OAuth credentials or recovery cookies. Issue a scoped
 MCP access key through the existing Gomar flow after an ordinary authorized
 browser login. Gomar's current role and outlet grants still apply.
+
+### Standard workspace links
+
+The web dashboard shows the regular authenticated entity and outlet
+discovery, then offers Caja only for an active granted outlet and a current
+selling role when POS is enabled. The optional `/?entidad=<id>&local=<id>`
+and `/pos?entidad=<id>&local=<id>` pairs are navigation hints, not
+credentials or authority. The browser verifies both against current
+discovery; a missing pair never silently opens another business or shift.
+The pair is a tab-local presentation hint only; it is not bound to the
+OAuth state or treated as part of login. The regular provider flow still
+controls login. A linked Caja verifies its current signed-in actor and
+branch online before reading or restoring a saved shift. The ordinary
+Caja link is the explicit existing offline workflow.
+The tab-only hint does not persist any identity, guest, checkout, or
+invoice information.
+
+Choosing a browser context, launching Google and managing an offline Caja
+shift are native-only. Packaged MCP already supports scoped workspace
+discovery and authorized POS reads/proposals through its existing grant
+and validation. This UI adds no new MCP credential, route, tool, write
+permission, or POS grant.

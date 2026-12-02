@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
 
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean; beforeRedirect?: () => boolean }>()
 const emit = defineEmits<{
   busy: [value: boolean]
   options: [value: { passwordEnabled: boolean; recoveryEnabled: boolean; employeeEnabled: boolean }]
@@ -90,7 +90,9 @@ async function start(provider: Provider) {
     })
     if (lifetime.signal.aborted) return
     if (attempt !== navigation) return
-    window.location.assign(pinnedAuthorization(provider, result.authorization_url))
+    const target = pinnedAuthorization(provider, result.authorization_url)
+    if (props.beforeRedirect && !props.beforeRedirect()) throw new Error('workspace could not be retained')
+    window.location.assign(target)
   } catch {
     if (!lifetime.signal.aborted && attempt === navigation) {
       error.value = 'No pude iniciar sesión con esa cuenta. Volvé a intentarlo.'

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { lockOfflinePOS } from './pos/storage'
+import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, workspaceHref } from './workspace-selection'
+import type { WorkspaceEntry } from './workspace-selection'
 import { ApiError, download, observeSessionRejection, request } from './api'
 import { beginSignOut, completeSignOut, isPendingSignOut, pendingSignOut, withSignOutLock } from './session-revocation'
 import { draftAttachmentHandoffHref, draftHandoffPrefix, parseDraftAttachmentHandoff } from './document-attachment-handoff'
@@ -47,6 +49,16 @@ const busy = ref(false)
 const error = ref('')
 const username = ref('')
 const entities = ref<Entity[]>([])
+const workspaceEntry = ref<WorkspaceEntry>(initialWorkspaceEntry(window))
+const workspaceDenied = ref(false)
+const workspaceRetentionError = ref(false)
+function keepWorkspaceForProvider() {
+  const target = workspaceEntry.value
+  if (!target || target === 'invalid') return true
+  workspaceRetentionError.value = !carryWorkspaceEntry(window, target)
+  return !workspaceRetentionError.value
+}
+
 const outlets = ref<Outlet[]>([])
 const suppliers = ref<Supplier[]>([])
 const documents = ref<Document[]>([])
@@ -146,6 +158,7 @@ const canManageDrafts = computed(() => hasCapability('manage_draft_documents'))
 const canReview = computed(() => hasCapability('review_documents'))
 const canDownload = computed(() => hasCapability('download_attachments'))
 const canManageSuppliers = computed(() => hasCapability('manage_suppliers'))
+const canSellAtSelectedOutlet = computed(() => hasCapability('sell_pos') && hasOutlet.value)
 const canReadStock = computed(() => hasCapability('read_pos_stock'))
 const canReadDelivery = computed(() => hasCapability('read_delivery_orders'))
 const canReviewDocumentProposals = computed(() => hasCapability('mcp_document_proposals'))
@@ -422,6 +435,10 @@ async function signIn() {
 
 function endLocalSession() {
   clearHandoffLocation()
+  clearWorkspaceEntry(window)
+  workspaceEntry.value = undefined
+  workspaceDenied.value = false
+  workspaceRetentionError.value = false
   employeeSignIn.value = false
   providerSignInBusy.value = false
   signInOptions.value = null
@@ -466,8 +483,48 @@ async function loadEntities(sessionToken: number) {
   const values = await request<Entity[]>('/entities')
   if (!sessionIsCurrent(sessionToken)) return
   entities.value = values
+  const target = workspaceEntry.value
+  if (target) {
+    workspaceDenied.value = true
+    if (target === 'invalid' || !values.some(item => item.id === target.entity)) return
+    selectedEntityId.value = target.entity
+    try {
+      if (!await loadContext(sessionToken, false, target.outlet) || !sessionIsCurrent(sessionToken)) return
+    } catch (value) {
+      if (value instanceof ApiError && (value.status === 403 || value.status === 404)) return
+      throw value
+    }
+    workspaceDenied.value = false
+    clearWorkspaceEntry(window)
+    window.history.replaceState(window.history.state, '', workspaceHref(target))
+    return
+  }
+  workspaceDenied.value = false
   selectedEntityId.value = entities.value[0]?.id ?? null
   if (selectedEntityId.value) await loadContext(sessionToken, false)
+}
+
+async function openAllWorkspaces() {
+  clearWorkspaceEntry(window)
+  workspaceEntry.value = undefined
+  workspaceDenied.value = false
+  workspaceRetentionError.value = false
+  if (!authenticated.value) return
+  const sessionToken = sessionGeneration
+  try { await loadEntities(sessionToken) }
+  catch (value) { if (sessionIsCurrent(sessionToken)) showError(value) }
+}
+
+async function selectWorkspace(entity: number) {
+  if (!entities.value.some(item => item.id === entity) || entity === selectedEntityId.value) return
+  selectedEntityId.value = entity
+  await changeEntity()
+}
+
+async function selectCurrentOutlet(outlet: number) {
+  if (!outlets.value.some(item => item.id === outlet) || outlet === selectedOutletId.value) return
+  selectedOutletId.value = outlet
+  await changeOutlet()
 }
 
 async function loadContext(sessionToken = sessionGeneration, resetBusy = true, preferredOutlet?: number) {
@@ -475,14 +532,14 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
   clearContextState(resetBusy)
   error.value = ''
   const entityId = selectedEntityId.value
-  if (!entityId) return
+  if (!entityId) return false
   const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`)
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return
-  if (preferredOutlet !== undefined && !nextOutlets.some(outlet => outlet.id === preferredOutlet)) return
+  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
+  if (preferredOutlet !== undefined && !nextOutlets.some(outlet => outlet.id === preferredOutlet)) return false
   const nextSuppliers = nextOutlets.length
     ? await request<Supplier[]>(`/entities/${entityId}/suppliers`)
     : []
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return
+  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
   outlets.value = nextOutlets
   suppliers.value = nextSuppliers
   let nextOcrConfig: OcrConfig
@@ -497,7 +554,7 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
       mensaje: 'OCR no está habilitado, aprobado o configurado. Cargá los datos a mano y después adjuntá el archivo.',
     }
   }
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return
+  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
   if (nextOcrConfig.version_aviso !== ocrConfig.value.version_aviso) {
     ocrDisclosureAcceptedVersion.value = null
   }
@@ -506,6 +563,7 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
   documentForm.supplier_id = suppliers.value[0]?.id ?? 0
   documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
   await loadDocuments(sessionToken, contextToken)
+  return contextIsCurrent(sessionToken, contextToken, entityId)
 }
 
 async function loadManagement(sessionToken = sessionGeneration, contextToken = contextGeneration) {
@@ -778,6 +836,8 @@ async function exitDraftQueue() {
 
 async function changeEntity() {
   clearHandoffLocation()
+  clearWorkspaceEntry(window)
+  workspaceEntry.value = undefined
   const sessionToken = sessionGeneration
   try {
     await loadContext(sessionToken)
@@ -787,6 +847,8 @@ async function changeEntity() {
 }
 
 async function changeOutlet() {
+  clearWorkspaceEntry(window)
+  workspaceEntry.value = undefined
   selectStaffView('documents')
   const contextToken = ++contextGeneration
   clearDocumentState()
@@ -1606,6 +1668,14 @@ onBeforeUnmount(() => {
     </section>
   </main>
 
+  <main v-else-if="workspaceEntry === 'invalid'" class="login-page">
+    <section class="login-card">
+      <h1>Este local no está disponible</h1>
+      <p>Revisá el enlace o entrá desde tus negocios.</p>
+      <button class="primary" type="button" @click="openAllWorkspaces">Ver mis negocios</button>
+    </section>
+  </main>
+
   <main v-else-if="!authenticated" class="login-page">
     <section class="login-card">
       <div class="appearance-toolbar"><ThemeSelect /><InstallApp /></div>
@@ -1613,7 +1683,9 @@ onBeforeUnmount(() => {
       <p class="eyebrow">GOMAR</p>
       <h1>Registro de compras</h1>
       <p class="muted">{{ signInOptions?.passwordEnabled === false ? 'Ingresá con una de las cuentas habilitadas.' : 'Ingresá con tu cuenta asignada. No hay registro público.' }}</p>
-      <ProviderSignIn v-show="!employeeSignIn" :disabled="busy || employeeSignIn" @busy="providerSignInBusy = $event" @options="receiveSignInOptions" />
+      <ProviderSignIn v-show="!employeeSignIn" :disabled="busy || employeeSignIn" :before-redirect="keepWorkspaceForProvider" @busy="providerSignInBusy = $event" @options="receiveSignInOptions" />
+      <p v-if="workspaceRetentionError" class="error" role="alert">No pudimos conservar el local en esta pestaña. Permití el almacenamiento del sitio o entrá desde tus negocios.</p>
+      <button v-if="workspaceRetentionError" type="button" class="text-button" @click="openAllWorkspaces">Ver mis negocios</button>
       <EmployeeSignIn v-if="employeeSignIn && signInOptions?.employeeEnabled" @cancel="employeeSignIn = false" @authenticated="initialize" />
       <button v-if="signInOptions?.employeeEnabled && !employeeSignIn" type="button" class="secondary" :disabled="providerSignInBusy || busy" @click="employeeSignIn = true">Ingresar como empleado</button>
       <form v-if="signInOptions?.passwordEnabled && !employeeSignIn" class="stack" @submit.prevent="signIn">
@@ -1628,12 +1700,37 @@ onBeforeUnmount(() => {
 
   <div v-else class="app-shell">
     <header class="topbar">
-      <div><span class="brand-mark small">G</span><strong>Gomar · Compras</strong></div>
+      <div><span class="brand-mark small">G</span><strong>Gomar</strong></div>
       <div class="session"><span>{{ username }}</span><ThemeSelect /><InstallApp /><button class="text-button" @click="signOut">Cerrar sesión</button></div>
     </header>
 
     <main class="workspace">
-      <section v-if="entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
+      <section v-if="workspaceDenied" class="card staff-entry" aria-labelledby="unavailable-workspace">
+        <h1 id="unavailable-workspace">Este local no está disponible</h1>
+        <p>No pudimos abrir el negocio y el local de este enlace con tu cuenta.</p>
+        <button class="primary" type="button" @click="openAllWorkspaces">Ver mis negocios</button>
+      </section>
+      <details v-if="!workspaceDenied && entities.length" class="card staff-entry" open>
+        <summary>Mis negocios y locales</summary>
+        <ul class="staff-entry-list" aria-label="Negocios autorizados">
+          <li v-for="entity in entities" :key="entity.id">
+            <button
+              type="button" class="secondary" :aria-current="entity.id === selectedEntityId ? 'true' : undefined"
+              @click="selectWorkspace(entity.id)"
+            >{{ entity.nombre }}</button>
+          </li>
+        </ul>
+        <ul v-if="outlets.length" class="staff-entry-list" aria-label="Locales autorizados del negocio seleccionado">
+          <li v-for="outlet in outlets" :key="outlet.id">
+            <button
+              type="button" class="secondary" :aria-current="outlet.id === selectedOutletId ? 'true' : undefined"
+              @click="selectCurrentOutlet(outlet.id)"
+            >{{ outlet.nombre }}</button>
+          </li>
+        </ul>
+        <p v-else-if="currentEntity" class="muted">No tenés locales asignados en este negocio.</p>
+      </details>
+      <section v-if="!workspaceDenied && entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
         <label>Entidad
           <select v-model="selectedEntityId" aria-label="Entidad" @change="changeEntity">
             <option v-for="entity in entities" :key="entity.id" :value="entity.id">{{ entity.nombre }}</option>
@@ -1649,10 +1746,11 @@ onBeforeUnmount(() => {
       </section>
 
       <p v-if="error" class="error banner" role="alert">{{ error }} <button @click="error = ''">Cerrar</button></p>
-      <p v-if="entities.length === 0" class="empty card">No tenés accesos a entidades asignados.</p>
+      <p v-if="!workspaceDenied && entities.length === 0" class="empty card">No tenés accesos a entidades asignados.</p>
 
-      <template v-else>
+      <template v-if="!workspaceDenied && entities.length">
         <nav class="staff-nav" aria-label="Tareas del local">
+          <a v-if="canSellAtSelectedOutlet && selectedEntityId && selectedOutletId" :href="workspaceHref({ entity: selectedEntityId, outlet: selectedOutletId }, true)">Caja</a>
           <button type="button" :aria-current="staffView === 'documents' ? 'page' : undefined" @click="selectStaffView('documents')">Comprobantes</button>
           <button v-if="canRecordPayments" type="button" :aria-current="staffView === 'payables' ? 'page' : undefined" @click="selectStaffView('payables')">Cuentas a pagar</button>
           <a v-if="hasOutlet && hasCapability('export_financial_reports')" :href="`/exportaciones/ventas/${selectedEntityId}/${selectedOutletId}`">Exportar ventas</a>

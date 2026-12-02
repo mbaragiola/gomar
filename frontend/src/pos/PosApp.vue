@@ -9,6 +9,8 @@ import { receiptClock, saleTimeHandoff } from './sale-time'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 import { localDateTime, money } from '../format'
+import { workspaceHref } from '../workspace-selection'
+import type { WorkspaceSelection } from '../workspace-selection'
 import { maxLines, maxQuantity, normalizedProducts, positive, sameContext, saleRequest, grantLifetime, quoteCart,
   isPaymentMethod, matchesPaymentMethod, paymentLabels, productByBarcode,
   type Context, type Grant, type PaymentMethod, type Product, type Sale } from './model'
@@ -20,6 +22,10 @@ interface Entity { id: number; nombre: string; rol: string; capacidades: string[
 interface Outlet { id: number; nombre: string }
 interface Catalog { actor_id: number; productos: Product[]; cuentas_mesa?: boolean; registro_medios_pago?: boolean; finalizacion_mesa?: boolean; hora_informada_caja_utc_v1?: boolean }
 interface Acknowledgment { id: number; id_solicitud: string; total_centavos: number; metodo_pago?: PaymentMethod; creado_en?: unknown; hora_informada_caja_utc?: unknown; estado_hora_caja?: unknown }
+const props = defineProps<{ target?: WorkspaceSelection }>()
+const scopeBlocked = ref(false)
+const matchesTarget = (selection: Pick<Context, 'entity' | 'outlet'>) =>
+  !props.target || (selection.entity === props.target.entity && selection.outlet === props.target.outlet)
 const statusLabel = { pending: 'Pendiente de sincronizar', synced: 'Sincronizada', attention: 'Necesita revisión' }
 const sellingRoles = new Set(['administration', 'purchasing', 'accounting'])
 const online = ref(navigator.onLine)
@@ -97,7 +103,14 @@ async function appRequest<T = unknown>(path: string, options: RequestInit = {}):
     // Treat only a transport failure as offline; HTTP responses and malformed
     // payloads are not permission to open a cached shift.
     if (err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError')) {
+      if (props.target) {
+        online.value = false
+        denyScopedCaja()
+      }
       throw new ConnectionUnavailable()
+    }
+    if (props.target && grant.value && err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+      denyScopedCaja()
     }
     throw err
   }
@@ -194,7 +207,98 @@ async function selectEntity() {
   }
 }
 
+function denyScopedCaja() {
+  // In this view we have not proved current control of the saved shift.
+  // Hide it without altering the lease/queue or reading related stores.
+  clearView()
+  auth.value = false
+  entities.value = []
+  outlets.value = []
+  entity.value = 0
+  outlet.value = 0
+  scopeBlocked.value = true
+  error.value = 'No pudimos verificar esta Caja. Si ya tenés un turno guardado, volvé a Caja.'
+}
+
+async function refreshScopedCaja(target: WorkspaceSelection) {
+  if (!navigator.onLine) {
+    online.value = false
+    denyScopedCaja()
+    return
+  }
+  const token = epoch
+  const live = () => {
+    if (token !== epoch) return false
+    if (navigator.onLine) return true
+    online.value = false
+    denyScopedCaja()
+    return false
+  }
+  navigatorOnline.value = true
+  verifying.value = true
+  let verifiedLease = false
+  try {
+    await appRequest('/auth/csrf')
+    if (!live()) return
+    await appRequest('/auth/me')
+    if (!live()) return
+    const allowed = await appRequest<Entity[]>('/entities')
+    if (!live()) return
+    const entityEntry = allowed.find(row => row.id === target.entity && row.capacidades.includes('sell_pos') && sellingRoles.has(row.rol))
+    if (!entityEntry) return denyScopedCaja()
+    const list = await appRequest<Outlet[]>(`/entities/${target.entity}/outlets`)
+    if (!live()) return
+    const branch = list.find(item => item.id === target.outlet)
+    if (!branch) return denyScopedCaja()
+    const lease = localLease()
+    if (lease) {
+      // Get fresh, exact online actor evidence before touching IndexedDB.
+      const leaseCurrent = () => {
+        if (!live()) return false
+        if (localLease() === lease) return true
+        denyScopedCaja()
+        return false
+      }
+      const catalog = await scopedCatalog(target)
+      if (!leaseCurrent()) return
+      const saved = await readGrant(lease, Date.now())
+      if (!leaseCurrent()) return
+      if (!saved || !matchesTarget(saved) || saved.actor !== catalog.actor_id) return denyScopedCaja()
+      const verified = await updateTillTimeCapability(saved, catalog.hora_informada_caja_utc_v1 === true)
+      if (!leaseCurrent()) return
+      if (!verified) return denyScopedCaja()
+      const [sales, tableState] = await Promise.all([salesPage(verified, historyCursor.value), readTableState(verified)])
+      if (!leaseCurrent()) return
+      restoreTableSave(tableState.pending)
+      tableRecovery.value = tableState.recovery
+      grant.value = { ...verified, tableChecks: catalog.cuentas_mesa === true, manualTender: catalog.registro_medios_pago === true, tableFinalization: catalog.finalizacion_mesa === true }
+      recorded.value = sales.sales
+      nextHistoryCursor.value = sales.next
+      verifiedLease = true
+    } else if (grant.value) {
+      clearView()
+    }
+    online.value = true
+    auth.value = true
+    entities.value = [entityEntry]
+    outlets.value = [branch]
+    entity.value = entityEntry.id
+    outlet.value = branch.id
+    error.value = ''
+    scopeBlocked.value = false
+  } catch (err) {
+    if (token === epoch) {
+      if (err instanceof ConnectionUnavailable) online.value = false
+      denyScopedCaja()
+    }
+  } finally {
+    verifying.value = false
+  }
+  if (verifiedLease && live() && grant.value) void sync()
+}
+
 async function openCached(current: Grant | undefined, token: number) {
+  if (props.target) return denyScopedCaja()
   online.value = false
   auth.value = false
   entities.value = []
@@ -212,6 +316,7 @@ async function openCached(current: Grant | undefined, token: number) {
 
 async function refresh() {
   if (verifying.value || changing.value || saving.value || savingTable.value || loadingHistory.value || reviewingSale.value) return
+  if (props.target) return refreshScopedCaja(props.target)
   const token = epoch
   verifying.value = true
   navigatorOnline.value = navigator.onLine
@@ -282,6 +387,7 @@ async function refresh() {
 }
 
 async function enable() {
+  if (scopeBlocked.value || !matchesTarget({ entity: entity.value, outlet: outlet.value })) return
   if (!online.value || !auth.value || !canSell.value || !entity.value || !outlet.value || changing.value || !workerReady.value) return
   changing.value = true
   error.value = ''
@@ -553,12 +659,14 @@ async function sync() {
     const authorized = await appRequest<Entity[]>('/entities')
     if (token !== epoch || !navigator.onLine || localLease() !== current.lease) return
     if (!sellingRoles.has(authorized.find((row) => row.id === current.entity)?.rol ?? '')) {
+      if (props.target) return denyScopedCaja()
       await locked('La cuenta actual no puede registrar ventas.')
       return
     }
     const fresh = await scopedCatalog(current)
     if (token !== epoch || !navigator.onLine || localLease() !== current.lease) return
     if (fresh.actor_id !== current.actor) {
+      if (props.target) return denyScopedCaja()
       await locked('Cambió la cuenta. Las ventas guardadas no se enviaron.')
       return
     }
@@ -598,9 +706,13 @@ async function sync() {
   } catch (err) {
     if (token !== epoch) return
     if (err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+      if (props.target) return denyScopedCaja()
       await locked('Se perdió el acceso. Las ventas quedan guardadas sin sincronizar.')
     } else {
-      if (err instanceof ConnectionUnavailable) online.value = false
+      if (err instanceof ConnectionUnavailable) {
+        online.value = false
+        if (props.target) return denyScopedCaja()
+      }
       error.value = 'No se pudo sincronizar. Las ventas pendientes quedan guardadas.'
     }
   } finally {
@@ -610,7 +722,13 @@ async function sync() {
 
 function connection() {
   navigatorOnline.value = navigator.onLine
-  if (!navigatorOnline.value) online.value = false
+  if (!navigatorOnline.value) {
+    online.value = false
+    if (props.target) {
+      denyScopedCaja()
+      return
+    }
+  }
   void refresh()
 }
 
@@ -619,7 +737,12 @@ function visibility() {
 }
 
 function otherTab(event: StorageEvent) {
-  if (event.key === posLockEvent) void locked('Se cerró el turno desde otra pestaña.')
+  if (event.key !== posLockEvent) return
+  if (props.target && !grant.value) {
+    denyScopedCaja()
+    return
+  }
+  void locked('Se cerró el turno desde otra pestaña.')
 }
 
 onMounted(async () => {
@@ -664,18 +787,23 @@ onUnmounted(() => {
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <button v-if="!online && navigatorOnline" type="button" :disabled="verifying || syncing" @click="refresh">Reintentar conexión</button>
-    <section v-if="!grant || (online && verifying)" class="card gomar-feature">
+    <section v-if="scopeBlocked" class="card gomar-feature">
+      <h2>No pudimos abrir esta Caja</h2>
+      <a href="/pos">Volver a Caja</a>
+      <a v-if="target" :href="workspaceHref(target)">Volver al local</a>
+    </section>
+    <section v-else-if="!grant || (online && verifying)" class="card gomar-feature">
       <h2>Habilitá esta caja</h2>
       <p>Usá un dispositivo de confianza y esta misma pestaña. Bloqueá la caja antes de compartir el equipo.</p>
       <p v-if="verifying">Verificando cuenta…</p>
       <template v-else-if="auth && online">
         <label>Entidad
-          <select v-model="entity" :disabled="changing" @change="selectEntity">
-            <option v-for="item in entities" :key="item.id" :value="item.id">{{ item.nombre }}</option>
+          <select v-model="entity" :disabled="changing || !!target" @change="selectEntity()">
+            <option v-for="item in (target ? entities.filter(row => row.id === target?.entity) : entities)" :key="item.id" :value="item.id">{{ item.nombre }}</option>
           </select>
         </label>
         <label>Local
-          <select v-model="outlet" :disabled="changing">
+          <select v-model="outlet" :disabled="changing || !!target">
             <option v-for="item in outlets" :key="item.id" :value="item.id">{{ item.nombre }}</option>
           </select>
         </label>
@@ -684,7 +812,7 @@ onUnmounted(() => {
         <button class="primary" :disabled="changing || !outlet || !workerReady || !canSell" @click="enable">Habilitar caja en esta pestaña</button>
       </template>
       <p v-else-if="!online">Conectate para habilitar una caja. No se abren turnos nuevos sin conexión.</p>
-      <a v-else href="/">Ingresá al espacio de trabajo</a>
+      <a v-else :href="target ? workspaceHref(target) : '/'">Ingresá al espacio de trabajo</a>
       <details v-if="online && auth && !grant && canManageBarcodes && entity && outlet" :key="`${entity}:${outlet}`">
         <summary>Gestionar códigos de barras</summary>
         <ManageBarcodes :entity="entity" :outlet="outlet" :outlet-name="outlets.find((item) => item.id === outlet)?.nombre ?? 'Local'" />
