@@ -382,6 +382,90 @@ func TestPostgresProviderLoginSynthetic(t *testing.T) {
 	if err := db.QueryRowContext(context.Background(), "SELECT count(*) FROM provider_identities").Scan(&identities); err != nil || identities != 3 {
 		t.Fatal(identities, err)
 	}
+	// Exercise signing and the ordinary workspace through the strict
+	// Google-only router. Identity still confers no role or outlet grant.
+	t.Run("google_only_workspace", func(t *testing.T) {
+		env["GOMAR_AUTH_PROVIDERS"] = "google"
+		only, err := providerRuntimeAuth(providerRuntimeSettings{
+			enabled: true, protectedIngress: true, authority: "example.com", migrations: postgresMigrationNames, network: fake,
+			env: func(key string) string {
+				if strings.HasPrefix(key, "GOMAR_AUTH_MICROSOFT") {
+					t.Fatal("Google-only startup read Microsoft configuration")
+				}
+				return env[key]
+			},
+			readSecret: func(path string) (string, error) {
+				if path != "/synthetic/provider-test/google" {
+					t.Fatal("Google-only startup read another provider secret")
+				}
+				return secrets[path], nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateProviderSignIn(true, true, true, postgresMigrationNames, only); err != nil {
+			t.Fatal(err)
+		}
+		config, router = only, (&app{
+			db: db, host: "example.com", providerOnly: true, googleOnlySignIn: true, adminRecovery: true, providerAuth: only,
+		}).routes()
+		advertised := request(router, "GET", "/api/v1/auth/providers", "", "", nil)
+		expect(advertised, 200)
+		var methods struct {
+			Providers  []struct{ ID string } `json:"providers"`
+			Classic    bool                  `json:"local_password_enabled"`
+			Employee   bool                  `json:"employee_password_enabled"`
+			Recovery   bool                  `json:"admin_recovery_enabled"`
+			GoogleOnly bool                  `json:"google_only_enabled"`
+		}
+		if err := json.Unmarshal(advertised.Body.Bytes(), &methods); err != nil || len(methods.Providers) != 1 ||
+			methods.Providers[0].ID != "google" || methods.Classic || methods.Employee || methods.Recovery || !methods.GoogleOnly {
+			t.Fatalf("unexpected methods: %+v, %v", methods, err)
+		}
+		expect(request(router, "POST", prefix+"microsoft/start", "", origin, csrf), 404)
+		expect(request(router, "GET", prefix+"microsoft/callback", "", "", nil), 404)
+		passwordReply := request(router, "POST", "/api/v1/auth/login", "", origin, csrf)
+		expect(passwordReply, 403)
+		if !strings.Contains(passwordReply.Body.String(), "Ingresá con Google.") || strings.Contains(passwordReply.Body.String(), "Microsoft") {
+			t.Fatal("password rejection did not show the configured method")
+		}
+		expect(request(router, "GET", "/admin/login/", "", "", nil), 200)
+		expect(request(router, "GET", "/api/v1/entities", "", "", nil), 401)
+		attempt := start("google")
+		signed := callback("google", "google-only-workspace", attempt, attempt.cookie, nil)
+		expect(signed, 303)
+		if signed.Header().Get("Location") != "/" {
+			t.Fatal("sign-in did not return to the workspace")
+		}
+		cookies := signed.Result().Cookies()
+		expect(request(router, "GET", "/api/v1/auth/me", "", "", cookies), 200)
+		expect(request(router, "GET", "/admin/", "", "", cookies), 302)
+		if _, err := db.ExecContext(ctx, `INSERT INTO entities(id,name,cuit,active)
+			VALUES(901,'Sucursal QA','20000000001',TRUE),(902,'Negocio ajeno','20000000002',TRUE);
+			INSERT INTO outlets(id,entity_id,name,active)
+			VALUES(901,901,'Local autorizado',TRUE),(902,901,'Local ajeno',TRUE),(903,902,'Otro negocio',TRUE)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO memberships(id,user_id,entity_id,role,active)
+			VALUES(901,$1,901,'accounting',TRUE)`, userRecord.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO outlet_grants(membership_id,outlet_id) VALUES(901,901)`); err != nil {
+			t.Fatal(err)
+		}
+		entities := request(router, "GET", "/api/v1/entities", "", "", cookies)
+		expect(entities, 200)
+		if body := entities.Body.String(); !strings.Contains(body, "Sucursal QA") || !strings.Contains(body, "accounting") || strings.Contains(body, "Negocio ajeno") {
+			t.Fatal("workspace did not respect membership")
+		}
+		outlets := request(router, "GET", "/api/v1/entities/901/outlets", "", "", cookies)
+		expect(outlets, 200)
+		if body := outlets.Body.String(); !strings.Contains(body, "Local autorizado") || strings.Contains(body, "Local ajeno") {
+			t.Fatal("workspace did not respect outlet grants")
+		}
+		expect(request(router, "GET", "/api/v1/entities/902/outlets", "", "", cookies), 404)
+	})
 	if _, err := db.ExecContext(ctx, "UPDATE users SET active=FALSE WHERE id=$1", userRecord.id); err != nil {
 		t.Fatal(err)
 	}

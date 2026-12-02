@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
 
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean; beforeRedirect?: () => boolean }>()
 const emit = defineEmits<{
   busy: [value: boolean]
   options: [value: { passwordEnabled: boolean; recoveryEnabled: boolean; employeeEnabled: boolean }]
@@ -50,17 +50,18 @@ function cancelStart() {
 onMounted(async () => {
   window.addEventListener('pagehide', cancelStart)
   try {
-    const result = await request<{ providers: { id?: unknown }[]; local_password_enabled?: unknown; admin_recovery_enabled?: unknown; employee_password_enabled?: unknown }>('/auth/providers', {
+    const result = await request<{ providers: { id?: unknown }[]; local_password_enabled?: unknown; admin_recovery_enabled?: unknown; employee_password_enabled?: unknown; google_only_enabled?: unknown }>('/auth/providers', {
       cache: 'no-store', signal: lifetime.signal,
     })
     if (lifetime.signal.aborted) return
     if (!Array.isArray(result.providers)) throw new Error('invalid provider list')
     providers.value = [...new Set(result.providers.map(p => p?.id).filter(isProvider))]
     const classicEnabled = result.local_password_enabled === true
-    if (!classicEnabled && !(['google', 'microsoft'] as const).every(id => providers.value.includes(id))) {
-      unavailable.value = true
-    }
-    emit('options', { passwordEnabled: classicEnabled, recoveryEnabled: result.admin_recovery_enabled === true, employeeEnabled: result.employee_password_enabled === true })
+    const bothPersonal = providers.value.includes('google') && providers.value.includes('microsoft')
+    const googleOnly = result.google_only_enabled === true && result.local_password_enabled === false && result.employee_password_enabled === false
+      && providers.value.length === 1 && providers.value[0] === 'google'
+    if (!classicEnabled && !bothPersonal && !googleOnly) unavailable.value = true
+    emit('options', { passwordEnabled: classicEnabled, recoveryEnabled: !googleOnly && result.admin_recovery_enabled === true, employeeEnabled: result.employee_password_enabled === true })
   } catch {
     if (!lifetime.signal.aborted) {
       unavailable.value = true
@@ -89,7 +90,9 @@ async function start(provider: Provider) {
     })
     if (lifetime.signal.aborted) return
     if (attempt !== navigation) return
-    window.location.assign(pinnedAuthorization(provider, result.authorization_url))
+    const target = pinnedAuthorization(provider, result.authorization_url)
+    if (props.beforeRedirect && !props.beforeRedirect()) throw new Error('workspace could not be retained')
+    window.location.assign(target)
   } catch {
     if (!lifetime.signal.aborted && attempt === navigation) {
       error.value = 'No pude iniciar sesión con esa cuenta. Volvé a intentarlo.'

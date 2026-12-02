@@ -23,18 +23,36 @@ var errAdminRecoverySchema = errors.New("admin recovery requires its registered 
 var errAdminRecoveryHTTPS = errors.New("admin recovery requires protected HTTPS Unix ingress")
 var errProviderOnlyUnsafe = errors.New("provider-only sign-in requires isolated admin recovery and configured Google and Microsoft personal providers")
 
-func validateSignInMode(recovery, providerOnly, protectedIngress bool, migrations []string, providers *hostedProviderAuth) error {
-	if recovery {
-		if !protectedIngress {
-			return errAdminRecoveryHTTPS
-		}
-		if !slices.Contains(migrations, adminRecoveryMigration) {
-			return errAdminRecoverySchema
-		}
+func validateAdminRecovery(recovery, protectedIngress bool, migrations []string) error {
+	if !recovery {
+		return nil
 	}
-	if providerOnly && (!recovery || providers == nil || providers.providers["google"] == nil ||
-		providers.providers["microsoft"] == nil ||
-		!slices.Contains(migrations, providerAuthMigration)) {
+	if !protectedIngress {
+		return errAdminRecoveryHTTPS
+	}
+	if !slices.Contains(migrations, adminRecoveryMigration) {
+		return errAdminRecoverySchema
+	}
+	return nil
+}
+
+var errGoogleOnlyMode = errors.New("Google-only sign-in requires -provider-only-sign-in and only the Google provider")
+
+func validateProviderSignIn(recovery, strictProviders, googleOnly bool, migrations []string, providers *hostedProviderAuth) error {
+	if !strictProviders {
+		return nil
+	}
+	if !recovery || !slices.Contains(migrations, providerAuthMigration) || providers == nil || providers.providers["google"] == nil {
+		if googleOnly {
+			return errGoogleOnlyMode
+		}
+		return errProviderOnlyUnsafe
+	}
+	if googleOnly {
+		if len(providers.providers) != 1 {
+			return errGoogleOnlyMode
+		}
+	} else if providers.providers["microsoft"] == nil {
 		return errProviderOnlyUnsafe
 	}
 	return nil

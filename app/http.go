@@ -29,6 +29,7 @@ type app struct {
 	hostedDiscoveryRead *hostedDiscoveryReadFixture
 	adminRecovery       bool
 	providerOnly        bool
+	googleOnlySignIn    bool
 	providerEmployee    bool
 	employeeOnboarding  bool
 	employeePasswords   employeeAuthBudget
@@ -182,7 +183,9 @@ func (a *app) apiLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if a.classicPasswordsDisabled() {
 		detail := "Ingresá con Google o Microsoft."
-		if a.managedEmployeesEnabled() {
+		if a.googleOnlySignIn {
+			detail = "Ingresá con Google."
+		} else if a.managedEmployeesEnabled() {
 			detail = "Ingresá con Google, Microsoft o tu cuenta de empleado."
 		}
 		failure(w, problem{403, detail})

@@ -1,0 +1,142 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../src/App.vue'
+import { carryWorkspaceEntry, initialWorkspaceEntry, workspaceHref, workspaceQuery } from '../src/workspace-selection'
+
+const accounts = [
+  { id: 1, nombre: 'Comercio Uno', cuit: '00000000001', rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] },
+  { id: 7, nombre: 'Comercio Dos', cuit: '00000000002', rol: 'administration', rol_nombre: 'Administración',
+    capacidades: ['read_business_data', 'sell_pos', 'record_supplier_payments', 'reconcile_financial_data'] },
+]
+const loc = { entity: 7, outlet: 42 }
+function dashboard(extra?: (url: string) => Response | undefined) {
+  const fetch = vi.fn(async (url: string) => {
+    const changed = extra?.(url)
+    if (changed) return changed
+    if (url.endsWith('/auth/me')) return Response.json({ usuario: 'local' })
+    if (url.endsWith('/entities')) return Response.json(accounts)
+    if (url.endsWith('/entities/1/outlets')) return Response.json([{ id: 19, nombre: 'Primera sucursal' }])
+    if (url.endsWith('/entities/7/outlets')) return Response.json([{ id: 40, nombre: 'Galería' }, { id: 42, nombre: 'Cocina' }])
+    if (url.includes('/totals')) return Response.json({ cantidad: 0, totales: [] })
+    if (url.endsWith('/ocr/config')) return Response.json({ habilitado: false })
+    return Response.json([])
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+const link = (wrapper: ReturnType<typeof mount>) => wrapper.find('nav a[href^="/pos?"]')
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/')
+  window.sessionStorage.clear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('enlace exacto al negocio y local', () => {
+  it('acepta solo un par canónico y nunca un destino absoluto', () => {
+    expect(workspaceQuery('?entidad=7&local=42')).toEqual(loc)
+    expect(workspaceQuery('?local=42&entidad=7')).toEqual(loc)
+    expect(workspaceQuery('?otra=7')).toBeUndefined()
+    for (const bad of [
+      '?entidad=7', '?local=42', '?entidad=07&local=42', '?entidad=0&local=42', '?entidad=-7&local=42',
+      '?entidad=7&local=42&local=43', '?entidad=7&local=42&return=https://invalid.test', '?%65ntidad=7&local=42',
+      '?entidad=7&local=9007199254740992', '?entidad=7&local=42&',
+    ]) expect(workspaceQuery(bad)).toBe('invalid')
+    expect(workspaceQuery('?entidad=7&local=42', '#attachment')).toBe('invalid')
+    expect(workspaceHref(loc)).toBe('/?entidad=7&local=42')
+    expect(workspaceHref(loc, true)).toBe('/pos?entidad=7&local=42')
+  })
+
+  it('retiene en la misma pestaña cinco minutos, solo consume al volver a la raíz', () => {
+    expect(carryWorkspaceEntry(window, loc, 1_000_000)).toBe(true)
+    window.history.replaceState(null, '', '/?otra=1')
+    expect(initialWorkspaceEntry(window, 1_000_020)).toBeUndefined()
+    window.history.replaceState(null, '', '/')
+    expect(initialWorkspaceEntry(window, 1_000_040)).toEqual(loc)
+    expect(initialWorkspaceEntry(window, 1_000_040)).toBeUndefined()
+    expect(carryWorkspaceEntry(window, loc, 1_000_000)).toBe(true)
+    expect(initialWorkspaceEntry(window, 1_300_000)).toBe('invalid')
+  })
+
+  it('el inicio muestra negocios autorizados y oculta Caja en uno con consulta', async () => {
+    dashboard()
+    const app = mount(App)
+    await flushPromises()
+    expect(app.get('ul[aria-label="Negocios autorizados"]').text()).toContain('Comercio Uno')
+    expect(app.get('ul[aria-label="Negocios autorizados"]').text()).toContain('Comercio Dos')
+    expect(link(app).exists()).toBe(false)
+    await app.get('ul[aria-label="Negocios autorizados"] li:nth-child(2) button').trigger('click')
+    await flushPromises()
+    expect(app.get('ul[aria-label="Locales autorizados del negocio seleccionado"]').text()).toContain('Cocina')
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    expect(app.get('nav').text()).toContain('Cuentas a pagar')
+    expect(app.get('nav').text()).toContain('Conciliación financiera')
+    app.unmount()
+  })
+
+  it('selecciona el par exacto, incluso si no es el primer negocio ni la primera sucursal', async () => {
+    window.history.replaceState(null, '', workspaceHref(loc))
+    const fetch = dashboard()
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
+    expect(fetch.mock.calls.some(([url]) => url.includes('/entities/1/'))).toBe(false)
+    expect(app.get('[aria-label="Locales autorizados del negocio seleccionado"] [aria-current="true"]').text()).toBe('Cocina')
+    await app.get('[aria-label="Locales autorizados del negocio seleccionado"] li:first-child button').trigger('click')
+    await flushPromises()
+    expect(window.location.search).toBe('')
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    app.unmount()
+  })
+
+  it('restaura la intención desde una devolución OAuth limpia, luego la consume', async () => {
+    carryWorkspaceEntry(window, loc)
+    const fetch = dashboard()
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
+    expect(fetch.mock.calls.some(([url]) => url.includes('/entities/1/'))).toBe(false)
+    expect(window.location.search).toBe('?entidad=7&local=42')
+    app.unmount()
+    window.history.replaceState(null, '', '/')
+    const normal = mount(App)
+    await flushPromises()
+    expect(link(normal).exists()).toBe(false)
+    normal.unmount()
+  })
+
+  it.each([
+    { target: '?entidad=8&local=42', attempted: '' },
+    { target: '?entidad=7&local=99', attempted: '/entities/7/outlets' },
+    { target: '?entidad=7&local=42&local=99', attempted: '' },
+  ])('niega sin elegir otro negocio ni cargar datos operativos: $target', async ({ target, attempted }) => {
+    window.history.replaceState(null, '', '/' + target)
+    const fetch = dashboard()
+    const app = mount(App)
+    await flushPromises()
+    expect(app.get('h1').text()).toBe('Este local no está disponible')
+    expect(link(app).exists()).toBe(false)
+    expect(app.text()).not.toContain('Comercio Uno')
+    expect(app.text()).not.toContain('Cocina')
+    const details = fetch.mock.calls.map(([url]) => url).filter(url => url.includes('/entities/'))
+    expect(details).toEqual(attempted ? ['/api/v1' + attempted] : [])
+    await app.get('main button').trigger('click')
+    await flushPromises()
+    expect(app.get('ul[aria-label="Negocios autorizados"]').text()).toContain('Comercio Uno')
+    app.unmount()
+  })
+
+  it('no muestra Caja con un permiso de venta pero sin locales, o sin la función anunciada', async () => {
+    window.history.replaceState(null, '', '/')
+    dashboard(url => {
+      if (url.endsWith('/entities')) return Response.json([accounts[1]])
+      if (url.endsWith('/outlets')) return Response.json([])
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).exists()).toBe(false)
+    expect(app.text()).toContain('No tenés locales asignados en este negocio')
+    app.unmount()
+  })
+})

@@ -4,7 +4,7 @@ import App from '../src/App.vue'
 import ProviderSignIn from '../src/components/ProviderSignIn.vue'
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
-const config = (providers: unknown[], local_password_enabled: unknown = true, admin_recovery_enabled: unknown = false, employee_password_enabled: unknown = false) => json({ providers, local_password_enabled, admin_recovery_enabled, employee_password_enabled })
+const config = (providers: unknown[], local_password_enabled: unknown = true, admin_recovery_enabled: unknown = false, employee_password_enabled: unknown = false, google_only_enabled?: unknown) => json({ providers, local_password_enabled, admin_recovery_enabled, employee_password_enabled, google_only_enabled })
 const known = [{ id: 'google', label: 'Google' }, { id: 'microsoft' }, { id: 'microsoft-work' }]
 const base = '/api/v1/auth/providers'
 
@@ -91,6 +91,31 @@ describe('Ingreso con proveedores', () => {
     expect(panel.get('form[aria-label="Ingreso de empleados"]').text()).toContain('Número de organización')
     expect(panel.findAll('form')).toHaveLength(1)
     expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/login'))).toBe(false)
+    panel.unmount()
+  })
+
+  it('offers only Google for the protected Google-only workspace', async () => {
+    const fetch = vi.fn((url: string) => {
+      if (url === base) return Promise.resolve(config([known[0]], false, false, false, true))
+      return Promise.resolve(url.endsWith('/auth/me') ? json({}, 401) : json({}))
+    })
+    vi.stubGlobal('fetch', fetch)
+    const panel = mount(App)
+    await flushPromises()
+    expect(panel.find('form').exists()).toBe(false)
+    expect(panel.find('a[href="/admin/login/"]').exists()).toBe(false)
+    expect(panel.findAll('button').map(b => b.text()).filter(label => label.startsWith('Continuar con'))).toEqual(['Continuar con Google'])
+    expect(panel.findAll('button').some(button => button.text() === 'Ingresar como empleado')).toBe(false)
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/login'))).toBe(false)
+    panel.unmount()
+  })
+
+  it('does not treat a hybrid realm advertising only Google as ready', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(config([known[0]], false, true, true, true)))
+    const panel = mount(ProviderSignIn, { props: { disabled: false } })
+    await flushPromises()
+    expect(panel.text()).toContain('no están disponibles')
+    expect(panel.findAll('button')).toHaveLength(0)
     panel.unmount()
   })
 

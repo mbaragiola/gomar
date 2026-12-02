@@ -302,6 +302,12 @@ a { color: var(--accent); }
 #wiki-proposals { min-width: 0; overflow-wrap: anywhere; }
 
 /* Staff workspace navigation is separate from feature controls. */
+.staff-entry { padding: .9rem 1rem; margin-bottom: .75rem; }
+.staff-entry > summary { font-weight: 650; cursor: pointer; }
+.staff-entry-list { display: flex; flex-wrap: wrap; gap: .45rem; padding: 0; margin: .55rem 0 0; list-style: none; }
+.staff-entry-list button { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }
+.staff-entry-list button[aria-current="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.staff-nav > a[href^="/pos?"] { background: var(--passive); color: var(--accent); }
 .staff-context { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .6rem .85rem; padding: .75rem 1rem; align-items: end; }
 .staff-context > label { min-width: 0; }
 .staff-context select { min-height: 44px; }
