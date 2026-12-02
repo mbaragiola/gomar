@@ -38,6 +38,7 @@ func main() {
 	employeeOnboarding := flag.Bool("enable-employee-onboarding", false, "enable organization-managed employee accounts")
 	providerEmployee := flag.Bool("provider-employee-sign-in", false, "allow configured providers and managed employee sign-in, but not ordinary passwords")
 	providerOnly := flag.Bool("provider-only-sign-in", false, "allow only configured providers for normal application sign-in")
+	googleOnly := flag.Bool("allow-google-only-sign-in", false, "require only Google with -provider-only-sign-in")
 	enableStock := flag.Bool("enable-stock", false, "enable optional finished-item stock for the prototype POS")
 	enableSupplierNameProposals := flag.Bool("enable-mcp-supplier-legal-name-proposals", false, "allow proposing a business-wide supplier legal name for browser approval")
 	enableStockProductSetupProposals := flag.Bool("enable-mcp-stock-product-setup-proposals", false, "allow proposing first-time disabled stock setup for browser approval")
@@ -121,7 +122,7 @@ func main() {
 			modes++
 		}
 	}
-	if *state == "" || flag.NArg() != 0 || modes > 1 || modes != 0 && (explicitTCP || unixMode || *publicReservations || *reservationContacts || *enableReservationConfirmProposals || *enableReservationTableAddProposals || *enableReservationSlotAddProposals || *enableReservationPolicyNoticeProposals || *enableOutletDisplayLabelProposals || *enableReservationCancelProposals || *enablePOSCreateProposals || *enableStockMinimumProposals || *enableStockTrackingProposals || *enableStockProductSetupProposals || *enableSupplierNameProposals || *enablePOS || *enableDelivery || *enableMCP || *enableWikiProposals || *enableDocumentProposals || *enableWikiEditProposals || *enableStockReceiptProposals || *enableProposalSessions || *enableDocumentReviewProposals || *enableDocumentEditProposals || *enableDocumentNumberProposals || *enableDocumentPointOfSaleProposals || *enableStockAdjustmentProposals || *enablePOSCatalogProposals || *enableReconciliationDraftProposals || *enableProviderAuth || *enableAdminRecovery || *providerOnly || *providerEmployee || *employeeOnboarding) {
+	if *state == "" || flag.NArg() != 0 || modes > 1 || modes != 0 && (explicitTCP || unixMode || *publicReservations || *reservationContacts || *enableReservationConfirmProposals || *enableReservationTableAddProposals || *enableReservationSlotAddProposals || *enableReservationPolicyNoticeProposals || *enableOutletDisplayLabelProposals || *enableReservationCancelProposals || *enablePOSCreateProposals || *enableStockMinimumProposals || *enableStockTrackingProposals || *enableStockProductSetupProposals || *enableSupplierNameProposals || *enablePOS || *enableDelivery || *enableMCP || *enableWikiProposals || *enableDocumentProposals || *enableWikiEditProposals || *enableStockReceiptProposals || *enableProposalSessions || *enableDocumentReviewProposals || *enableDocumentEditProposals || *enableDocumentNumberProposals || *enableDocumentPointOfSaleProposals || *enableStockAdjustmentProposals || *enablePOSCatalogProposals || *enableReconciliationDraftProposals || *enableProviderAuth || *enableAdminRecovery || *providerOnly || *googleOnly || *providerEmployee || *employeeOnboarding) {
 		log.Fatal("provide -state; choose at most one of -init, -check and -create-admin without server flags")
 	}
 	var publicationOriginSecret string
@@ -151,10 +152,13 @@ func main() {
 			log.Fatal("-listen must use a numeric loopback IP and port")
 		}
 	}
+	if *googleOnly && !*providerOnly {
+		log.Fatal(errGoogleOnlyMode)
+	}
 	if err := employeeSignInFlags(*employeeOnboarding, *providerOnly, *providerEmployee, *enableProviderAuth, *enableAdminRecovery); err != nil {
 		log.Fatal(err)
 	}
-	if err := validateSignInMode(*enableAdminRecovery, false, unixMode, postgresMigrationNames, nil); err != nil {
+	if err := validateAdminRecovery(*enableAdminRecovery, unixMode, postgresMigrationNames); err != nil {
 		log.Fatal(err)
 	}
 	providerAuth, err := providerRuntimeAuth(providerRuntimeSettings{
@@ -164,7 +168,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = validateSignInMode(*enableAdminRecovery, *providerOnly || *providerEmployee, unixMode, postgresMigrationNames, providerAuth); err != nil {
+	if err = validateProviderSignIn(*enableAdminRecovery, *providerOnly || *providerEmployee, *googleOnly, postgresMigrationNames, providerAuth); err != nil {
 		log.Fatal(err)
 	}
 	// Resolve and reserve the exact protected listener before opening (or
@@ -230,7 +234,7 @@ func main() {
 		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	application := &app{db: db, reservationContacts: *reservationContacts, employeeOnboarding: *employeeOnboarding, providerEmployee: *providerEmployee, providerAuth: providerAuth, adminRecovery: *enableAdminRecovery, providerOnly: *providerOnly, privateRoot: privateRoot, publicReservations: *publicReservations, enableMCPReservationConfirmProposals: *enableReservationConfirmProposals, enableMCPReservationTableAddProposals: *enableReservationTableAddProposals, enableMCPReservationSlotAddProposals: *enableReservationSlotAddProposals, enableMCPReservationPolicyNoticeProposals: *enableReservationPolicyNoticeProposals, enableMCPOutletDisplayLabelProposals: *enableOutletDisplayLabelProposals, enableMCPReservationCancelProposals: *enableReservationCancelProposals, enableMCPPOSCreateProposals: *enablePOSCreateProposals, enableMCPStockMinimumProposals: *enableStockMinimumProposals, enableMCPStockTrackingProposals: *enableStockTrackingProposals, enableMCPStockProductSetupProposals: *enableStockProductSetupProposals, enableMCPSupplierNameProposals: *enableSupplierNameProposals, enablePOS: *enablePOS, enablePOSTableChecks: *enablePOSTableChecks, enablePOSManualTender: *enablePOSManualTender, enablePOSTableFinalization: *enablePOSTableFinalization,
+	application := &app{db: db, reservationContacts: *reservationContacts, employeeOnboarding: *employeeOnboarding, providerEmployee: *providerEmployee, providerAuth: providerAuth, adminRecovery: *enableAdminRecovery, providerOnly: *providerOnly, googleOnlySignIn: *googleOnly, privateRoot: privateRoot, publicReservations: *publicReservations, enableMCPReservationConfirmProposals: *enableReservationConfirmProposals, enableMCPReservationTableAddProposals: *enableReservationTableAddProposals, enableMCPReservationSlotAddProposals: *enableReservationSlotAddProposals, enableMCPReservationPolicyNoticeProposals: *enableReservationPolicyNoticeProposals, enableMCPOutletDisplayLabelProposals: *enableOutletDisplayLabelProposals, enableMCPReservationCancelProposals: *enableReservationCancelProposals, enableMCPPOSCreateProposals: *enablePOSCreateProposals, enableMCPStockMinimumProposals: *enableStockMinimumProposals, enableMCPStockTrackingProposals: *enableStockTrackingProposals, enableMCPStockProductSetupProposals: *enableStockProductSetupProposals, enableMCPSupplierNameProposals: *enableSupplierNameProposals, enablePOS: *enablePOS, enablePOSTableChecks: *enablePOSTableChecks, enablePOSManualTender: *enablePOSManualTender, enablePOSTableFinalization: *enablePOSTableFinalization,
 		enableDelivery: *enableDelivery, enableStock: *enableStock, enableMCP: *enableMCP, enableMCPWikiProposals: *enableWikiProposals, enableMCPDocumentProposals: *enableDocumentProposals, enableMCPWikiEditProposals: *enableWikiEditProposals, enableMCPStockReceiptProposals: *enableStockReceiptProposals, enableMCPProposalSessions: *enableProposalSessions, enableMCPDocumentReviewProposals: *enableDocumentReviewProposals, enableMCPDocumentEditProposals: *enableDocumentEditProposals, enableMCPDocumentNumberProposals: *enableDocumentNumberProposals, enableMCPDocumentPointOfSaleProposals: *enableDocumentPointOfSaleProposals, enableMCPPOSCatalogProposals: *enablePOSCatalogProposals, enableMCPStockAdjustmentProposals: *enableStockAdjustmentProposals, enableMCPReconciliationDraftProposals: *enableReconciliationDraftProposals}
 	if ingress != nil {
 		server.DisableGeneralOptionsHandler = true

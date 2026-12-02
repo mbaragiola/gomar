@@ -718,3 +718,12 @@ printer. The tool returns no receipt contents, and opening or printing the
 receipt makes no change. Fiscal issuance remains separate. A table prebill
 shows an open account, while this receipt records a completed POS sale.
 [ARCA lists receipts that do not replace a fiscal invoice](https://www.arca.gob.ar/facturacion/comprobantes/).
+
+### Google-only browser sign-in
+
+OAuth and the separate browser-based platform-admin recovery remain native
+only. Operators can open the same Gomar sign-in page for their deployment;
+it advertises only Google when the explicit Google-only mode is configured.
+MCP does not acquire OAuth credentials or recovery cookies. Issue a scoped
+MCP access key through the existing Gomar flow after an ordinary authorized
+browser login. Gomar's current role and outlet grants still apply.

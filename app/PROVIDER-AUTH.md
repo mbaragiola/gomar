@@ -11,8 +11,10 @@ set the opt-in flags until the release gates below pass.
 - `GET /api/v1/auth/providers` returns
   `{"providers":[{"id":"google","label":"Google"}],"local_password_enabled":true}`.
   The list is empty without an enabled configuration. The reply also
-  contains `admin_recovery_enabled`, true only for the protected recovery
-  realm. It contains no credentials, issuer claims, or tenant data.
+  contains `admin_recovery_enabled` when the browser may show a recovery
+  link and `google_only_enabled` only when the explicit Google-only option
+  is available on that origin. It contains no credentials, issuer claims, or
+  tenant data.
 - `POST /api/v1/auth/providers/{id}/start` requires the exact configured
   HTTPS origin, existing browser CSRF and no bearer token. It returns
   `{"authorization_url":"..." }` for top-level navigation.
@@ -124,6 +126,13 @@ Neither flag is enabled by default:
   ordinary app routes in this mode. Existing records are retained so the
   default compatible mode does not invalidate them on migration alone.
   Client-provided identity claims still cannot supply Gomar permissions.
+- `-allow-google-only-sign-in`: default off. Use only with
+  `-provider-only-sign-in` and the exact setting `GOMAR_AUTH_PROVIDERS=google`.
+  Only Google is offered; no Microsoft credentials are needed. It keeps the
+  same protected HTTPS ingress, schema, and separate admin recovery. The
+  normal page does not link to operator recovery in this mode. Keep the
+  recovery route available over private ingress only. The option does not
+  apply to either employee mode.
 
 A distinct `-provider-employee-sign-in` mode requires the same protected
 ingress, provider configuration and separate recovery realm. It disables

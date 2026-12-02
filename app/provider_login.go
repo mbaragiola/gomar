@@ -59,7 +59,15 @@ func (a *app) listProviderLoginMethods(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	jsonResponse(w, http.StatusOK, map[string]any{"providers": public, "local_password_enabled": !a.classicPasswordsDisabled(), "employee_password_enabled": a.managedEmployeesEnabled(), "admin_recovery_enabled": a.adminRecovery && effectiveHTTPS(r)})
+	methods := map[string]any{
+		"providers": public, "local_password_enabled": !a.classicPasswordsDisabled(),
+		"employee_password_enabled": a.managedEmployeesEnabled(),
+		"admin_recovery_enabled":    a.adminRecovery && !a.googleOnlySignIn && effectiveHTTPS(r),
+	}
+	if a.googleOnlySignIn && len(public) == 1 && public[0].ID == "google" {
+		methods["google_only_enabled"] = true
+	}
+	jsonResponse(w, http.StatusOK, methods)
 }
 
 func (a *app) providerLoginRoute(next func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {

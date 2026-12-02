@@ -11,30 +11,51 @@ import (
 	"time"
 )
 
-func TestSignInModeRequiresReadyRecoveryAndAllProviders(t *testing.T) {
+func TestSignInModeRequiresReadyRecoveryAndExplicitProviders(t *testing.T) {
 	ready := []string{providerAuthMigration, adminRecoveryMigration}
-	if err := validateSignInMode(false, false, false, nil, nil); err != nil {
+	if err := validateAdminRecovery(false, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateSignInMode(true, false, false, ready, nil); err != errAdminRecoveryHTTPS {
+	if err := validateAdminRecovery(true, false, ready); err != errAdminRecoveryHTTPS {
 		t.Fatal(err)
 	}
-	if err := validateSignInMode(true, false, true, ready[:1], nil); err != errAdminRecoverySchema {
+	if err := validateAdminRecovery(true, true, ready[:1]); err != errAdminRecoverySchema {
 		t.Fatal(err)
 	}
-	if err := validateSignInMode(false, true, true, ready, nil); err != errProviderOnlyUnsafe {
-		t.Fatal(err)
+	config := func(names ...string) *hostedProviderAuth {
+		a := &hostedProviderAuth{providers: map[string]*providerOIDC{}}
+		for _, name := range names {
+			a.providers[name] = &providerOIDC{}
+		}
+		return a
 	}
-	auth := &hostedProviderAuth{providers: map[string]*providerOIDC{"google": {}, "microsoft-work": {}}}
-	if err := validateSignInMode(true, true, true, ready, auth); err != errProviderOnlyUnsafe {
-		t.Fatal(err)
-	}
-	auth.providers["microsoft"] = &providerOIDC{}
-	if err := validateSignInMode(true, true, true, ready[1:], auth); err != errProviderOnlyUnsafe {
-		t.Fatal(err)
-	}
-	if err := validateSignInMode(true, true, true, ready, auth); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name                         string
+		recovery, strict, googleOnly bool
+		migrations                   []string
+		providers                    *hostedProviderAuth
+		want                         error
+	}{
+		{"compatible default", false, false, false, nil, nil, nil},
+		{"strict no recovery", false, true, false, ready, config("google", "microsoft"), errProviderOnlyUnsafe},
+		{"strict no configuration", true, true, false, ready, nil, errProviderOnlyUnsafe},
+		{"strict no silent fallback", true, true, false, ready, config("google"), errProviderOnlyUnsafe},
+		{"strict work is not personal", true, true, false, ready, config("google", "microsoft-work"), errProviderOnlyUnsafe},
+		{"strict no provider migration", true, true, false, ready[1:], config("google", "microsoft"), errProviderOnlyUnsafe},
+		{"strict both", true, true, false, ready, config("google", "microsoft"), nil},
+		{"strict work optional", true, true, false, ready, config("google", "microsoft", "microsoft-work"), nil},
+		{"explicit google", true, true, true, ready, config("google"), nil},
+		{"explicit google rejects additional personal", true, true, true, ready, config("google", "microsoft"), errGoogleOnlyMode},
+		{"explicit google rejects work", true, true, true, ready, config("google", "microsoft-work"), errGoogleOnlyMode},
+		{"explicit google rejects Microsoft alone", true, true, true, ready, config("microsoft"), errGoogleOnlyMode},
+		{"explicit google requires recovery", false, true, true, ready, config("google"), errGoogleOnlyMode},
+		{"explicit google requires provider migration", true, true, true, ready[1:], config("google"), errGoogleOnlyMode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validateProviderSignIn(tc.recovery, tc.strict, tc.googleOnly, tc.migrations, tc.providers); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
