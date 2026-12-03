@@ -241,7 +241,8 @@ func (a *app) downloadDocumentImage(w http.ResponseWriter, r *http.Request, u us
 		return err
 	}
 	attachmentID, err := pathID(r, "attachment")
-	if err != nil {
+	attachmentUUID := canonicalRecordUUID(r.PathValue("attachment"))
+	if err != nil && attachmentUUID == "" {
 		return err
 	}
 	tx, err := a.db.BeginTx(r.Context(), nil)
@@ -256,7 +257,8 @@ func (a *app) downloadDocumentImage(w http.ResponseWriter, r *http.Request, u us
 	var meta receiptMetadata
 	var name string
 	err = tx.QueryRow(`SELECT storage_name,original_filename,mime_type,size FROM document_attachments
-		WHERE id=$1 AND document_id=$2`, attachmentID, documentID).Scan(&name, &meta.Name, &meta.MIME, &meta.Size)
+		WHERE document_id=$2 AND (id=$1 OR record_id=$3)`, attachmentID, documentID,
+		sql.NullString{String: attachmentUUID, Valid: attachmentUUID != ""}).Scan(&name, &meta.Name, &meta.MIME, &meta.Size)
 	if errors.Is(err, sql.ErrNoRows) {
 		return missingDocumentAttachment
 	}

@@ -225,6 +225,19 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		t.Fatal("attachment bytes differed when opened by UUID")
 	}
 	invoke(request("GET", attachmentUUIDURL, ""), false, 401)
+	if _, err := db.ExecContext(ctx, `DELETE FROM outlet_grants WHERE membership_id=$1 AND outlet_id=$1`, actor); err != nil {
+		t.Fatal(err)
+	}
+	for _, documentPath := range []string{document, e + "/documents/" + first.UUID} {
+		known := invoke(request("GET", documentPath+"/attachments/"+attachment.UUID, ""), true, 404)
+		unknown := invoke(request("GET", documentPath+"/attachments/"+newRecordUUIDv7(time.Now()), ""), true, 404)
+		if known.Body.String() != unknown.Body.String() {
+			t.Fatal("a caller without the branch grant could distinguish existing attachments")
+		}
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO outlet_grants(membership_id,outlet_id) VALUES($1,$1)`, actor); err != nil {
+		t.Fatal(err)
+	}
 	invoke(request("POST", document+"/review", `{"motivo":"Revisión de prueba","expected_revision":1}`), true, 200)
 	invoke(request("POST", document+"/review", `{"motivo":"Segundo envío","expected_revision":1}`), true, 409)
 	stage := invoke(nativeDocumentUpload(t, e+"/outlets/724002/intake", "synthetic-stage.png", png), true, 201)

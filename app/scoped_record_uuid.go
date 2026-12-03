@@ -18,10 +18,11 @@ type recordUUIDPath struct {
 // reference, an invite, or a provider ID keeps its existing request format.
 var scopedRecordUUIDPaths = []recordUUIDPath{
 	{"supplier", "entity", `SELECT id FROM suppliers WHERE record_id=$1 AND entity_id=$2`, problem{404, "No se encontró el proveedor."}},
-	{"document", "entity", `SELECT id FROM documents WHERE record_id=$1 AND entity_id=$2
-		AND ($3::bigint IS NULL OR outlet_id=$3)`, missingDocumentDetail},
-	{"attachment", "document", `SELECT a.id FROM document_attachments a JOIN documents d ON d.record_id=a.document_record_id
-		WHERE a.record_id=$1 AND d.id=$2 AND d.entity_id=$3`, missingDocumentAttachment},
+	{"document", "entity", `SELECT d.id FROM documents d JOIN outlets o ON o.record_id=d.outlet_record_id
+		JOIN outlet_grants g ON g.outlet_record_id=o.record_id
+		JOIN memberships m ON m.record_id=g.membership_record_id AND m.entity_record_id=d.entity_record_id
+		WHERE d.record_id=$1 AND d.entity_id=$2 AND ($3::bigint IS NULL OR d.outlet_id=$3)
+		AND m.user_id=$4 AND m.active AND o.active`, missingDocumentDetail},
 	{"product", "outlet", `SELECT p.id FROM pos_products p JOIN outlets o ON o.record_id=p.outlet_record_id
 		WHERE p.record_id=$1 AND o.id=$2 AND o.entity_id=$3`, posMissingProduct},
 	{"article", "outlet", `SELECT k.legacy_id FROM knowledge_articles k JOIN outlets o ON o.record_id=k.outlet_record_id
@@ -76,7 +77,10 @@ func resolveScopedRecordUUIDPaths(r *http.Request, q workspaceIDQuerier, actor i
 				outlet = sql.NullInt64{Int64: id, Valid: true}
 			}
 			args = append(args, outlet)
-		case "attachment", "product", "article", "source":
+			if route.name == "document" {
+				args = append(args, actor)
+			}
+		case "product", "article", "source":
 			args = append(args, entityID)
 		}
 		var legacyID int64
