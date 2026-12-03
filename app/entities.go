@@ -74,8 +74,9 @@ func (a *app) scopedMutation(next scopedHandler) http.HandlerFunc {
 
 func scopedMembership(tx *sql.Tx, userID, entityID int64, capability string) (entityMembership, error) {
 	m := entityMembership{entity: entity{ID: entityID}, userID: userID}
-	err := tx.QueryRow(`SELECT m.id,m.role,e.name,e.cuit FROM memberships m JOIN entities e ON e.id=m.entity_id
-		WHERE m.user_id=$1 AND m.entity_id=$2 AND m.active=TRUE AND e.active=TRUE`, userID, entityID).
+	err := tx.QueryRow(`SELECT m.id,m.role,e.name,e.cuit FROM memberships m
+		JOIN entities e ON e.record_id=m.entity_record_id JOIN users u ON u.record_id=m.user_record_id
+		WHERE u.id=$1 AND e.id=$2 AND m.active=TRUE AND e.active=TRUE`, userID, entityID).
 		Scan(&m.id, &m.role, &m.Name, &m.CUIT)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, missingEntity
@@ -161,7 +162,7 @@ func (a *app) entities(w http.ResponseWriter, r *http.Request, u user) error {
 		$2 AND EXISTS(SELECT 1 FROM mcp_proposal_sessions k
 			JOIN sessions s ON s.token_hash=k.login_hash AND s.user_id=k.actor_id AND s.password_digest=k.password_digest
 			WHERE k.actor_id=m.user_id AND k.entity_id=e.id AND k.expires_at>$3 AND k.revoked_at IS NULL AND s.expires>$4)
-		FROM memberships m JOIN entities e ON e.id=m.entity_id
+		FROM memberships m JOIN entities e ON e.record_id=m.entity_record_id
 		WHERE m.user_id=$1 AND m.active=TRUE AND e.active=TRUE AND ($5=0 OR e.id=$5)`
 	args := []any{u.id, a.posRenameProposalsEnabled() || a.documentReviewProposalsEnabled() || a.stockAdjustmentProposalsEnabled(),
 		a.tokenTime().Unix(), time.Now().Unix(), u.employeeOrg}
@@ -345,7 +346,7 @@ type managedOutlet struct {
 }
 
 func listOutlets(_ *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
-	rows, err := tx.Query(`SELECT o.id,o.name FROM outlets o JOIN outlet_grants g ON o.id=g.outlet_id
+	rows, err := tx.Query(`SELECT o.id,o.name FROM outlets o JOIN outlet_grants g ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 AND o.entity_id=$2 AND o.active=TRUE ORDER BY o.name,o.id`, m.id, m.ID)
 	if err != nil {
 		return 0, nil, err
@@ -363,7 +364,7 @@ func listOutlets(_ *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int
 }
 
 func grantScope(tx *sql.Tx, membershipID, entityID int64) (ids []int64, valid bool, err error) {
-	rows, err := tx.Query(`SELECT o.id,o.entity_id FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
+	rows, err := tx.Query(`SELECT o.id,o.entity_id FROM outlet_grants g JOIN outlets o ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 ORDER BY o.name,o.id`, membershipID)
 	if err != nil {
 		return nil, false, err
@@ -744,7 +745,7 @@ type supplier struct {
 
 func requireSupplierOutlet(tx *sql.Tx, m entityMembership) error {
 	var hasOutlet bool
-	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
+	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM outlet_grants g JOIN outlets o ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 AND o.entity_id=$2 AND o.active=TRUE)`, m.id, m.ID).Scan(&hasOutlet)
 	if err != nil {
 		return err

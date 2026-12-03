@@ -85,7 +85,7 @@ func documentOutlet(r *http.Request, tx *sql.Tx, m entityMembership) (sql.NullIn
 
 func requireSelectedDocumentOutlet(tx *sql.Tx, m entityMembership, id int64) error {
 	var allowed bool
-	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
+	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM outlet_grants g JOIN outlets o ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 AND o.entity_id=$2 AND o.id=$3 AND o.active=TRUE)`, m.id, m.ID, id).Scan(&allowed)
 	if err == nil && !allowed {
 		return missingOutlet

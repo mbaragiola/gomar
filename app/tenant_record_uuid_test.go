@@ -28,9 +28,10 @@ func TestPostgresTenantRecordUUIDUpgrade(t *testing.T) {
 	}
 	var userID, businessID, branchID, membershipID string
 	err := db.QueryRowContext(ctx, `SELECT u.record_id,e.record_id,b.record_id,m.record_id
-		FROM users u JOIN memberships m ON m.user_id=u.id
-		JOIN entities e ON e.id=m.entity_id
-		JOIN outlet_grants g ON g.membership_id=m.id JOIN outlets b ON b.id=g.outlet_id
+		FROM users u JOIN memberships m ON m.user_record_id=u.record_id
+		JOIN entities e ON e.record_id=m.entity_record_id
+		JOIN outlet_grants g ON g.membership_record_id=m.record_id
+		JOIN outlets b ON b.record_id=g.outlet_record_id AND b.entity_record_id=e.record_id
 		JOIN sessions s ON s.user_record_id=u.record_id AND s.token_hash='session'
 		JOIN admin_recovery_sessions r ON r.user_record_id=u.record_id AND r.token_hash=decode(repeat('ab',32),'hex')
 		JOIN provider_identities p ON p.user_record_id=u.record_id AND p.subject='fixture-subject'
@@ -56,6 +57,15 @@ func TestPostgresTenantRecordUUIDUpgrade(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO sessions(token_hash,user_id,password_digest,expires,user_record_id)
 		VALUES ('wrong',3,'fixture',1,$1)`, userID); reservationConstraintCode(err) != "23503" {
 		t.Fatal("mismatched user keys were accepted", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO outlets(id,entity_id,name,active) VALUES (2,1,'Second branch',TRUE);
+		INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES (2,2,1,'read_only',TRUE)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO outlet_grants(membership_id,outlet_id,outlet_record_id)
+		VALUES (2,2,$1)`, branchID); reservationConstraintCode(err) != "23503" {
+		t.Fatal("mismatched branch keys were accepted", err)
 	}
 	var sessionUser string
 	if err := db.QueryRowContext(ctx, `INSERT INTO sessions(token_hash,user_id,password_digest,expires)

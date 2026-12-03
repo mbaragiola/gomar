@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const initialOutletGrantee = ` FROM memberships m JOIN users u ON u.id=m.user_id JOIN entities e ON e.id=m.entity_id
+const initialOutletGrantee = ` FROM memberships m JOIN users u ON u.record_id=m.user_record_id JOIN entities e ON e.record_id=m.entity_record_id
 	WHERE e.active AND m.active AND m.role='administration' AND u.active AND NOT u.staff AND NOT u.superuser
 	AND NOT EXISTS(SELECT 1 FROM organization_employees oe WHERE oe.user_id=u.id)`
 
