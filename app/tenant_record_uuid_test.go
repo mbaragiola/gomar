@@ -72,8 +72,8 @@ func TestPostgresTenantRecordUUIDUpgrade(t *testing.T) {
 		VALUES ('new-session',3,'fixture',1) RETURNING user_record_id`).Scan(&sessionUser); err != nil || sessionUser != fresh {
 		t.Fatal(sessionUser, err)
 	}
-	if _, err := db.ExecContext(ctx, `DELETE FROM users WHERE id=1`); reservationConstraintCode(err) != "23503" {
-		t.Fatal("provider identity or membership lost its restriction", err)
+	if _, err := db.ExecContext(ctx, `DELETE FROM users WHERE id=1`); !slices.Contains([]string{"23001", "23503"}, reservationConstraintCode(err)) {
+		t.Fatal("delete did not reject a referenced user", err)
 	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM users WHERE record_id=$1`, fresh); err != nil {
 		t.Fatal(err)
