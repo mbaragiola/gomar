@@ -20,10 +20,16 @@ func TestPostgresCatalogAuditUUIDUpgrade(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `
 		INSERT INTO users(id,username,password,active,staff,superuser) VALUES(1,'synthetic-audit','unused',TRUE,FALSE,FALSE);
 		INSERT INTO entities(id,name,cuit,active) VALUES(1,'Audit fixture','00000000001',TRUE);
+		INSERT INTO outlets(id,entity_id,name,active) VALUES(1,1,'Audit outlet',TRUE);
+		INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES(1,1,'Audit supplier','00000000002',TRUE);
 		INSERT INTO tenant_catalog_events(id,entity_id,actor_id,action,before,after)
 		VALUES(42,1,1,'update_entity','{}','{"name":"Audit fixture"}');
 		INSERT INTO admin_legal_entity_history(id,entity_id,actor_id,occurred_at)
-		VALUES(42,1,1,'2026-01-01T00:00:00.000000000Z')`); err != nil {
+		VALUES(42,1,1,'2026-01-01T00:00:00.000000000Z');
+		INSERT INTO admin_outlet_history(id,outlet_id,actor_id,occurred_at,name_changed,active_changed,action)
+		VALUES (48,1,1,'2026-01-01T00:00:00.000000000Z',TRUE,FALSE,'change'),(46,1,1,'2026-01-01T00:00:00.000000000Z',FALSE,FALSE,'add');
+		INSERT INTO admin_supplier_history(id,supplier_id,actor_id,occurred_at,name_changed,action)
+		VALUES (48,1,1,'2026-01-01T00:00:00.000000000Z',TRUE,'change'),(46,1,1,'2026-01-01T00:00:00.000000000Z',FALSE,'add')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migratePostgres(ctx, db); err != nil {
@@ -36,6 +42,14 @@ func TestPostgresCatalogAuditUUIDUpgrade(t *testing.T) {
 		Scan(&catalogID, &legalID)
 	if err != nil || catalogID != "8fa33784-8837-859c-817c-37206f58cdcb" || legalID != "bc942fda-ec81-8a6a-8da1-11ac0fbac70c" {
 		t.Fatal(catalogID, legalID, err)
+	}
+	var outletOrder, supplierOrder string
+	err = db.QueryRowContext(ctx, `SELECT
+		(SELECT string_agg(action,',' ORDER BY occurred_at,legacy_id,id) FROM admin_outlet_history WHERE outlet_id=1 AND legacy_id IN (46,48)),
+		(SELECT string_agg(action,',' ORDER BY occurred_at,legacy_id,id) FROM admin_supplier_history WHERE supplier_id=1 AND legacy_id IN (46,48))`).
+		Scan(&outletOrder, &supplierOrder)
+	if err != nil || outletOrder != "add,change" || supplierOrder != "add,change" {
+		t.Fatal(outletOrder, supplierOrder, err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE tenant_catalog_events SET after='{}' WHERE legacy_id=42`); reservationConstraintCode(err) != "23514" {
 		t.Fatal("migration allowed an audit event to be changed", err)
@@ -317,15 +331,15 @@ func TestPostgresAdminManagementAndSuppliers(t *testing.T) {
 		"business_name": {"Renamed catalog test supplier"},
 	}), 302)
 	var history []string
-	rows, err := db.QueryContext(ctx, "SELECT action FROM admin_supplier_history WHERE supplier_id=$1 ORDER BY id", catalogSupplierID)
+	rows, err := db.QueryContext(ctx, "SELECT action,id::text FROM admin_supplier_history WHERE supplier_id=$1 ORDER BY occurred_at,legacy_id,id", catalogSupplierID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var action string
-		if err := rows.Scan(&action); err != nil {
-			t.Fatal(err)
+		var action, eventID string
+		if err := rows.Scan(&action, &eventID); err != nil || len(eventID) != 36 || eventID[14] != '7' {
+			t.Fatal(action, eventID, err)
 		}
 		history = append(history, action)
 	}
