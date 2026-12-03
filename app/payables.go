@@ -199,14 +199,14 @@ func appendPayablesEvent(tx *sql.Tx, m entityMembership, payable, payment *int64
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO ap_financial_events(entity_id,payable_id,payment_id,action,actor_id,reason,snapshot,occurred_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, m.ID, payable, payment, action, m.userID, reason, string(data), at)
+	_, err = tx.Exec(`INSERT INTO ap_financial_events(entity_id,payable_id,payment_id,action,actor_id,reason,snapshot,occurred_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, m.ID, payable, payment, action, m.userID, reason, string(data), at, newRecordUUIDv7(time.Now()))
 	return err
 }
 
 func appendPayableMovement(tx *sql.Tx, actor, payable int64, payment *int64, kind string, delta, balance int64, reason, at string) error {
-	_, err := tx.Exec(`INSERT INTO ap_ledger(payable_id,payment_id,kind,delta_minor,balance_minor,actor_id,reason,occurred_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, payable, payment, kind, delta, balance, actor, reason, at)
+	_, err := tx.Exec(`INSERT INTO ap_ledger(payable_id,payment_id,kind,delta_minor,balance_minor,actor_id,reason,occurred_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, payable, payment, kind, delta, balance, actor, reason, at, newRecordUUIDv7(time.Now()))
 	return err
 }
 
@@ -294,8 +294,8 @@ func (a *app) postPayable(r *http.Request, tx *sql.Tx, m entityMembership, body 
 	var id int64
 	err = tx.QueryRow(`INSERT INTO ap_payables(entity_id,outlet_id,supplier_id,source_document_id,currency,
 		original_minor,balance_minor,supplier_name_snapshot,supplier_cuit_snapshot,document_reference_snapshot,
-		issue_date_snapshot,due_date_snapshot,posted_by_id,posted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-		m.ID, outletID, supplierID, document, currency, total, total, supplierName, issuer, reference, issue, due, m.userID, at).Scan(&id)
+		issue_date_snapshot,due_date_snapshot,posted_by_id,posted_at,record_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+		m.ID, outletID, supplierID, document, currency, total, total, supplierName, issuer, reference, issue, due, m.userID, at, newRecordUUIDv7(now)).Scan(&id)
 	if err != nil {
 		return 0, nil, err
 	}

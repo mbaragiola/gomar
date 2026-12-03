@@ -304,13 +304,13 @@ const selectVisiblePayments = `SELECT p.id,p.outlet_id,o.name,p.supplier_id,s.na
 	EXISTS(SELECT 1 FROM ap_receipts receipt WHERE receipt.payment_id=p.id),
 	(NOT o.active OR EXISTS (
 		SELECT 1 FROM ap_allocations archived
-		JOIN ap_payables invoice ON invoice.id=archived.payable_id
+		JOIN ap_payables invoice ON invoice.record_id=archived.payable_record_id
 		JOIN outlets source ON source.id=invoice.outlet_id AND source.entity_id=p.entity_id
 		WHERE archived.payment_id=p.id AND NOT source.active
 	))
-	FROM ap_payments p` + payableOutletJoin + ` JOIN suppliers s ON s.id=p.supplier_id AND s.entity_id=p.entity_id
+	FROM ap_payments p` + payableOutletJoin + ` JOIN suppliers s ON s.record_id=p.supplier_record_id AND s.entity_id=p.entity_id
 	WHERE p.entity_id=$2 AND NOT EXISTS (
-		SELECT 1 FROM ap_allocations a JOIN ap_payables invoice ON invoice.id=a.payable_id
+		SELECT 1 FROM ap_allocations a JOIN ap_payables invoice ON invoice.record_id=a.payable_record_id
 		WHERE a.payment_id=p.id AND (invoice.entity_id<>p.entity_id OR NOT EXISTS (
 			SELECT 1 FROM outlets source JOIN outlet_grants scope_grant ON scope_grant.outlet_id=source.id
 			WHERE source.id=invoice.outlet_id AND source.entity_id=p.entity_id
