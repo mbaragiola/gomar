@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { posShell } from './pos-shell-build'
@@ -12,6 +13,17 @@ export default defineConfig({
       transformIndexHtml: {
         order: 'pre',
         handler: () => [{ tag: 'script', children: themeBootstrap, injectTo: 'head-prepend' }],
+      },
+    },
+    {
+      name: 'gomar-workspace-asset-versions',
+      apply: 'build',
+      transformIndexHtml(html, { bundle }) {
+        const script = bundle?.['app.js']
+        const style = bundle?.['style.css']
+        if (script?.type !== 'chunk' || style?.type !== 'asset') this.error('Missing workspace assets.')
+        const version = createHash('sha256').update(script.code).update(style.source).digest('hex')
+        return html.replace(/"\/static\/(app\.js|style\.css)"/g, '"/static/$1?v=' + version + '"')
       },
     },
   ],
