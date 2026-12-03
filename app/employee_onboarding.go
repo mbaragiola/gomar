@@ -180,8 +180,9 @@ func employeeOutlets(tx *sql.Tx, scope entityMembership) ([]int64, error) {
 func employeeInviteReplyFor(id, entity int64, handle, tmp string, expiry time.Time) employeeInviteReply {
 	return employeeInviteReply{id, entity, handle, tmp, expiry.UTC().Format(time.RFC3339)}
 }
-func employeeAudit(tx *sql.Tx, id, actor int64, action string, now int64) error {
-	_, err := tx.Exec(`INSERT INTO organization_employee_events(employee_id,actor_id,action,occurred_at) VALUES($1,$2,$3,$4)`, id, actor, action, now)
+func employeeAudit(tx *sql.Tx, id, actor int64, action string, now time.Time) error {
+	_, err := tx.Exec(`INSERT INTO organization_employee_events(employee_id,actor_id,action,occurred_at,record_id)
+		VALUES($1,$2,$3,$4,$5)`, id, actor, action, now.Unix(), newRecordUUIDv7(now))
 	return err
 }
 
@@ -279,11 +280,13 @@ func (a *app) inviteEmployee(r *http.Request, tx *sql.Tx, m entityMembership, bo
 		return 0, nil, missingOutlet
 	}
 	var id, member int64
-	if err = tx.QueryRow(`INSERT INTO users(username,password,active,staff,superuser)
-  VALUES($1,$2,FALSE,FALSE,FALSE) RETURNING id`, "employee-"+randomToken(), employeeAnchorPrefix+randomToken()).Scan(&id); err != nil {
+	now := time.Now()
+	if err = tx.QueryRow(`INSERT INTO users(username,password,active,staff,superuser,record_id)
+  VALUES($1,$2,FALSE,FALSE,FALSE,$3) RETURNING id`, "employee-"+randomToken(), employeeAnchorPrefix+randomToken(), newRecordUUIDv7(now)).Scan(&id); err != nil {
 		return 0, nil, err
 	}
-	if err = tx.QueryRow(`INSERT INTO memberships(user_id,entity_id,role,active) VALUES($1,$2,$3,TRUE) RETURNING id`, id, m.ID, in.Role).Scan(&member); err != nil {
+	if err = tx.QueryRow(`INSERT INTO memberships(user_id,entity_id,role,active,record_id) VALUES($1,$2,$3,TRUE,$4) RETURNING id`,
+		id, m.ID, in.Role, newRecordUUIDv7(now)).Scan(&member); err != nil {
 		return 0, nil, err
 	}
 	for _, outlet := range in.Outlets {
@@ -291,7 +294,6 @@ func (a *app) inviteEmployee(r *http.Request, tx *sql.Tx, m entityMembership, bo
 			return 0, nil, err
 		}
 	}
-	now := time.Now()
 	expiry := now.Add(employeeTemporaryAge)
 	tmp := randomToken()
 	if _, err = tx.Exec(`INSERT INTO organization_employees(user_id,entity_id,handle,status,temporary_hash,temporary_expires_at)
@@ -301,11 +303,11 @@ func (a *app) inviteEmployee(r *http.Request, tx *sql.Tx, m entityMembership, bo
 		return 0, nil, err
 	}
 	after, _ := json.Marshal(accessSnapshot{in.Role, true, in.Outlets})
-	if _, err = tx.Exec(`INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at)
-  VALUES($1,$2,$3,'create_membership','{}',$4,$5)`, m.ID, member, m.userID, string(after), now.UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err = tx.Exec(`INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at,record_id)
+  VALUES($1,$2,$3,'create_membership','{}',$4,$5,$6)`, m.ID, member, m.userID, string(after), now.UTC().Format(time.RFC3339Nano), newRecordUUIDv7(now)); err != nil {
 		return 0, nil, err
 	}
-	if err = employeeAudit(tx, id, m.userID, "invited", now.Unix()); err != nil {
+	if err = employeeAudit(tx, id, m.userID, "invited", now); err != nil {
 		return 0, nil, err
 	}
 	return http.StatusCreated, employeeInviteReplyFor(id, m.ID, in.Username, tmp, expiry), nil
@@ -386,7 +388,7 @@ func (a *app) changeEmployeeState(r *http.Request, tx *sql.Tx, m entityMembershi
   temporary_hash=$3,temporary_expires_at=$4,change_hash=NULL,change_expires_at=NULL,change_previous_hash=NULL WHERE user_id=$1`, id, status, hash, expires); err != nil {
 		return 0, nil, err
 	}
-	if err = employeeAudit(tx, id, m.userID, action, now.Unix()); err != nil {
+	if err = employeeAudit(tx, id, m.userID, action, now); err != nil {
 		return 0, nil, err
 	}
 	if reset {
@@ -566,7 +568,7 @@ func (a *app) employeeChangePassword(w http.ResponseWriter, r *http.Request) err
 	if _, err = tx.ExecContext(ctx, `UPDATE users SET active=TRUE WHERE id=$1`, id); err != nil {
 		return err
 	}
-	if err = employeeAudit(tx, id, id, "activated", now.Unix()); err != nil {
+	if err = employeeAudit(tx, id, id, "activated", now); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

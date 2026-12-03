@@ -54,7 +54,7 @@ func TestPostgresReservationAndUploadCapacity(t *testing.T) {
 		SELECT 1,to_char(TIMESTAMP '2001-01-01 12:00' + i * INTERVAL '90 minutes','YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		FROM generate_series(0,6) i;
 		INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,table_label,created_at)
-		SELECT lpad(to_hex(i+1),32,'0'),1,to_char(TIMESTAMP '2001-01-01 12:00' + (i / 19) * INTERVAL '90 minutes','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+		SELECT lpad(to_hex(i+1),32,'0')::uuid,1,to_char(TIMESTAMP '2001-01-01 12:00' + (i / 19) * INTERVAL '90 minutes','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			'Fictional guest',2,CASE WHEN i=0 THEN 'confirmed' WHEN i=1 THEN 'cancelled' ELSE 'pending' END,
 			CASE WHEN i=0 THEN 'Mesa 1' ELSE NULL END,'2001-01-01T10:00:00Z'
 		FROM generate_series(0,131) i;`)

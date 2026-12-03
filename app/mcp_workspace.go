@@ -52,6 +52,7 @@ func mcpOptionalQuery(r *http.Request, key string) (string, error) {
 
 type mcpArticle struct {
 	ID        int64  `json:"id"`
+	UUID      string `json:"uuid"`
 	Title     string `json:"title"`
 	Version   int64  `json:"version"`
 	UpdatedAt string `json:"updated_at"`
@@ -67,9 +68,9 @@ func mcpKnowledgeList(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error)
 	if err != nil || !utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || strings.ContainsRune(q, 0) {
 		return nil, badInput
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT id,title,version,updated_at FROM knowledge_articles
+	rows, err := tx.QueryContext(r.Context(), `SELECT legacy_id,id,title,version,updated_at FROM knowledge_articles
   WHERE outlet_id=$1 AND ($2='' OR replace(search_text,$2,'')<>search_text)
-  ORDER BY id DESC LIMIT $3`, outlet, strings.ToLower(q), mcpPageSize+1)
+  ORDER BY `+knowledgeRecentOrder+` LIMIT $3`, outlet, strings.ToLower(q), mcpPageSize+1)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func mcpKnowledgeList(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error)
 	}{Articles: []mcpArticle{}}
 	for rows.Next() {
 		var item mcpArticle
-		if err := rows.Scan(&item.ID, &item.Title, &item.Version, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.UUID, &item.Title, &item.Version, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
 		result.Articles = append(result.Articles, item)
@@ -114,7 +115,7 @@ func mcpKnowledgeDetail(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, erro
 	return struct {
 		mcpArticle
 		Body string `json:"body"`
-	}{mcpArticle{article.ID, article.Title, article.Version, article.UpdatedAt}, article.Body}, nil
+	}{mcpArticle{ID: article.ID, UUID: article.UUID, Title: article.Title, Version: article.Version, UpdatedAt: article.UpdatedAt}, article.Body}, nil
 }
 
 type mcpStockItem struct {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { lockOfflinePOS } from './pos/storage'
-import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, workspaceHref } from './workspace-selection'
-import type { WorkspaceEntry } from './workspace-selection'
+import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, matchesWorkspaceReference, workspaceHref } from './workspace-selection'
+import type { WorkspaceEntry, WorkspaceReference } from './workspace-selection'
 import { ApiError, download, observeSessionRejection, request } from './api'
 import { beginSignOut, completeSignOut, isPendingSignOut, pendingSignOut, withSignOutLock } from './session-revocation'
 import { draftAttachmentHandoffHref, draftHandoffPrefix, parseDraftAttachmentHandoff } from './document-attachment-handoff'
@@ -486,8 +486,10 @@ async function loadEntities(sessionToken: number) {
   const target = workspaceEntry.value
   if (target) {
     workspaceDenied.value = true
-    if (target === 'invalid' || !values.some(item => item.id === target.entity)) return
-    selectedEntityId.value = target.entity
+    if (target === 'invalid') return
+    const business = values.find(item => matchesWorkspaceReference(item, target.entity))
+    if (!business) return
+    selectedEntityId.value = business.id
     try {
       if (!await loadContext(sessionToken, false, target.outlet) || !sessionIsCurrent(sessionToken)) return
     } catch (value) {
@@ -527,7 +529,7 @@ async function selectCurrentOutlet(outlet: number) {
   await changeOutlet()
 }
 
-async function loadContext(sessionToken = sessionGeneration, resetBusy = true, preferredOutlet?: number) {
+async function loadContext(sessionToken = sessionGeneration, resetBusy = true, preferredOutlet?: WorkspaceReference) {
   const contextToken = ++contextGeneration
   clearContextState(resetBusy)
   error.value = ''
@@ -535,7 +537,8 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
   if (!entityId) return false
   const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`)
   if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
-  if (preferredOutlet !== undefined && !nextOutlets.some(outlet => outlet.id === preferredOutlet)) return false
+  const selected = preferredOutlet === undefined ? nextOutlets[0] : nextOutlets.find(outlet => matchesWorkspaceReference(outlet, preferredOutlet))
+  if (preferredOutlet !== undefined && !selected) return false
   const nextSuppliers = nextOutlets.length
     ? await request<Supplier[]>(`/entities/${entityId}/suppliers`)
     : []
@@ -559,7 +562,7 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
     ocrDisclosureAcceptedVersion.value = null
   }
   ocrConfig.value = nextOcrConfig
-  selectedOutletId.value = preferredOutlet ?? outlets.value[0]?.id ?? null
+  selectedOutletId.value = selected?.id ?? null
   documentForm.supplier_id = suppliers.value[0]?.id ?? 0
   documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
   await loadDocuments(sessionToken, contextToken)
@@ -911,7 +914,8 @@ async function openDocument(id: number, selection?: PrintedReference | 'draft') 
       if (detail.id !== id || detail.entity_id !== entityId ||
         detail.outlet.id !== outlet || detail.estado !== 'draft') throw new Error('No se encontró el borrador.')
     } else {
-      detail = await request<Document>(`/entities/${entityId}/documents/${id}`)
+      const record = documents.value.find(item => item.id === id)?.uuid ?? id
+      detail = await request<Document>(`/entities/${entityId}/documents/${record}`)
     }
     if (current()) {
       selectedDocument.value = detail
@@ -1372,7 +1376,10 @@ async function downloadAttachment(id: number, name: string) {
   try {
     const target = shownHandoff.value
     if (target && !(await checkShownHandoff(target, 'can_download'))) return
-    await download(`/entities/${entityId}/documents/${documentId}/attachments/${id}`, name, isCurrent)
+    const document = selectedDocument.value
+    const record = document?.uuid ?? documentId
+    const attachment = document?.adjuntos?.find(item => item.id === id)?.uuid ?? id
+    await download(`/entities/${entityId}/documents/${record}/attachments/${attachment}`, name, isCurrent)
   } catch (value) {
     if (isCurrent()) showError(value)
   }
@@ -1750,7 +1757,7 @@ onBeforeUnmount(() => {
 
       <template v-if="!workspaceDenied && entities.length">
         <nav class="staff-nav" aria-label="Tareas del local">
-          <a v-if="canSellAtSelectedOutlet && selectedEntityId && selectedOutletId" :href="workspaceHref({ entity: selectedEntityId, outlet: selectedOutletId }, true)">Caja</a>
+          <a v-if="canSellAtSelectedOutlet && selectedEntityId && selectedOutletId" :href="workspaceHref({ entity: currentEntity?.uuid ?? selectedEntityId, outlet: outlets.find(item => item.id === selectedOutletId)?.uuid ?? selectedOutletId }, true)">Caja</a>
           <button type="button" :aria-current="staffView === 'documents' ? 'page' : undefined" @click="selectStaffView('documents')">Comprobantes</button>
           <button v-if="canRecordPayments" type="button" :aria-current="staffView === 'payables' ? 'page' : undefined" @click="selectStaffView('payables')">Cuentas a pagar</button>
           <a v-if="hasOutlet && hasCapability('export_financial_reports')" :href="`/exportaciones/ventas/${selectedEntityId}/${selectedOutletId}`">Exportar ventas</a>

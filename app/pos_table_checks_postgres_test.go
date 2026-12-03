@@ -40,10 +40,15 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 	}
 	var backfilled int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pos_table_check_slots s JOIN pos_table_checks c
- ON c.id=s.check_id AND c.outlet_id=s.outlet_id AND c.table_number=s.table_number
- JOIN pos_table_check_items i ON i.check_id=c.id
- WHERE s.outlet_id=51 AND s.table_number=8 AND i.quantity=1 AND c.total_minor=1250`).Scan(&backfilled); err != nil || backfilled != 1 {
+ ON c.record_id=s.check_record_id AND c.outlet_id=s.outlet_id AND c.table_number=s.table_number
+ JOIN pos_table_check_items i ON i.check_record_id=c.record_id JOIN pos_products p ON p.record_id=i.product_record_id
+ WHERE s.outlet_id=51 AND s.table_number=8 AND i.quantity=1 AND c.total_minor=1250
+ AND p.id=51 AND p.record_id=gomar.legacy_record_uuid('pos_products',51)`).Scan(&backfilled); err != nil || backfilled != 1 {
 		t.Fatalf("upgrade lost the existing open check: count=%d err=%v", backfilled, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO pos_product_versions(product_id,outlet_id,revision,name,price_minor,active,product_record_id)
+		SELECT 51,51,2,'Wrong UUID',1250,TRUE,record_id FROM pos_products WHERE id=53`); reservationConstraintCode(err) != "23503" {
+		t.Fatal("a version accepted another branch's product UUID", err)
 	}
 	a := app{db: db, enablePOS: true, enablePOSTableChecks: true}
 	const body = `{"id_solicitud":"00112233-4455-4677-8899-aabbccddeeff","actor_id":51,"mesa":7,"items":[{"producto_id":51,"revision":1,"cantidad":2}]}`

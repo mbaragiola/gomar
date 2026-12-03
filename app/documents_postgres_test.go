@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,8 @@ func TestDocumentPostgresConflictAndUncertainCommit(t *testing.T) {
 
 func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	ctx, db := testPostgresDB(t)
-	if err := migratePostgres(ctx, db); err != nil {
+	previous := slices.Index(postgresMigrationNames, "067_document_record_uuids.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
 		t.Fatal(err)
 	}
 	const actor = 724002
@@ -106,10 +108,26 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		`INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(724002,724002,724002,'administration',true)`,
 		`INSERT INTO outlet_grants(membership_id,outlet_id) VALUES(724002,724002)`,
 		`INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES(724002,724002,'Synthetic supplier','30711111111',true)`,
+		`INSERT INTO documents(id,entity_id,outlet_id,supplier_id,issuer_cuit,document_type,letter,point_of_sale,number,
+			issue_date,currency,total_minor,description,status,revision,created_at,updated_at)
+			VALUES(724002,724002,724002,724002,'30711111111','invoice','A',3,10,
+				'2026-10-01','ARS',500,'Legacy fixture','draft',1,'2026-10-01T12:00:00Z','2026-10-01T12:00:00Z')`,
+		`INSERT INTO document_audit(document_id,actor_id,action,reason,occurred_at)
+			VALUES(724002,724002,'create','legacy fixture','2026-10-01T12:00:00Z')`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var legacyDocumentPreserved bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM documents d JOIN suppliers s ON s.record_id=d.supplier_record_id
+		JOIN document_audit a ON a.document_record_id=d.record_id
+		WHERE d.id=724002 AND s.id=724002 AND d.number=10 AND a.reason='legacy fixture')`).Scan(&legacyDocumentPreserved); err != nil || !legacyDocumentPreserved {
+		t.Fatal("legacy document lost its supplier or audit", err)
 	}
 	media := t.TempDir()
 	root, err := os.OpenRoot(media)
@@ -172,7 +190,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	body := `{"outlet_id":724002,"supplier_id":724002,"issuer_cuit":"` + supplier + `","tipo":"invoice","letra":"A","punto_venta":3,"numero":40,"moneda":"ARS","fecha_emision":"2026-10-05","neto":"100.10","iva":"21.02","total":"121.12","descripcion":"Synthetic document"}`
 	primary := invoke(request("POST", e+"/documents", body), true, 201)
 	var first documentView
-	if err := json.Unmarshal(primary.Body.Bytes(), &first); err != nil || first.ID < 1 {
+	if err := json.Unmarshal(primary.Body.Bytes(), &first); err != nil || first.ID < 1 || canonicalRecordUUID(first.UUID) == "" || first.UUID[14] != '7' {
 		t.Fatal(first, err)
 	}
 	invoke(request("POST", e+"/documents", body), true, 409)
@@ -194,7 +212,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	}
 	saved := invoke(nativeDocumentUpload(t, document+"/attachments", "synthetic.png", png), true, 201)
 	var attachment documentAttachment
-	if err := json.Unmarshal(saved.Body.Bytes(), &attachment); err != nil || attachment.ID < 1 {
+	if err := json.Unmarshal(saved.Body.Bytes(), &attachment); err != nil || attachment.ID < 1 || canonicalRecordUUID(attachment.UUID) == "" || attachment.UUID[14] != '7' {
 		t.Fatal(attachment, err)
 	}
 	attachmentURL := fmt.Sprintf("%s/attachments/%d", document, attachment.ID)
@@ -202,11 +220,29 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		t.Fatal("private PDF/image bytes differed")
 	}
 	invoke(request("GET", attachmentURL, ""), false, 401)
+	attachmentUUIDURL := fmt.Sprintf("%s/documents/%s/attachments/%s", e, first.UUID, attachment.UUID)
+	if got := invoke(request("GET", attachmentUUIDURL, ""), true, 200); !bytes.Equal(got.Body.Bytes(), png) {
+		t.Fatal("attachment bytes differed when opened by UUID")
+	}
+	invoke(request("GET", attachmentUUIDURL, ""), false, 401)
+	if _, err := db.ExecContext(ctx, `DELETE FROM outlet_grants WHERE membership_id=$1 AND outlet_id=$1`, actor); err != nil {
+		t.Fatal(err)
+	}
+	for _, documentPath := range []string{document, e + "/documents/" + first.UUID} {
+		known := invoke(request("GET", documentPath+"/attachments/"+attachment.UUID, ""), true, 404)
+		unknown := invoke(request("GET", documentPath+"/attachments/"+newRecordUUIDv7(time.Now()), ""), true, 404)
+		if known.Body.String() != unknown.Body.String() {
+			t.Fatal("a caller without the branch grant could distinguish existing attachments")
+		}
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO outlet_grants(membership_id,outlet_id) VALUES($1,$1)`, actor); err != nil {
+		t.Fatal(err)
+	}
 	invoke(request("POST", document+"/review", `{"motivo":"Revisión de prueba","expected_revision":1}`), true, 200)
 	invoke(request("POST", document+"/review", `{"motivo":"Segundo envío","expected_revision":1}`), true, 409)
 	stage := invoke(nativeDocumentUpload(t, e+"/outlets/724002/intake", "synthetic-stage.png", png), true, 201)
 	var receipt intakeReceipt
-	if err := json.Unmarshal(stage.Body.Bytes(), &receipt); err != nil || receipt.ID == "" {
+	if err := json.Unmarshal(stage.Body.Bytes(), &receipt); err != nil || len(receipt.ID) != 36 || receipt.ID[14] != '7' {
 		t.Fatal(receipt, err)
 	}
 	stagedURL := e + "/intake/" + receipt.ID
@@ -222,9 +258,11 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		t.Fatal(deniedConsent, err)
 	}
 	invoke(request("POST", stagedURL+"/synthetic-ocr", consent), true, 200)
-	var stagedStatus string
-	if err := db.QueryRowContext(ctx, `SELECT status FROM intake_operations WHERE id=$1`, receipt.ID).Scan(&stagedStatus); err != nil || stagedStatus != "ready" {
-		t.Fatal(stagedStatus, err)
+	var stagedStatus, consentID string
+	if err := db.QueryRowContext(ctx, `SELECT i.status,c.id::text FROM intake_operations i
+		JOIN ocr_consent_events c ON c.operation_id=i.id WHERE i.id=$1`, receipt.ID).Scan(&stagedStatus, &consentID); err != nil ||
+		stagedStatus != "ready" || len(consentID) != 36 || consentID[14] != '7' {
+		t.Fatal(stagedStatus, consentID, err)
 	}
 	confirmed := invoke(request("POST", stagedURL+"/synthetic-confirm", strings.Replace(body, `"numero":40`, `"numero":41`, 1)), true, 201)
 	var confirmedDoc documentView
@@ -317,7 +355,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 
 	if _, err := db.ExecContext(ctx, `INSERT INTO intake_operations
 		(id,entity_id,outlet_id,user_id,status,mime_type,size,digest,storage_name,created_at,expires_at)
-		SELECT id,724002,724002,$1,'expired','image/png',1,repeat('0',64),'intake-'||id,1,2 FROM (
+		SELECT id::uuid,724002,724002,$1,'expired','image/png',1,repeat('0',64),'intake-'||id,1,2 FROM (
 		 SELECT '00001111-0000-4000-8000-'||lpad(i::text,12,'0') AS id FROM generate_series(1,$2::int) i
 		) rows`, actor, intakeEntityFiles-1); err != nil {
 		t.Fatal(err)

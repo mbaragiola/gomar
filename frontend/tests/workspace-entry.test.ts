@@ -48,6 +48,16 @@ describe('enlace exacto al negocio y local', () => {
     expect(workspaceHref(loc, true)).toBe('/pos?entidad=7&local=42')
   })
 
+  it('acepta referencias uuid y las conserva al volver a la misma pestaña', () => {
+    const uuid = { entity: '11111111-1111-7111-8111-111111111111', outlet: '22222222-2222-8222-8222-222222222222' }
+    const link = `?entidad=${uuid.entity}&local=${uuid.outlet}`
+    expect(workspaceQuery(link)).toEqual(uuid)
+    expect(workspaceQuery(`${link}&local=42`)).toBe('invalid')
+    expect(workspaceHref(uuid, true)).toBe('/pos' + link)
+    expect(carryWorkspaceEntry(window, uuid, 1_000_000)).toBe(true)
+    expect(initialWorkspaceEntry(window, 1_000_020)).toEqual(uuid)
+  })
+
   it('retiene en la misma pestaña cinco minutos, solo consume al volver a la raíz', () => {
     expect(carryWorkspaceEntry(window, loc, 1_000_000)).toBe(true)
     window.history.replaceState(null, '', '/?otra=1')

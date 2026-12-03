@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ type User struct {
 type Named struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	UUID string `json:"uuid,omitempty"`
 }
 
 type Entities struct {
@@ -146,11 +148,24 @@ func (c *Client) Entities(ctx context.Context) (Entities, error) {
 }
 
 func (c *Client) Outlets(ctx context.Context, entity int64) (Outlets, error) {
-	var result Outlets
 	if entity < 1 {
-		return result, errors.New("indicá un entity_id devuelto por gomar_list_entities")
+		return Outlets{}, errors.New("indicá un entity_id devuelto por gomar_list_entities")
 	}
-	err := c.get(ctx, entityPath(entity)+"/outlets", nil, &result)
+	return c.outlets(ctx, entityPath(entity))
+}
+
+var workspaceUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func (c *Client) OutletsByUUID(ctx context.Context, entity string) (Outlets, error) {
+	if !workspaceUUID.MatchString(entity) {
+		return Outlets{}, errors.New("indicá un entity_uuid devuelto por gomar_list_entities")
+	}
+	return c.outlets(ctx, "/api/v1/mcp/entities/"+entity)
+}
+
+func (c *Client) outlets(ctx context.Context, path string) (Outlets, error) {
+	var result Outlets
+	err := c.get(ctx, path+"/outlets", nil, &result)
 	if err == nil && !validPlaces(result.Outlets) {
 		err = invalidResponse
 	}
@@ -185,7 +200,7 @@ func validPlaces(places []Named) bool {
 	}
 	seen := map[int64]bool{}
 	for _, p := range places {
-		if p.ID <= 0 || strings.TrimSpace(p.Name) == "" || seen[p.ID] {
+		if p.ID <= 0 || strings.TrimSpace(p.Name) == "" || seen[p.ID] || p.UUID != "" && !workspaceUUID.MatchString(p.UUID) {
 			return false
 		}
 		seen[p.ID] = true

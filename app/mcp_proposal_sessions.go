@@ -221,9 +221,9 @@ func (a *app) issueNamedProposalSession(w http.ResponseWriter, r *http.Request, 
 	rand.Read(secret)
 	hash := sha256.Sum256(secret)
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO mcp_proposal_sessions(actor_id,entity_id,outlet_id,login_hash,bearer_hash,password_digest,issued_at,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		u.id, input.Entity, input.Outlet, login[:], hash[:], password, now.Unix(), deadline).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO mcp_proposal_sessions(actor_id,entity_id,outlet_id,login_hash,bearer_hash,password_digest,issued_at,expires_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		u.id, input.Entity, input.Outlet, login[:], hash[:], password, now.Unix(), deadline, newRecordUUIDv7(now)).Scan(&id)
 	if err != nil {
 		return err
 	}

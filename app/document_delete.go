@@ -56,8 +56,7 @@ func (a *app) deleteDocument(w http.ResponseWriter, r *http.Request, u user) err
 	if err := requireDraftChange(result); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO document_audit(document_id,actor_id,action,reason,occurred_at)
-		VALUES ($1,$2,'delete',$3,$4)`, documentID, member.userID, reason, at); err != nil {
+	if err := insertDocumentEvent(tx, documentID, member.userID, "delete", reason, at); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

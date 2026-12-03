@@ -51,8 +51,8 @@ func reconciliationRejectRow(tx *sql.Tx, id, row int64, side string) (reconcilia
 		(CAST(r.payload AS json)->>'currency'),COALESCE((CAST(r.payload AS json)->>'reference'),''),g.group_ordinal,
         COALESCE((CAST(r.payload AS json)->>'category'),''),COALESCE((CAST(r.payload AS json)->>'vat_rate'),''),
         COALESCE((CAST(r.payload AS json)->>'vat_amount'),'')
-		FROM reconciliation_detail_rows r JOIN reconciliation_read_sources s ON s.id=r.source_id AND s.run_id=r.run_id
-		LEFT JOIN reconciliation_detail_members g ON g.run_id=r.run_id AND g.row_id=r.id
+		FROM reconciliation_detail_rows r JOIN reconciliation_read_sources s ON s.record_id=r.source_record_id AND s.run_record_id=r.run_record_id
+		LEFT JOIN reconciliation_detail_members g ON g.run_record_id=r.run_record_id AND g.row_record_id=r.record_id
 		WHERE r.run_id=$1 AND r.id=$2 AND s.side=$3`, id, row, side).Scan(
 		&out.Outlet, &out.Date, &out.Amount, &out.Currency, &out.Reference, &out.Group, &out.Comparables.Category, &out.Comparables.VATRate, &out.Comparables.VATAmount)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -147,8 +147,8 @@ func (a *app) decideReconciliationPair(w http.ResponseWriter, r *http.Request, u
 	if *input.Decision == "confirmed" {
 		var payments, cashFlow int
 		err := tx.QueryRow(`SELECT COUNT(*) FILTER (WHERE s.side='payments'),COUNT(*) FILTER (WHERE s.side='cash_flow')
-			FROM reconciliation_detail_members g JOIN reconciliation_detail_rows r ON r.run_id=g.run_id AND r.id=g.row_id
-			JOIN reconciliation_read_sources s ON s.run_id=r.run_id AND s.id=r.source_id
+			FROM reconciliation_detail_members g JOIN reconciliation_detail_rows r ON r.run_record_id=g.run_record_id AND r.record_id=g.row_record_id
+			JOIN reconciliation_read_sources s ON s.run_record_id=r.run_record_id AND s.record_id=r.source_record_id
 			WHERE g.run_id=$1 AND g.group_ordinal=$2`, id, p.Group.Int64).Scan(&payments, &cashFlow)
 		if err != nil {
 			return err
@@ -178,8 +178,9 @@ func (a *app) decideReconciliationPair(w http.ResponseWriter, r *http.Request, u
 	}
 	var matchID int64
 	err = tx.QueryRow(`INSERT INTO reconciliation_review_decisions
-		(run_id,group_ordinal,payment_row_id,cash_flow_row_id,acknowledged,operation_key,actor_id,decision,decided_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, id, p.Group.Int64, *input.Payment, *input.Cash, *input.Acknowledged, *input.Key, u.id, *input.Decision, a.reconciliationRowTime()).Scan(&matchID)
+		(run_id,group_ordinal,payment_row_id,cash_flow_row_id,acknowledged,operation_key,actor_id,decision,decided_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+		id, p.Group.Int64, *input.Payment, *input.Cash, *input.Acknowledged, *input.Key, u.id, *input.Decision, a.reconciliationRowTime(), newRecordUUIDv7(time.Now())).Scan(&matchID)
 	if err != nil {
 		if isUnique(err) {
 			return problem{409, "Una de las filas ya fue confirmada o el par ya fue decidido."}

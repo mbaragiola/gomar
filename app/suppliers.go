@@ -112,7 +112,7 @@ const microsecondsUTC = "2006-01-02T15:04:05.000000Z"
 
 func insertSupplierWithCreation(ctx context.Context, tx *sql.Tx, entityID int64, name, cuit string, active bool, now time.Time) (int64, error) {
 	var id int64
-	err := tx.QueryRowContext(ctx, "INSERT INTO suppliers(entity_id,name,cuit,active,created_at) VALUES($1,$2,$3,$4,$5) RETURNING id",
-		entityID, name, cuit, active, now.UTC().Format(microsecondsUTC)).Scan(&id)
+	err := tx.QueryRowContext(ctx, "INSERT INTO suppliers(entity_id,name,cuit,active,created_at,record_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+		entityID, name, cuit, active, now.UTC().Format(microsecondsUTC), newRecordUUIDv7(now)).Scan(&id)
 	return id, err
 }

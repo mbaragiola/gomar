@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,7 +15,8 @@ import (
 
 func TestPostgresMCPWikiEditProposalBoundaries(t *testing.T) {
 	ctx, db := testPostgresDB(t)
-	if err := migratePostgres(ctx, db); err != nil {
+	previous := slices.Index(postgresMigrationNames, "057_knowledge_article_uuid.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
 		t.Fatal(err)
 	}
 	const password = "synthetic-wiki-edit-proposal"
@@ -35,6 +37,9 @@ func TestPostgresMCPWikiEditProposalBoundaries(t *testing.T) {
 		INSERT INTO knowledge_articles(id,outlet_id,title,body,search_text,version,created_at,updated_at)
 			VALUES(1,1,'Original','Text before','original',1,'time','time'),(2,2,'Other','Other text','other',1,'time','time');
 		INSERT INTO knowledge_article_versions(article_id,version,actor_id,recorded_at) VALUES(1,1,1,'time'),(2,1,1,'time');`)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	var clock atomic.Int64
 	clock.Store(time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC).Unix())
 	a := &app{db: db, host: "example.com", enableMCP: true, enableMCPWikiProposals: true, enableMCPDocumentProposals: true, enableMCPWikiEditProposals: true,
@@ -130,8 +135,8 @@ func TestPostgresMCPWikiEditProposalBoundaries(t *testing.T) {
 		t.Helper()
 		var rev, versions, count int64
 		var got string
-		err := db.QueryRowContext(ctx, `SELECT version,body,(SELECT COUNT(*) FROM knowledge_article_versions WHERE article_id=1),
-			(SELECT COUNT(*) FROM knowledge_articles) FROM knowledge_articles WHERE id=1`).Scan(&rev, &got, &versions, &count)
+		err := db.QueryRowContext(ctx, `SELECT a.version,a.body,(SELECT COUNT(*) FROM knowledge_article_versions WHERE article_id=a.id),
+			(SELECT COUNT(*) FROM knowledge_articles) FROM knowledge_articles a WHERE a.legacy_id=1`).Scan(&rev, &got, &versions, &count)
 		if err != nil || rev != version || versions != version || got != text || count != 2 {
 			t.Fatal(rev, got, versions, count, err)
 		}

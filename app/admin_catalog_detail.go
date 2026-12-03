@@ -159,8 +159,9 @@ func (a *app) saveAdminOutlet(w http.ResponseWriter, r *http.Request, id, actorI
 		failure(w, err)
 		return true
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO admin_outlet_history(outlet_id,actor_id,occurred_at,name_changed,active_changed)
-		VALUES($1,$2,$3,$4,$5)`, id, actorID, time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z"), name != fields.Name, active != fields.Active)
+	now := time.Now().UTC()
+	_, err = tx.ExecContext(ctx, `INSERT INTO admin_outlet_history(id,outlet_id,actor_id,occurred_at,name_changed,active_changed)
+		VALUES($1,$2,$3,$4,$5,$6)`, newRecordUUIDv7(now), id, actorID, now.Format("2006-01-02T15:04:05.000000000Z"), name != fields.Name, active != fields.Active)
 	if err == nil {
 		err = tx.Commit()
 	}
@@ -225,8 +226,9 @@ func (a *app) saveAdminSupplier(w http.ResponseWriter, r *http.Request, id, acto
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE suppliers SET name=$1,active=$2 WHERE id=$3", fields.Name, fields.Active, id)
 	if err == nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO admin_supplier_history(supplier_id,actor_id,occurred_at,name_changed,active_changed)
-			VALUES($1,$2,$3,$4,$5)`, id, actorID, time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z"), prior != fields.Name, active != fields.Active)
+		now := time.Now().UTC()
+		_, err = tx.ExecContext(ctx, `INSERT INTO admin_supplier_history(id,supplier_id,actor_id,occurred_at,name_changed,active_changed)
+			VALUES($1,$2,$3,$4,$5,$6)`, newRecordUUIDv7(now), id, actorID, now.Format("2006-01-02T15:04:05.000000000Z"), prior != fields.Name, active != fields.Active)
 	}
 	if err == nil {
 		err = tx.Commit()

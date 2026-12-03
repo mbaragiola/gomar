@@ -63,7 +63,7 @@ func (a *app) sweepStagedIntake(ctx context.Context, after string, now int64) (s
 	readCtx, cancel := context.WithTimeout(ctx, intakeSweepTimeout)
 	defer cancel()
 	rows, err := a.db.QueryContext(readCtx, `SELECT id,entity_id,status FROM intake_operations
-		WHERE storage_name IS NOT NULL AND id>$1
+		WHERE storage_name IS NOT NULL AND ($1 = '' OR id > NULLIF($1, '')::uuid)
 		AND (status IN ('cancelled','expired','confirmed') OR expires_at<=$2)
 		ORDER BY id LIMIT $3`, after, now, intakeSweepBatch)
 	if err != nil {

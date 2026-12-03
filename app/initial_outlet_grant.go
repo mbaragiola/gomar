@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const initialOutletGrantee = ` FROM memberships m JOIN users u ON u.id=m.user_id JOIN entities e ON e.id=m.entity_id
+const initialOutletGrantee = ` FROM memberships m JOIN users u ON u.record_id=m.user_record_id JOIN entities e ON e.record_id=m.entity_record_id
 	WHERE e.active AND m.active AND m.role='administration' AND u.active AND NOT u.staff AND NOT u.superuser
 	AND NOT EXISTS(SELECT 1 FROM organization_employees oe WHERE oe.user_id=u.id)`
 
@@ -48,8 +48,9 @@ func recordAccessEvent(ctx context.Context, tx *sql.Tx, entityID, membershipID, 
 	// The snapshots only contain strings, booleans and integer IDs.
 	beforeJSON, _ := json.Marshal(before)
 	afterJSON, _ := json.Marshal(after)
-	_, err := tx.ExecContext(ctx, `INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, entityID, membershipID, actorID, action,
-		string(beforeJSON), string(afterJSON), time.Now().UTC().Format(time.RFC3339Nano))
+	now := time.Now()
+	_, err := tx.ExecContext(ctx, `INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at,record_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, entityID, membershipID, actorID, action,
+		string(beforeJSON), string(afterJSON), now.UTC().Format(time.RFC3339Nano), newRecordUUIDv7(now))
 	return err
 }

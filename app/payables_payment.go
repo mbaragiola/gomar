@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -67,12 +68,13 @@ func (a *app) createPaymentDraft(r *http.Request, tx *sql.Tx, m entityMembership
 		return 0, nil, badInput
 	}
 
-	at := formatPayableStorageTime(a.payableNow())
+	now := a.payableNow()
+	at := formatPayableStorageTime(now)
 	var id int64
 	err = tx.QueryRow(`INSERT INTO ap_payments(entity_id,outlet_id,supplier_id,currency,total_minor,
-		method,reference,status,kind,reversal_reason,created_by_id,created_at,post_key)
-		VALUES($1,$2,$3,$4,$5,$6,$7,'draft','payment','',$8,$9,$10) RETURNING id`,
-		m.ID, *input.Outlet, *input.Supplier, *input.Currency, total, *input.Method, reference, m.userID, at, randomToken()).Scan(&id)
+		method,reference,status,kind,reversal_reason,created_by_id,created_at,post_key,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,'draft','payment','',$8,$9,$10,$11) RETURNING id`,
+		m.ID, *input.Outlet, *input.Supplier, *input.Currency, total, *input.Method, reference, m.userID, at, randomToken(), newRecordUUIDv7(now)).Scan(&id)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -97,7 +99,7 @@ type payableAllocation struct {
 
 func paymentAllocations(tx *sql.Tx, id int64) ([]payableAllocation, error) {
 	rows, err := tx.Query(`SELECT a.id,a.payable_id,a.amount_minor,p.document_reference_snapshot
-		FROM ap_allocations a JOIN ap_payables p ON p.id=a.payable_id WHERE a.payment_id=$1 ORDER BY a.id`, id)
+		FROM ap_allocations a JOIN ap_payables p ON p.record_id=a.payable_record_id WHERE a.payment_id=$1 ORDER BY a.created_at,a.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +137,8 @@ func applyPaymentAllocation(tx *sql.Tx, m entityMembership, paymentID int64, a p
 	if _, err := tx.Exec("UPDATE ap_payables SET balance_minor=$1 WHERE id=$2", balance, a.PayableID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO ap_allocations(payment_id,payable_id,amount_minor,reverses_id,created_at)
-		VALUES($1,$2,$3,$4,$5)`, paymentID, a.PayableID, a.AmountMinor, reverses, at); err != nil {
+	if _, err := tx.Exec(`INSERT INTO ap_allocations(payment_id,payable_id,amount_minor,reverses_id,created_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6)`, paymentID, a.PayableID, a.AmountMinor, reverses, at, newRecordUUIDv7(time.Now())); err != nil {
 		return err
 	}
 	return appendPayableMovement(tx, m.userID, a.PayableID, &paymentID, kind, delta, balance, reason, at)
@@ -306,15 +308,16 @@ func (a *app) reversePayment(r *http.Request, tx *sql.Tx, m entityMembership, bo
 		return 0, nil, err
 	}
 
-	at := formatPayableStorageTime(a.payableNow())
+	now := a.payableNow()
+	at := formatPayableStorageTime(now)
 	if _, err := tx.Exec("UPDATE ap_payments SET status='reversed' WHERE id=$1", p.ID); err != nil {
 		return 0, nil, err
 	}
 	var id int64
 	err = tx.QueryRow(`INSERT INTO ap_payments(entity_id,outlet_id,supplier_id,currency,total_minor,method,reference,
-		status,kind,reversal_of_id,reversal_reason,created_by_id,created_at,posted_by_id,posted_at,post_key)
-		VALUES($1,$2,$3,$4,$5,$6,$7,'posted','reversal',$8,$9,$10,$11,$12,$13,$14) RETURNING id`, m.ID, p.Outlet.ID, p.Supplier.ID, p.Currency,
-		p.totalMinor, p.Method, p.Reference, p.ID, reason, m.userID, at, m.userID, at, randomToken()).Scan(&id)
+		status,kind,reversal_of_id,reversal_reason,created_by_id,created_at,posted_by_id,posted_at,post_key,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,'posted','reversal',$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, m.ID, p.Outlet.ID, p.Supplier.ID, p.Currency,
+		p.totalMinor, p.Method, p.Reference, p.ID, reason, m.userID, at, m.userID, at, randomToken(), newRecordUUIDv7(now)).Scan(&id)
 	if err != nil {
 		return 0, nil, err
 	}

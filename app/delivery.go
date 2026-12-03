@@ -115,7 +115,7 @@ func ingestDelivery(ctx context.Context, db *sql.DB, event deliveryEvent, now ti
 	var observedOrderID int64
 	var observedExternalID, observedKind, observedDigest string
 	err = tx.QueryRowContext(ctx, `SELECT e.order_id,o.external_order_id,e.event_kind,e.digest
-		FROM delivery_order_events e JOIN delivery_orders o ON o.id=e.order_id AND o.provider=e.provider AND o.external_store_id=e.external_store_id
+		FROM delivery_order_events e JOIN delivery_orders o ON o.record_id=e.order_record_id AND o.provider=e.provider AND o.external_store_id=e.external_store_id
 		WHERE e.provider=$1 AND e.external_store_id=$2 AND e.external_event_id=$3`, event.Provider, event.StoreID, event.EventID).
 		Scan(&observedOrderID, &observedExternalID, &observedKind, &observedDigest)
 	if err == nil {
@@ -143,8 +143,9 @@ func ingestDelivery(ctx context.Context, db *sql.DB, event deliveryEvent, now ti
 			accepted = items
 		}
 		err = tx.QueryRowContext(ctx, `INSERT INTO delivery_orders
-			(provider,external_store_id,external_order_id,outlet_id,accepted_items,cancelled,received_at,updated_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, event.Provider, event.StoreID, event.OrderID, outlet, accepted, event.Kind == deliveryCancelled, stamp, stamp).Scan(&id)
+			(provider,external_store_id,external_order_id,outlet_id,accepted_items,cancelled,received_at,updated_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+			event.Provider, event.StoreID, event.OrderID, outlet, accepted, event.Kind == deliveryCancelled, stamp, stamp, newRecordUUIDv7(now)).Scan(&id)
 	case err != nil:
 		return deliveryReceipt{}, err
 	case event.Kind == deliveryCancelled && !cancelled:

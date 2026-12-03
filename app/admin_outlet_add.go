@@ -158,7 +158,8 @@ func (a *app) saveAdminCatalogAdd(w http.ResponseWriter, r *http.Request, actorI
 	if fields.Supplier {
 		recordID, err = insertSupplierWithCreation(ctx, tx, id, fields.Name, cuit, fields.Active, time.Now())
 	} else {
-		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active) VALUES($1,$2,$3) RETURNING id", id, fields.Name, fields.Active).Scan(&recordID)
+		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active,record_id) VALUES($1,$2,$3,$4) RETURNING id",
+			id, fields.Name, fields.Active, newRecordUUIDv7(time.Now())).Scan(&recordID)
 	}
 	if isUnique(err) {
 		fields.Problem = "Ya existe un local con ese nombre en la entidad."
@@ -183,14 +184,16 @@ func (a *app) saveAdminCatalogAdd(w http.ResponseWriter, r *http.Request, actorI
 	}
 	list := adminOutletPath
 	if err == nil {
-		at := time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
+		now := time.Now().UTC()
+		at := now.Format("2006-01-02T15:04:05.000000000Z")
+		historyID := newRecordUUIDv7(now)
 		if fields.Supplier {
 			list = adminSupplierPath
-			_, err = tx.ExecContext(ctx, `INSERT INTO admin_supplier_history(supplier_id,actor_id,occurred_at,name_changed,action)
-				VALUES($1,$2,$3,FALSE,'add')`, recordID, actorID, at)
+			_, err = tx.ExecContext(ctx, `INSERT INTO admin_supplier_history(id,supplier_id,actor_id,occurred_at,name_changed,action)
+				VALUES($1,$2,$3,$4,FALSE,'add')`, historyID, recordID, actorID, at)
 		} else {
-			_, err = tx.ExecContext(ctx, `INSERT INTO admin_outlet_history(outlet_id,actor_id,occurred_at,name_changed,active_changed,action)
-				VALUES($1,$2,$3,FALSE,FALSE,'add')`, recordID, actorID, at)
+			_, err = tx.ExecContext(ctx, `INSERT INTO admin_outlet_history(id,outlet_id,actor_id,occurred_at,name_changed,active_changed,action)
+				VALUES($1,$2,$3,$4,FALSE,FALSE,'add')`, historyID, recordID, actorID, at)
 		}
 	}
 	if err == nil {

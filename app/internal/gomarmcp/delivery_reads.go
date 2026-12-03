@@ -2,14 +2,16 @@ package gomarmcp
 
 import (
 	"context"
+	"errors"
 
 	"github.com/mbaragiola/gomar/app/internal/mcpclient"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type noArgs struct{}
-type entityArgs struct {
-	EntityID int64 `json:"entity_id" jsonschema:"ID exacto devuelto por gomar_list_entities"`
+type discoveryEntityArgs struct {
+	EntityID   int64  `json:"entity_id,omitempty" jsonschema:"ID numérico devuelto por gomar_list_entities"`
+	EntityUUID string `json:"entity_uuid,omitempty" jsonschema:"UUID devuelto por gomar_list_entities"`
 }
 type outletArgs struct {
 	EntityID int64 `json:"entity_id" jsonschema:"ID exacto devuelto por gomar_list_entities"`
@@ -31,7 +33,13 @@ func AddReadTool[I, O any](server *mcp.Server, name, description string, query f
 // AddDiscoveryTools registers the common business and outlet discoveries.
 func AddDiscoveryTools(server *mcp.Server, client *mcpclient.Client) {
 	AddReadTool(server, "gomar_list_entities", "Lista sólo las empresas a las que tenés acceso mediante esta conexión.", func(ctx context.Context, _ noArgs) (mcpclient.Entities, error) { return client.Entities(ctx) })
-	AddReadTool(server, "gomar_list_outlets", "Lista las sucursales activas y autorizadas de una empresa. Usá el ID de gomar_list_entities.", func(ctx context.Context, in entityArgs) (mcpclient.Outlets, error) {
+	AddReadTool(server, "gomar_list_outlets", "Lista las sucursales activas y autorizadas de una empresa. Usá el UUID o el ID numérico de gomar_list_entities.", func(ctx context.Context, in discoveryEntityArgs) (mcpclient.Outlets, error) {
+		if in.EntityUUID != "" {
+			if in.EntityID != 0 {
+				return mcpclient.Outlets{}, errors.New("indicá solo entity_uuid o entity_id")
+			}
+			return client.OutletsByUUID(ctx, in.EntityUUID)
+		}
 		return client.Outlets(ctx, in.EntityID)
 	})
 }

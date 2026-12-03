@@ -52,7 +52,7 @@ func mcpReservationQueueQuery(r *http.Request, allowCursor bool) (time.Time, str
 	return date, after, nil
 }
 
-const mcpReservationQueueColumns = `SELECT id,status,party_size,start_at FROM reservation_requests`
+const mcpReservationQueueColumns = `SELECT replace(id::text,'-',''),status,party_size,start_at FROM reservation_requests`
 const mcpReservationQueueWindow = ` WHERE outlet_id=$1 AND start_at >= $2 AND start_at < $3`
 
 func mcpScanReservationRequest(row interface{ Scan(...any) error }) (mcpclient.ReservationRequest, error) {
@@ -90,7 +90,7 @@ func (a *app) mcpListReservationRequests(r *http.Request, tx *sql.Tx, s mcpToken
 		}
 	}
 	rows, err := tx.QueryContext(r.Context(), mcpReservationQueueColumns+mcpReservationQueueWindow+
-		` AND ($4='' OR (start_at,id)>($4,$5)) ORDER BY start_at,id LIMIT $6`, outlet, from, to, cursorStart, after, mcpPageSize+1)
+		` AND ($4='' OR (start_at,id)>($4,NULLIF($5,'')::uuid)) ORDER BY start_at,id LIMIT $6`, outlet, from, to, cursorStart, after, mcpPageSize+1)
 	if err != nil {
 		return nil, err
 	}

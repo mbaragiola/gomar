@@ -216,8 +216,8 @@ func main() {
 			log.Fatal(err)
 		}
 		encoded := encodePassword(password)
-		if _, err := db.ExecContext(context.Background(), `INSERT INTO users(username,password,active,staff,superuser)
-			VALUES ($1, $2, TRUE, TRUE, TRUE)`, adminUsername, encoded); err != nil {
+		if _, err := db.ExecContext(context.Background(), `INSERT INTO users(username,password,active,staff,superuser,record_id)
+			VALUES ($1, $2, TRUE, TRUE, TRUE, $3)`, adminUsername, encoded, newRecordUUIDv7(time.Now())); err != nil {
 			log.Fatal("could not create local administrator")
 		}
 		return

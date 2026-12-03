@@ -47,6 +47,7 @@ type entity struct {
 	ID   int64  `json:"id"`
 	Name string `json:"nombre"`
 	CUIT string `json:"cuit"`
+	UUID string `json:"uuid,omitempty"`
 }
 
 type entityMembership struct {
@@ -74,9 +75,10 @@ func (a *app) scopedMutation(next scopedHandler) http.HandlerFunc {
 
 func scopedMembership(tx *sql.Tx, userID, entityID int64, capability string) (entityMembership, error) {
 	m := entityMembership{entity: entity{ID: entityID}, userID: userID}
-	err := tx.QueryRow(`SELECT m.id,m.role,e.name,e.cuit FROM memberships m JOIN entities e ON e.id=m.entity_id
-		WHERE m.user_id=$1 AND m.entity_id=$2 AND m.active=TRUE AND e.active=TRUE`, userID, entityID).
-		Scan(&m.id, &m.role, &m.Name, &m.CUIT)
+	err := tx.QueryRow(`SELECT m.id,m.role,e.name,e.cuit,e.record_id FROM memberships m
+		JOIN entities e ON e.record_id=m.entity_record_id JOIN users u ON u.record_id=m.user_record_id
+		WHERE u.id=$1 AND e.id=$2 AND m.active=TRUE AND e.active=TRUE`, userID, entityID).
+		Scan(&m.id, &m.role, &m.Name, &m.CUIT, &m.UUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, missingEntity
 	}
@@ -157,11 +159,11 @@ func (a *app) entities(w http.ResponseWriter, r *http.Request, u user) error {
 	var querier discoveryReadQuerier = a.db
 	var tx *sql.Tx
 	var err error
-	query := `SELECT e.id,e.name,e.cuit,m.role,
+	query := `SELECT e.id,e.name,e.cuit,m.role,e.record_id,
 		$2 AND EXISTS(SELECT 1 FROM mcp_proposal_sessions k
 			JOIN sessions s ON s.token_hash=k.login_hash AND s.user_id=k.actor_id AND s.password_digest=k.password_digest
 			WHERE k.actor_id=m.user_id AND k.entity_id=e.id AND k.expires_at>$3 AND k.revoked_at IS NULL AND s.expires>$4)
-		FROM memberships m JOIN entities e ON e.id=m.entity_id
+		FROM memberships m JOIN entities e ON e.record_id=m.entity_record_id
 		WHERE m.user_id=$1 AND m.active=TRUE AND e.active=TRUE AND ($5=0 OR e.id=$5)`
 	args := []any{u.id, a.posRenameProposalsEnabled() || a.documentReviewProposalsEnabled() || a.stockAdjustmentProposalsEnabled(),
 		a.tokenTime().Unix(), time.Now().Unix(), u.employeeOrg}
@@ -193,7 +195,7 @@ func (a *app) entities(w http.ResponseWriter, r *http.Request, u user) error {
 	for rows.Next() {
 		var entry item
 		var manageProposalSessions bool
-		if err := rows.Scan(&entry.ID, &entry.Name, &entry.CUIT, &entry.Role, &manageProposalSessions); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.Name, &entry.CUIT, &entry.Role, &entry.UUID, &manageProposalSessions); err != nil {
 			return err
 		}
 		entry.Capabilities = capabilities[entry.Role]
@@ -336,6 +338,7 @@ func (a *app) entities(w http.ResponseWriter, r *http.Request, u user) error {
 type outlet struct {
 	ID   int64  `json:"id"`
 	Name string `json:"nombre"`
+	UUID string `json:"uuid,omitempty"`
 }
 
 type managedOutlet struct {
@@ -345,7 +348,7 @@ type managedOutlet struct {
 }
 
 func listOutlets(_ *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
-	rows, err := tx.Query(`SELECT o.id,o.name FROM outlets o JOIN outlet_grants g ON o.id=g.outlet_id
+	rows, err := tx.Query(`SELECT o.id,o.name,o.record_id FROM outlets o JOIN outlet_grants g ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 AND o.entity_id=$2 AND o.active=TRUE ORDER BY o.name,o.id`, m.id, m.ID)
 	if err != nil {
 		return 0, nil, err
@@ -354,7 +357,7 @@ func listOutlets(_ *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int
 	outlets := []outlet{}
 	for rows.Next() {
 		var item outlet
-		if err := rows.Scan(&item.ID, &item.Name); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.UUID); err != nil {
 			return 0, nil, err
 		}
 		outlets = append(outlets, item)
@@ -363,7 +366,7 @@ func listOutlets(_ *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int
 }
 
 func grantScope(tx *sql.Tx, membershipID, entityID int64) (ids []int64, valid bool, err error) {
-	rows, err := tx.Query(`SELECT o.id,o.entity_id FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
+	rows, err := tx.Query(`SELECT o.id,o.entity_id FROM outlet_grants g JOIN outlets o ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 ORDER BY o.name,o.id`, membershipID)
 	if err != nil {
 		return nil, false, err
@@ -595,7 +598,8 @@ func saveOutlet(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (i
 		err = tx.QueryRowContext(ctx, "UPDATE outlets SET name=$1,active=$2 WHERE id=$3 AND entity_id=$4 RETURNING name,active", item.Name, item.Active, item.ID, m.ID).
 			Scan(&item.Name, &item.Active)
 	} else {
-		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active) VALUES ($1,$2,$3) RETURNING id,name,active", m.ID, item.Name, item.Active).
+		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active,record_id) VALUES ($1,$2,$3,$4) RETURNING id,name,active",
+			m.ID, item.Name, item.Active, newRecordUUIDv7(time.Now())).
 			Scan(&item.ID, &item.Name, &item.Active)
 	}
 	if isUnique(err) {
@@ -661,8 +665,8 @@ func saveMembership(r *http.Request, tx *sql.Tx, m entityMembership, body []byte
 	}
 	status, action, before := 201, "create_membership", any(struct{}{})
 	if create {
-		err := tx.QueryRow("INSERT INTO memberships(user_id,entity_id,role,active) VALUES ($1,$2,$3,$4) RETURNING id",
-			item.userID, m.ID, *input.Role, *input.Active).Scan(&item.ID)
+		err := tx.QueryRow("INSERT INTO memberships(user_id,entity_id,role,active,record_id) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+			item.userID, m.ID, *input.Role, *input.Active, newRecordUUIDv7(time.Now())).Scan(&item.ID)
 		if isUnique(err) {
 			return 0, nil, problem{409, "El usuario ya tiene una membresía en esta entidad."}
 		}
@@ -744,7 +748,7 @@ type supplier struct {
 
 func requireSupplierOutlet(tx *sql.Tx, m entityMembership) error {
 	var hasOutlet bool
-	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
+	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM outlet_grants g JOIN outlets o ON o.record_id=g.outlet_record_id
 		WHERE g.membership_id=$1 AND o.entity_id=$2 AND o.active=TRUE)`, m.id, m.ID).Scan(&hasOutlet)
 	if err != nil {
 		return err

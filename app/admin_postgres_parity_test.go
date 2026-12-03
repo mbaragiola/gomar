@@ -6,9 +6,55 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestPostgresCatalogAuditUUIDUpgrade(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	previous := slices.Index(postgresMigrationNames, "054_catalog_audit_uuid.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users(id,username,password,active,staff,superuser) VALUES(1,'synthetic-audit','unused',TRUE,FALSE,FALSE);
+		INSERT INTO entities(id,name,cuit,active) VALUES(1,'Audit fixture','00000000001',TRUE);
+		INSERT INTO outlets(id,entity_id,name,active) VALUES(1,1,'Audit outlet',TRUE);
+		INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES(1,1,'Audit supplier','00000000002',TRUE);
+		INSERT INTO tenant_catalog_events(id,entity_id,actor_id,action,before,after)
+		VALUES(42,1,1,'update_entity','{}','{"name":"Audit fixture"}');
+		INSERT INTO admin_legal_entity_history(id,entity_id,actor_id,occurred_at)
+		VALUES(42,1,1,'2026-01-01T00:00:00.000000000Z');
+		INSERT INTO admin_outlet_history(id,outlet_id,actor_id,occurred_at,name_changed,active_changed,action)
+		VALUES (48,1,1,'2026-01-01T00:00:00.000000000Z',TRUE,FALSE,'change'),(46,1,1,'2026-01-01T00:00:00.000000000Z',FALSE,FALSE,'add');
+		INSERT INTO admin_supplier_history(id,supplier_id,actor_id,occurred_at,name_changed,action)
+		VALUES (48,1,1,'2026-01-01T00:00:00.000000000Z',TRUE,'change'),(46,1,1,'2026-01-01T00:00:00.000000000Z',FALSE,'add')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var catalogID, legalID string
+	err := db.QueryRowContext(ctx, `SELECT
+		(SELECT id::text FROM tenant_catalog_events WHERE legacy_id=42 AND after='{"name":"Audit fixture"}'),
+		(SELECT id::text FROM admin_legal_entity_history WHERE legacy_id=42 AND occurred_at='2026-01-01T00:00:00.000000000Z')`).
+		Scan(&catalogID, &legalID)
+	if err != nil || catalogID != "8fa33784-8837-859c-817c-37206f58cdcb" || legalID != "bc942fda-ec81-8a6a-8da1-11ac0fbac70c" {
+		t.Fatal(catalogID, legalID, err)
+	}
+	var outletOrder, supplierOrder string
+	err = db.QueryRowContext(ctx, `SELECT
+		(SELECT string_agg(action,',' ORDER BY occurred_at,legacy_id,id) FROM admin_outlet_history WHERE outlet_id=1 AND legacy_id IN (46,48)),
+		(SELECT string_agg(action,',' ORDER BY occurred_at,legacy_id,id) FROM admin_supplier_history WHERE supplier_id=1 AND legacy_id IN (46,48))`).
+		Scan(&outletOrder, &supplierOrder)
+	if err != nil || outletOrder != "add,change" || supplierOrder != "add,change" {
+		t.Fatal(outletOrder, supplierOrder, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE tenant_catalog_events SET after='{}' WHERE legacy_id=42`); reservationConstraintCode(err) != "23514" {
+		t.Fatal("migration allowed an audit event to be changed", err)
+	}
+}
 
 func TestPostgresAdminManagementAndSuppliers(t *testing.T) {
 	ctx, db := testPostgresDB(t)
@@ -126,7 +172,7 @@ func TestPostgresAdminManagementAndSuppliers(t *testing.T) {
 	check(run("GET", "/api/v1/entities/102/catalog-events", "", ""), 404)
 	api("GET", "/catalog-events", "", 404)
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM tenant_catalog_events
-		WHERE entity_id=101 AND occurred_at <= clock_timestamp() AND (
+		WHERE entity_id=101 AND occurred_at <= clock_timestamp() AND substr(id::text,15,1)='7' AND legacy_id IS NULL AND (
 		 (action='update_entity' AND actor_id=101 AND outlet_id IS NULL AND before='{"name":"Tenant One","cuit":"00000000000"}'
 		  AND after='{"name":"Tenant renamed","cuit":"00000000035"}')
 		 OR (action='create_outlet' AND actor_id=103 AND outlet_id=$1 AND before='{}' AND after='{"name":"New outlet","active":true}')
@@ -271,6 +317,12 @@ func TestPostgresAdminManagementAndSuppliers(t *testing.T) {
 	check(postForm(adminLegalEntityAddPath, url.Values{
 		"name": {"Catalog test entity"}, "cuit": {"00000000027"}, "active": {"on"},
 	}), 302)
+	var legalEvent string
+	if err := db.QueryRowContext(ctx, `SELECT h.id::text FROM admin_legal_entity_history h
+		JOIN entities e ON e.id=h.entity_id WHERE e.cuit='00000000027' AND h.legacy_id IS NULL`).Scan(&legalEvent); err != nil ||
+		len(legalEvent) != 36 || legalEvent[14] != '7' {
+		t.Fatal(legalEvent, err)
+	}
 	var catalogSupplierID int64
 	if err := db.QueryRowContext(ctx, "SELECT id FROM suppliers WHERE entity_id=101 AND cuit='00000000019'").Scan(&catalogSupplierID); err != nil {
 		t.Fatal(err)
@@ -279,15 +331,15 @@ func TestPostgresAdminManagementAndSuppliers(t *testing.T) {
 		"business_name": {"Renamed catalog test supplier"},
 	}), 302)
 	var history []string
-	rows, err := db.QueryContext(ctx, "SELECT action FROM admin_supplier_history WHERE supplier_id=$1 ORDER BY id", catalogSupplierID)
+	rows, err := db.QueryContext(ctx, "SELECT action,id::text FROM admin_supplier_history WHERE supplier_id=$1 ORDER BY occurred_at,legacy_id,id", catalogSupplierID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var action string
-		if err := rows.Scan(&action); err != nil {
-			t.Fatal(err)
+		var action, eventID string
+		if err := rows.Scan(&action, &eventID); err != nil || len(eventID) != 36 || eventID[14] != '7' {
+			t.Fatal(action, eventID, err)
 		}
 		history = append(history, action)
 	}

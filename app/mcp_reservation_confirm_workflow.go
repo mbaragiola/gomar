@@ -40,7 +40,7 @@ type reservationConfirmWireRow struct {
 	inputDigest, confirmationDigest, preview []byte
 }
 
-const reservationConfirmWireColumns = `p.id,p.session_id,p.status,p.expires_at,p.reservation_reference,p.input_digest,p.confirmation_digest,p.confirmation_preview`
+const reservationConfirmWireColumns = `p.id,p.session_id,p.status,p.expires_at,replace(p.reservation_reference::text,'-',''),p.input_digest,p.confirmation_digest,p.confirmation_preview`
 
 func scanReservationConfirmProposal(row interface{ Scan(...any) error }) (reservationConfirmWireRow, error) {
 	var p reservationConfirmWireRow
@@ -187,9 +187,9 @@ func (a *app) acceptReservationConfirmProposal(w http.ResponseWriter, r *http.Re
 		}
 		p, err = scanReservationConfirmProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_reservation_confirm_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,confirmation_digest,
-			confirmation_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+reservationConfirmWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], confirmationDigest[:], preview, now.Unix(), expiry))
+			confirmation_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+reservationConfirmWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], confirmationDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}
@@ -215,10 +215,10 @@ func (a *app) listReservationConfirmProposals(w http.ResponseWriter, r *http.Req
 	rows, err := tx.QueryContext(r.Context(), `SELECT p.id,
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND t.revoked_at IS NOT NULL THEN 'revoked'
-		     ELSE p.status END,p.expires_at,p.reservation_reference
-		FROM mcp_reservation_confirm_proposals p JOIN mcp_proposal_sessions t ON t.id=p.session_id
+		     ELSE p.status END,p.expires_at,replace(p.reservation_reference::text,'-','')
+		FROM mcp_reservation_confirm_proposals p JOIN mcp_proposal_sessions t ON t.record_id=p.session_record_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND t.login_hash=$5 AND p.expires_at>$6
-		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL) DESC,p.id DESC LIMIT 30`,
+		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL) DESC,p.created_at DESC,p.id DESC LIMIT 30`,
 		s.actor, s.entity, s.outlet, now.Unix(), login[:], now.Add(-wikiProposalRetention).Unix())
 	if err != nil {
 		return err
@@ -250,7 +250,7 @@ func lookupReservationConfirmProposal(r *http.Request, tx *sql.Tx, s wikiProposa
 		return reservationConfirmWireRow{}, wikiProposalMissing
 	}
 	return scanReservationConfirmProposal(tx.QueryRowContext(r.Context(), `SELECT `+reservationConfirmWireColumns+` FROM mcp_reservation_confirm_proposals p
-		JOIN mcp_proposal_sessions k ON k.id=p.session_id
+		JOIN mcp_proposal_sessions k ON k.record_id=p.session_record_id
 		WHERE p.id=$1 AND p.actor_id=$2 AND p.entity_id=$3 AND p.outlet_id=$4 AND k.login_hash=$5
 		FOR UPDATE OF p`, id, s.actor, s.entity, s.outlet, login[:]))
 }
@@ -438,7 +438,7 @@ func (a *app) reservationConfirmProposalState(ctx context.Context, tx *sql.Tx, p
 func (a *app) pruneReservationConfirmProposals(ctx context.Context, now time.Time) error {
 	_, err := a.db.ExecContext(ctx, `WITH ended AS (
 		SELECT p.id,CASE WHEN p.expires_at<=$1 THEN 'expired' ELSE 'revoked' END AS state
-		FROM mcp_reservation_confirm_proposals p JOIN mcp_proposal_sessions k ON k.id=p.session_id
+		FROM mcp_reservation_confirm_proposals p JOIN mcp_proposal_sessions k ON k.record_id=p.session_record_id
 		WHERE p.status='pending' AND (p.expires_at<=$1 OR k.revoked_at IS NOT NULL OR NOT EXISTS(
 			SELECT 1 FROM sessions l WHERE l.token_hash=k.login_hash AND l.user_id=k.actor_id
 				AND l.password_digest=k.password_digest AND l.expires>$2))

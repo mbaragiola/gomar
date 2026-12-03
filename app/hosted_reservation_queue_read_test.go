@@ -95,7 +95,7 @@ func TestPostgresHostedReservationQueueReads(t *testing.T) {
 		('00000000000000000000000000000007',712,'2030-11-20T12:00:00Z','QA Invitado sin mapa',11,'pending',NULL,'2030-11-01T12:00:00Z'),
 		('00000000000000000000000000000008',713,'2030-11-20T12:00:00Z','QA Invitado sin permiso',12,'pending',NULL,'2030-11-01T12:00:00Z');
 		INSERT INTO gomar.reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,created_at)
-		 SELECT lpad(to_hex(i),32,'0'),711,'2030-11-20T15:00:00Z','QA lista paginada',1,'cancelled','2030-11-01T12:00:00Z'
+		 SELECT lpad(to_hex(i),32,'0')::uuid,711,'2030-11-20T15:00:00Z','QA lista paginada',1,'cancelled','2030-11-01T12:00:00Z'
 		 FROM generate_series(100,129) i;
 		INSERT INTO gomar.reservation_customers(id,entity_id,phone_e164)
 		 VALUES('5bf11003-a5d6-4aaa-a194-ef61baab4110',701,'+12025550123');

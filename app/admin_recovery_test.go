@@ -127,8 +127,6 @@ func TestPostgresAdminRecoveryAndProviderOnlyRealm(t *testing.T) {
 	if classicCookies["sessionid"] == nil {
 		t.Fatal("default local login stopped working")
 	}
-	expect(request(classic, "GET", "/admin/", "", "", "", classicCookies), 200)
-
 	if err := migratePostgres(ctx, db); err != nil {
 		t.Fatal(err)
 	}

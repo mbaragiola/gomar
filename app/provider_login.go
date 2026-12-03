@@ -295,7 +295,7 @@ func resolveProviderUser(ctx context.Context, tx *sql.Tx, id verifiedProviderIde
 	}
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT u.id,u.username,u.password,u.active,u.staff,u.superuser FROM provider_identities i
-		JOIN users u ON u.id=i.user_id WHERE i.provider=$1 AND i.issuer=$2 AND i.subject=$3 FOR UPDATE OF u`,
+		JOIN users u ON u.record_id=i.user_record_id WHERE i.provider=$1 AND i.issuer=$2 AND i.subject=$3 FOR UPDATE OF u`,
 		id.Provider, id.Issuer, id.Subject).Scan(&u.id, &u.name, &u.password, &active, &u.staff, &u.superuser)
 	if err == nil {
 		if !active || u.staff || u.superuser || u.password != providerOnlyPassword {
@@ -307,8 +307,8 @@ func resolveProviderUser(ctx context.Context, tx *sql.Tx, id verifiedProviderIde
 		return u, err
 	}
 	u.name, u.password = "oidc-"+randomToken(), providerOnlyPassword
-	err = tx.QueryRowContext(ctx, `INSERT INTO users(username,password,active,staff,superuser)
-		VALUES($1,$2,TRUE,FALSE,FALSE) RETURNING id`, u.name, u.password).Scan(&u.id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO users(username,password,active,staff,superuser,record_id)
+		VALUES($1,$2,TRUE,FALSE,FALSE,$3) RETURNING id`, u.name, u.password, newRecordUUIDv7(time.Now())).Scan(&u.id)
 	if err != nil {
 		return user{}, err
 	}

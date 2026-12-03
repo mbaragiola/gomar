@@ -65,11 +65,13 @@ func (a *app) createReconciliationDraft(w http.ResponseWriter, r *http.Request, 
 }
 
 func (a *app) insertReconciliationDraft(tx *sql.Tx, u user, entity int64, allowed []int64, matchReference bool) (reconciliationReadRun, error) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	stamp := time.Now()
+	now := stamp.UTC().Format(time.RFC3339Nano)
 	var id int64
 	if err := tx.QueryRow(`INSERT INTO reconciliation_read_runs
-		(entity_id,state,revision,rules_version,match_reference,created_at,created_by_id,updated_at)
-		VALUES($1,'draft',1,1,$2,$3,$4,$5) RETURNING id`, entity, matchReference, now, u.id, a.reconciliationRowTime()).Scan(&id); err != nil {
+		(entity_id,state,revision,rules_version,match_reference,created_at,created_by_id,updated_at,record_id)
+		VALUES($1,'draft',1,1,$2,$3,$4,$5,$6) RETURNING id`,
+		entity, matchReference, now, u.id, a.reconciliationRowTime(), newRecordUUIDv7(stamp)).Scan(&id); err != nil {
 		return reconciliationReadRun{}, err
 	}
 	for _, outlet := range allowed {

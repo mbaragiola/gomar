@@ -125,7 +125,7 @@ func currentUser(w http.ResponseWriter, r *http.Request, db sessionStore) (user,
 	var err error
 	if employeeLoginAllowed(r.Context()) {
 		err = db.QueryRowContext(r.Context(), `SELECT u.id,COALESCE(e.handle,u.username),u.password,u.staff,u.superuser,u.active,s.password_digest,(e.user_id IS NOT NULL),COALESCE(e.entity_id,0)
-   FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN organization_employees e ON e.user_id=u.id
+   FROM sessions s JOIN users u ON u.record_id=s.user_record_id LEFT JOIN organization_employees e ON e.user_id=u.id
    WHERE s.token_hash=$1 AND s.expires>$2 AND
     ((e.user_id IS NULL AND s.auth_method<>'employee' AND (NOT $3 OR s.auth_method='provider')) OR
      (s.auth_method='employee' AND e.status='active' AND NOT u.staff AND NOT u.superuser
@@ -133,11 +133,10 @@ func currentUser(w http.ResponseWriter, r *http.Request, db sessionStore) (user,
        WHERE m.user_id=u.id AND m.entity_id=e.entity_id AND m.active AND org.active)))`, key[:], time.Now().Unix(), requiresProviderSession(r)).
 			Scan(&u.id, &u.name, &u.password, &u.staff, &u.superuser, &active, &saved, &u.employee, &u.employeeOrg)
 	} else {
-		// Keep the old-schema query available for rollback and historical
-		// migrations. The unusable managed marker rejects existing employee
-		// credentials without querying the newer table.
+		// The unusable managed marker rejects employee credentials when
+		// employee sign-in is disabled.
 		query := `SELECT u.id,u.username,u.password,u.staff,u.superuser,u.active,s.password_digest
-   FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires>$2`
+   FROM sessions s JOIN users u ON u.record_id=s.user_record_id WHERE s.token_hash=$1 AND s.expires>$2`
 		if requiresProviderSession(r) {
 			query += " AND s.auth_method='provider'"
 		}

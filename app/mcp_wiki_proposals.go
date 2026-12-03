@@ -61,7 +61,8 @@ type wikiProposalRow struct {
 	rawDigest []byte
 }
 
-const wikiProposalColumns = `id,token_id,status,expires_at,article_id,title,body,digest`
+const wikiProposalColumns = `id,token_id,status,expires_at,
+	(SELECT k.legacy_id FROM knowledge_articles k WHERE k.id=mcp_wiki_proposals.article_id),title,body,digest`
 
 func scanWikiProposal(row interface{ Scan(...any) error }) (wikiProposalRow, error) {
 	var p wikiProposalRow
@@ -227,8 +228,8 @@ func (a *app) issueProposalToken(w http.ResponseWriter, r *http.Request, u user,
 	hash := sha256.Sum256(secret)
 	expiry := now.Add(wikiProposalLifetime)
 	var id int64
-	err = tx.QueryRowContext(r.Context(), `INSERT INTO mcp_wiki_proposal_tokens(actor_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,purpose)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, s.actor, s.entity, s.outlet, hash[:], password, now.Unix(), expiry.Unix(), purpose).Scan(&id)
+	err = tx.QueryRowContext(r.Context(), `INSERT INTO mcp_wiki_proposal_tokens(actor_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,purpose,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, s.actor, s.entity, s.outlet, hash[:], password, now.Unix(), expiry.Unix(), purpose, newRecordUUIDv7(now)).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -423,9 +424,9 @@ func (a *app) acceptWikiProposal(w http.ResponseWriter, r *http.Request) error {
 			return unauthenticated
 		}
 		p, err = scanWikiProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_wiki_proposals
-			(token_id,actor_id,entity_id,outlet_id,request_id,digest,title,body,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+wikiProposalColumns,
-			tokenID, scope.actor, scope.entity, scope.outlet, input.RequestID, digest[:], title, input.Body, now.Unix(), expires))
+			(token_id,actor_id,entity_id,outlet_id,request_id,digest,title,body,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+wikiProposalColumns,
+			tokenID, scope.actor, scope.entity, scope.outlet, input.RequestID, digest[:], title, input.Body, now.Unix(), expires, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}
@@ -518,11 +519,11 @@ func (a *app) listWikiProposals(w http.ResponseWriter, r *http.Request, u user) 
 	rows, err := tx.QueryContext(r.Context(), `SELECT p.id,
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND (t.revoked_at IS NOT NULL OR t.password_digest<>$5) THEN 'revoked'
-		     ELSE p.status END,p.expires_at,p.article_id,
+		     ELSE p.status END,p.expires_at,(SELECT k.legacy_id FROM knowledge_articles k WHERE k.id=p.article_id),
 		CASE WHEN p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5 THEN p.title END
-		FROM mcp_wiki_proposals p JOIN mcp_wiki_proposal_tokens t ON t.id=p.token_id
+		FROM mcp_wiki_proposals p JOIN mcp_wiki_proposal_tokens t ON t.record_id=p.token_record_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND p.expires_at>$6
-		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5) DESC,p.id DESC LIMIT 30`,
+		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5) DESC,p.created_at DESC,p.id DESC LIMIT 30`,
 		s.actor, s.entity, s.outlet, a.tokenTime().Unix(), password, a.tokenTime().Add(-wikiProposalRetention).Unix())
 	if err != nil {
 		return err
@@ -607,7 +608,8 @@ func (a *app) viewWikiProposal(w http.ResponseWriter, r *http.Request, u user) e
 
 func setWikiProposalTerminal(ctx context.Context, tx *sql.Tx, id int64, status string, now int64, article *int64) error {
 	return exactlyOneWrite(tx.ExecContext(ctx, `UPDATE mcp_wiki_proposals SET status=$1,title=NULL,body=NULL,
-		decided_at=$2,article_id=$3 WHERE id=$4 AND status='pending'`, status, now, article, id))
+		decided_at=$2,article_id=(SELECT k.id FROM knowledge_articles k WHERE k.legacy_id=$3 AND k.outlet_id=mcp_wiki_proposals.outlet_id)
+		WHERE id=$4 AND status='pending'`, status, now, article, id))
 }
 
 func (a *app) decideWikiProposal(w http.ResponseWriter, r *http.Request, u user) error {

@@ -161,12 +161,12 @@ func TestPostgresReconciliationConcurrentOrganizations(t *testing.T) {
 	for i, run := range []int{runA, runB} {
 		var count, minID, maxID, sourceID, revision, events int
 		err := db.QueryRowContext(ctx, `SELECT count(*), min(d.id), max(d.id), s.id, r.revision,
-			(SELECT count(*) FROM reconciliation_detail_events e WHERE e.run_id=r.id
+			(SELECT count(*) FROM reconciliation_detail_events e WHERE e.run_record_id=r.record_id
 			 AND e.actor_id=$2 AND e.payload::jsonb->>'action'='import')
 			FROM reconciliation_read_runs r
-			JOIN reconciliation_read_sources s ON s.run_id=r.id
-			JOIN reconciliation_detail_rows d ON d.run_id=r.id AND d.source_id=s.id AND d.outlet_id=$2
-			WHERE r.id=$1 AND r.entity_id=$2 GROUP BY r.id,s.id`, run, i+1).
+			JOIN reconciliation_read_sources s ON s.run_record_id=r.record_id
+			JOIN reconciliation_detail_rows d ON d.run_record_id=r.record_id AND d.source_record_id=s.record_id AND d.outlet_id=$2
+			WHERE r.id=$1 AND r.entity_id=$2 GROUP BY r.record_id,s.record_id`, run, i+1).
 			Scan(&count, &minID, &maxID, &sourceID, &revision, &events)
 		if err != nil || count != batch || sourceID < 2 || sourceID > 3 || sourceIDs[sourceID] ||
 			minID != (sourceID-1)*batch+1 || maxID != sourceID*batch || revision != 2 || events != 1 {

@@ -1,5 +1,5 @@
-export interface Entity { id: number; nombre: string; cuit: string; rol: string; rol_nombre: string; capacidades: string[] }
-export interface Outlet { id: number; nombre: string }
+export interface Entity { id: number; uuid?: string; nombre: string; cuit: string; rol: string; rol_nombre: string; capacidades: string[] }
+export interface Outlet { id: number; uuid?: string; nombre: string }
 export interface Supplier { id: number; razon_social: string; cuit: string }
 export interface ManagedOutlet extends Outlet { activa: boolean; autorizado: boolean }
 export interface ManagedMembership {
@@ -17,10 +17,11 @@ export interface EntityManagement {
   locales: ManagedOutlet[]
   membresias: ManagedMembership[]
 }
-export interface Attachment { id: number; nombre: string; tipo: string; tamano: number; subido: string }
+export interface Attachment { id: number; uuid?: string; nombre: string; tipo: string; tamano: number; subido: string }
 export interface Audit { accion: string; accion_nombre: string; actor: string; fecha: string; motivo: string }
 export interface Document {
   id: number
+  uuid?: string
   entity_id: number
   outlet: Outlet
   supplier: Supplier

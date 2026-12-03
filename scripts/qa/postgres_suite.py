@@ -56,8 +56,10 @@ def discover(env):
 def setup(env):
     invoke([pg / "initdb", "-D", root / "data", "--locale=C", "--encoding=UTF8",
             "--auth=trust"], env)
+    # Each worker migrates its own schema in a single transaction. Reserve
+    # enough shared lock slots for four independent schema builds on PostgreSQL 16.
     invoke([pg / "pg_ctl", "-D", root / "data", "-l", root / "postgres.log", "-w", "start",
-            "-o", f"-k {root}/socket -p {PORT} -c listen_addresses=''"], env)
+            "-o", f"-k {root}/socket -p {PORT} -c listen_addresses='' -c max_locks_per_transaction=256"], env)
 
 
 def db_command(command, db):

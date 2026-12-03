@@ -90,9 +90,5 @@ func applyNativeDraftReview(tx *sql.Tx, member entityMembership, documentID, rev
 	if err := requireDraftChange(result); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO document_audit(document_id,actor_id,action,reason,occurred_at)
-		VALUES ($1,$2,'review',$3,$4)`, documentID, member.userID, reason, at); err != nil {
-		return err
-	}
-	return nil
+	return insertDocumentEvent(tx, documentID, member.userID, "review", reason, at)
 }

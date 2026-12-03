@@ -181,9 +181,9 @@ func (a *app) acceptStockReceiptProposal(w http.ResponseWriter, r *http.Request)
 		}
 		p, err = scanStockReceiptProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_stock_receipt_proposals
 			(token_id,actor_id,entity_id,outlet_id,request_id,input_digest,review_digest,
-			receipt_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+stockReceiptWireColumns,
-			token, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], reviewDigest[:], preview, now.Unix(), expiry))
+			receipt_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+stockReceiptWireColumns,
+			token, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], reviewDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}
@@ -210,9 +210,9 @@ func (a *app) listStockReceiptProposals(w http.ResponseWriter, r *http.Request, 
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND (t.revoked_at IS NOT NULL OR t.password_digest<>$5) THEN 'revoked'
 		     ELSE p.status END,p.expires_at,p.movement_id
-		FROM mcp_stock_receipt_proposals p JOIN mcp_wiki_proposal_tokens t ON t.id=p.token_id
+		FROM mcp_stock_receipt_proposals p JOIN mcp_wiki_proposal_tokens t ON t.record_id=p.token_record_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND p.expires_at>$6
-		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5) DESC,p.id DESC LIMIT 30`,
+		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5) DESC,p.created_at DESC,p.id DESC LIMIT 30`,
 		s.actor, s.entity, s.outlet, now.Unix(), password, now.Add(-wikiProposalRetention).Unix())
 	if err != nil {
 		return err

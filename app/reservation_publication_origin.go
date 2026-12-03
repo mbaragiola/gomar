@@ -53,7 +53,7 @@ func (r reservationPublicationRevision) bookingReplay(ctx context.Context, tx *s
 	digest := sha256.Sum256(raw)
 	var old []byte
 	var id string
-	err = tx.QueryRowContext(ctx, `SELECT payload_digest,reservation_id FROM reservation_public_booking_keys
+	err = tx.QueryRowContext(ctx, `SELECT payload_digest,replace(reservation_id::text,'-','') FROM reservation_public_booking_keys
 		WHERE outlet_id=$1 AND booking_key=$2`, outlet, r.bookingKey).Scan(&old, &id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reservationResult{}, digest, nil

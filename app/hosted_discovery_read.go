@@ -33,12 +33,12 @@ func (f *hostedDiscoveryReadFixture) clock() time.Time {
 // candidates, then applies its original capability projection unchanged.
 const hostedScopeEligibilitySQL = `
 granted AS (
-    SELECT m.entity_id, c.class, o.id AS outlet_id, o.name, paid.business_ref
+    SELECT m.entity_id, c.class, o.id AS outlet_id, o.name, o.record_id AS outlet_record_id, paid.business_ref
     FROM discovery_input i JOIN gomar.memberships m ON m.user_id=i.actor_id
     JOIN gomar.entities e ON e.id=m.entity_id AND e.active
     JOIN gomar.discovery_entity_class c ON c.entity_id=m.entity_id
     LEFT JOIN LATERAL (
-        SELECT o.id,o.name FROM gomar.outlet_grants g
+        SELECT o.id,o.name,o.record_id FROM gomar.outlet_grants g
         JOIN gomar.outlets o ON o.id=g.outlet_id AND o.entity_id=m.entity_id AND o.active
         WHERE g.membership_id=m.id AND (i.outlet_id IS NULL OR o.id=i.outlet_id)
     ) o ON TRUE
@@ -66,7 +66,7 @@ granted AS (
           HAVING (COUNT(*)>1 AND MAX(previous.verified_at)>=h.verified_at)
               OR BOOL_OR(previous.state<>'eligible' AND previous.verified_at>=h.verified_at)))
 ), discovery_admitted AS (
-    SELECT g.entity_id,g.outlet_id,COALESCE(g.name,'') AS name
+    SELECT g.entity_id,g.outlet_id,COALESCE(g.name,'') AS name,g.outlet_record_id
     FROM granted g CROSS JOIN discovery_input i
     WHERE (g.class='self_host' AND (i.outlet_id IS NULL OR g.outlet_id IS NOT NULL))
        OR (g.class='paid_hosted' AND EXISTS (SELECT 1 FROM eligible e WHERE e.business_ref=g.business_ref))
@@ -76,7 +76,7 @@ const hostedDiscoveryReadSQL = `
 WITH discovery_input(actor_id,entity_id,outlet_id,checked_at,native_entity_list) AS (
     VALUES ($1::bigint,$2::bigint,$3::bigint,$4::timestamptz,$5::boolean)
 ), ` + hostedScopeEligibilitySQL + `
-SELECT entity_id,outlet_id,name FROM discovery_admitted ORDER BY entity_id,name,outlet_id`
+SELECT entity_id,outlet_id,name,outlet_record_id FROM discovery_admitted ORDER BY entity_id,name,outlet_id`
 
 type discoveryReadQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -93,14 +93,15 @@ func (f *hostedDiscoveryReadFixture) discover(ctx context.Context, q discoveryRe
 		var businessID int64
 		var outletID sql.NullInt64
 		var name string
-		if err := rows.Scan(&businessID, &outletID, &name); err != nil {
+		var uuid sql.NullString
+		if err := rows.Scan(&businessID, &outletID, &name, &uuid); err != nil {
 			return nil, err
 		}
 		if _, ok := result[businessID]; !ok {
 			result[businessID] = []outlet{}
 		}
 		if outletID.Valid {
-			result[businessID] = append(result[businessID], outlet{ID: outletID.Int64, Name: name})
+			result[businessID] = append(result[businessID], outlet{ID: outletID.Int64, Name: name, UUID: uuid.String})
 		}
 	}
 	return result, rows.Err()
@@ -147,7 +148,7 @@ func (a *app) mcpDiscoveryOutlets(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	slices.SortFunc(outlets, func(a, b outlet) int { return cmp.Compare(a.ID, b.ID) })
 	values := make([]mcpPlace, 0, len(outlets))
 	for _, o := range outlets {
-		values = append(values, mcpPlace{ID: o.ID, Name: o.Name})
+		values = append(values, mcpPlace{ID: o.ID, Name: o.Name, UUID: o.UUID})
 	}
 	return map[string]any{"outlets": values}, nil
 }

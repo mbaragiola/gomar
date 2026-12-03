@@ -110,7 +110,7 @@ func TestPostgresMCPDocumentPointOfSaleWorkflow(t *testing.T) {
 	immutable := func() string {
 		t.Helper()
 		var got string
-		err := db.QueryRowContext(ctx, `SELECT jsonb_build_array(to_jsonb(d)-'point_of_sale'-'revision'-'updated_at'-'updated_by_id',
+		err := db.QueryRowContext(ctx, `SELECT jsonb_build_array(to_jsonb(d)-'point_of_sale'-'revision'-'updated_at'-'updated_by_id'-'updated_by_record_id',
 		 (SELECT to_jsonb(a) FROM document_attachments a WHERE a.document_id=d.id),
 		 (SELECT count(*) FROM ap_payables), (SELECT count(*) FROM ap_ledger), (SELECT count(*) FROM ap_financial_events))::text
 		 FROM documents d WHERE id=1`).Scan(&got)

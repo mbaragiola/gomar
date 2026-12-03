@@ -60,18 +60,18 @@ func (a *app) stagedOCRDraft(w http.ResponseWriter, r *http.Request, u user, ext
 
 // The event id distinguishes this claim even if a later retry moves the same
 // row back into processing with identical staged metadata.
-const latestOCREvent = `(SELECT MAX(id) FROM ocr_consent_events WHERE operation_id=intake_operations.id)`
+const latestOCREvent = `(SELECT id FROM ocr_consent_events WHERE operation_id=intake_operations.id ORDER BY claim_sequence DESC LIMIT 1)`
 
 func (a *app) withCurrentOCRClaim(r *http.Request, u user, claim stagedOCRClaim, action func(*sql.Tx, intakeRecord) error) error {
 	return a.scopedIntakeOCR(r, u, func(tx *sql.Tx, op intakeRecord) error {
 		if op != claim.intakeRecord {
 			return claimedOCR
 		}
-		var eventID sql.NullInt64
+		var eventID sql.NullString
 		if err := tx.QueryRowContext(r.Context(), `SELECT `+latestOCREvent+` FROM intake_operations WHERE id=$1`, op.id).Scan(&eventID); err != nil {
 			return err
 		}
-		if !eventID.Valid || eventID.Int64 != claim.eventID {
+		if !eventID.Valid || eventID.String != claim.eventID {
 			return claimedOCR
 		}
 		return action(tx, op)

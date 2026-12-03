@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +13,8 @@ import (
 
 func TestPostgresReservationsConcurrentStaffConfirmationAndMenu(t *testing.T) {
 	ctx, db := testPostgresDB(t)
-	if err := migratePostgres(ctx, db); err != nil {
+	previous := slices.Index(postgresMigrationNames, "053_reservation_request_uuid.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
 		t.Fatal(err)
 	}
 	const id = 724001
@@ -44,14 +46,20 @@ func TestPostgresReservationsConcurrentStaffConfirmationAndMenu(t *testing.T) {
 	if err != nil || len(slots) != 1 || slots[0].StartAt != start.UTC().Format(time.RFC3339) {
 		t.Fatal(slots, err)
 	}
-	ids := []string{}
-	for _, guest := range []string{"Persona Uno", "Persona Dos"} {
-		item, err := svc.request(ctx, "reserva-qa-pg", reservationInput{GuestName: guest, PartySize: 4, StartAt: start.Format(time.RFC3339)}, now)
-		if err != nil || item.Status != "pending" || item.CancellationPolicy == nil || *item.CancellationPolicy != "Avisá si no venís." {
-			t.Fatal(item, err)
-		}
-		ids = append(ids, item.ID)
+	const legacyID = "a23456789abcdef0123456789abcdef0"
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,created_at)
+		VALUES($1,$2,$3,'Persona Uno',4,'pending',$4)`, legacyID, id, start.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
 	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	item, err := svc.request(ctx, "reserva-qa-pg", reservationInput{GuestName: "Persona Dos", PartySize: 4, StartAt: start.Format(time.RFC3339)}, now)
+	if err != nil || item.Status != "pending" || !reservationID.MatchString(item.ID) || item.ID[12] != '7' ||
+		item.CancellationPolicy == nil || *item.CancellationPolicy != "Avisá si no venís." {
+		t.Fatal(item, err)
+	}
+	ids := []string{legacyID, item.ID}
 	a := &app{db: db, host: "example.com", publicReservations: true}
 	handler := a.routes()
 	cookies := postgresTestCookies(t, handler, "reservation-test-pg", password)
@@ -73,6 +81,10 @@ func TestPostgresReservationsConcurrentStaffConfirmationAndMenu(t *testing.T) {
 		return w
 	}
 	const panels = "/api/v1/entities/724001/outlets/724001/reservations"
+	if w := invoke("GET", panels+"?date="+start.Format(time.DateOnly), "", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), legacyID) ||
+		!strings.Contains(w.Body.String(), item.ID) || !strings.Contains(w.Body.String(), "Avisá si no venís.") {
+		t.Fatal(w.Code, w.Body)
+	}
 	const pdf = "%PDF-1.6\n%%synthetic\n%%EOF"
 	if w := invoke("PUT", panels+"/menu", pdf, "application/pdf", true); w.Code != http.StatusOK {
 		t.Fatal(w.Code, w.Body)
@@ -109,7 +121,7 @@ func TestPostgresReservationsConcurrentStaffConfirmationAndMenu(t *testing.T) {
 		t.Fatal(slots, err)
 	}
 	var accepted string
-	if err := db.QueryRowContext(ctx, `SELECT id FROM reservation_requests WHERE outlet_id=$1 AND status='confirmed'`, id).Scan(&accepted); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT replace(id::text,'-','') FROM reservation_requests WHERE outlet_id=$1 AND status='confirmed'`, id).Scan(&accepted); err != nil {
 		t.Fatal(err)
 	}
 	if w := invoke("POST", panels+"/"+accepted+"/cancel", "", "", true); w.Code != 200 {

@@ -126,7 +126,7 @@ func prepareWikiEditProposal(ctx context.Context, tx *sql.Tx, s wikiEditScope, i
 		return empty, err
 	}
 	item, err := scanKnowledge(tx.QueryRowContext(ctx, "SELECT "+knowledgeColumns+
-		" FROM knowledge_articles WHERE outlet_id=$1 AND id=$2", s.Outlet, in.ArticleID))
+		" FROM knowledge_articles WHERE outlet_id=$1 AND legacy_id=$2", s.Outlet, in.ArticleID))
 	if err != nil {
 		return empty, err
 	}
@@ -175,7 +175,7 @@ func (a *app) applyWikiEditProposal(r *http.Request, tx *sql.Tx, u user, s wikiE
 		return empty, unauthenticated
 	}
 	current, err := scanKnowledge(tx.QueryRowContext(r.Context(), "SELECT "+knowledgeColumns+
-		" FROM knowledge_articles WHERE outlet_id=$1 AND id=$2 FOR UPDATE", s.Outlet, input.ArticleID))
+		" FROM knowledge_articles WHERE outlet_id=$1 AND legacy_id=$2 FOR UPDATE", s.Outlet, input.ArticleID))
 	if err != nil {
 		return empty, err
 	}

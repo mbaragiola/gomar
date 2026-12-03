@@ -24,25 +24,30 @@ INSERT INTO reservation_tables VALUES (1,'Mesa 1',4),(2,'Mesa 2',4);
 INSERT INTO reservation_slots VALUES
  (1,'{start.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")}'),(2,'{start.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")}');
 INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,created_at)
- SELECT id,outlet,start_at,'qa-booking-hidden-synthetic',4,'pending','2026-11-01T00:00:00Z'
+ SELECT id::uuid,outlet,start_at,'qa-booking-hidden-synthetic',4,'pending','2026-11-01T00:00:00Z'
  FROM reservation_slots JOIN (VALUES
  (1,'{reference}'),(2,'{foreign}')) AS hints(outlet,id) ON outlet_id=outlet;
-INSERT INTO knowledge_articles(id,outlet_id,title,body,search_text,version,created_at,updated_at) VALUES
- (1,1,'QA Apertura','{wiki_body}','qa apertura',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z'),
- (2,2,'QA Apertura Norte','qa-booking-hidden-wiki','qa apertura norte',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z');
+INSERT INTO knowledge_articles(legacy_id,id,outlet_id,title,body,search_text,version,created_at,updated_at) VALUES
+ (1,gomar.legacy_record_uuid('knowledge_articles',1),1,'QA Apertura','{wiki_body}','qa apertura',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z'),
+ (2,gomar.legacy_record_uuid('knowledge_articles',2),2,'QA Apertura Norte','qa-booking-hidden-wiki','qa apertura norte',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z');
 INSERT INTO knowledge_article_versions(article_id,version,actor_id,recorded_at)
- SELECT article,1,id,'2026-11-01T00:00:00Z' FROM users CROSS JOIN (VALUES (1),(2)) AS rows(article)
- WHERE username='qa-admin';
+ SELECT a.id,1,u.id,'2026-11-01T00:00:00Z' FROM users u CROSS JOIN knowledge_articles a
+ WHERE u.username='qa-admin' AND a.legacy_id IN (1,2);
 COMMIT;
 """)
 
 
 def booking_tools(call, scope, allowed):
     article = {"id": 1, "title": "QA Apertura", "version": 1, "updated_at": "2026-11-01T00:00:00Z"}
-    assert call("gomar_search_knowledge", {**scope, "query": "apertura"}) == {
-        "articles": [article], "truncated": False,
-    }
+    found = call("gomar_search_knowledge", {**scope, "query": "apertura"})
+    assert not found["truncated"] and len(found["articles"]) == 1
+    reference = found["articles"][0]["uuid"]
+    assert len(reference) == 36 and reference[14] == "8"
+    article["uuid"] = reference
+    assert found["articles"] == [article]
     assert call("gomar_read_knowledge_article", {**scope, "article_id": 1}) == {**article, "body": wiki_body}
+    assert call("gomar_read_knowledge_article", {**scope, "article_uuid": reference}) == {**article, "body": wiki_body}
+    call("gomar_read_knowledge_article", {**scope, "article_uuid": reference, "outlet_id": 2}, denied=True)
     call("gomar_read_knowledge_article", {**scope, "article_id": 2}, denied=True)
     call("gomar_read_knowledge_article", {**scope, "article_id": 2, "outlet_id": 2}, denied=True)
     call("gomar_search_knowledge", {**scope, "entity_id": 2}, denied=True)

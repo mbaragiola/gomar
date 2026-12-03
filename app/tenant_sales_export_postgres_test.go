@@ -10,13 +10,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestPostgresTenantSalesExport(t *testing.T) {
 	ctx, db := testPostgresDB(t)
-	if err := migratePostgres(ctx, db); err != nil {
+	previous := slices.Index(postgresMigrationNames, "064_sale_record_uuids.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
 		t.Fatal(err)
 	}
 	seed := func(stmt string) {
@@ -38,6 +40,17 @@ func TestPostgresTenantSalesExport(t *testing.T) {
 	       (13,'11000000-0000-4000-8000-000000000013',2,1,987654,'2026-11-20T03:00:00Z'),
 	       (14,'11000000-0000-4000-8000-000000000014',3,2,987654,'2026-11-20T03:00:00Z'),
 	       (15,'11000000-0000-4000-8000-000000000015',1,1,5,'2026-11-21T03:00:00Z');`)
+	const oldRef = "12000000-0000-4000-8000-000000000009"
+	const oldCSV = "registrado_utc,importe_centavos_ars\n2026-11-20T03:00:00Z,12345\n"
+	oldDigest := sha256.Sum256([]byte(oldCSV))
+	if _, err := db.ExecContext(ctx, `INSERT INTO tenant_sales_exports
+		(actor_id,request_id,entity_id,outlet_id,from_day,through_day,sale_ids,digest)
+		VALUES(1,$1,1,1,'2026-11-20','2026-11-20','[12]',$2)`, oldRef, oldDigest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	a := &app{db: db, host: "example.com", enableMCP: true}
 	router := a.routes()
 	owner := nativeDocumentSession(t, a, router, 1)
@@ -55,13 +68,19 @@ func TestPostgresTenantSalesExport(t *testing.T) {
 	scope := tenantSalesExportScope{entity: 1, outlet: 1, requestID: "12000000-0000-4000-8000-000000000001"}
 	const day = "2026-11-20"
 	actor := user{id: 1}
+	legacyScope := scope
+	legacyScope.requestID = oldRef
+	previousExport, err := a.prepareTenantSalesExport(request(owner), actor, legacyScope, day, day)
+	if err != nil || string(previousExport.CSV) != oldCSV || previousExport.Digest != hex.EncodeToString(oldDigest[:]) {
+		t.Fatal("legacy export did not replay its exact bytes", err)
+	}
 	check := func(got, want error) {
 		t.Helper()
 		if !errors.Is(got, want) {
 			t.Fatalf("got %v want %v", got, want)
 		}
 	}
-	_, err := a.prepareTenantSalesExport(request(other), user{id: 2}, scope, day, day)
+	_, err = a.prepareTenantSalesExport(request(other), user{id: 2}, scope, day, day)
 	check(err, missingEntity)
 	_, err = a.prepareTenantSalesExport(request(other), actor, scope, day, day)
 	check(err, unauthenticated)
@@ -121,11 +140,12 @@ func TestPostgresTenantSalesExport(t *testing.T) {
 	withoutCSRF := request(owner)
 	withoutCSRF.Header.Del("X-CSRFToken")
 	check(a.acknowledgeTenantSalesExport(withoutCSRF, actor, scope, result.Digest), badCSRF)
-	var receipts, acknowledgments int
+	var receipts, exportRows, acknowledgments int
 	if err := db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM tenant_sales_exports),
-		(SELECT COUNT(*) FROM tenant_sales_export_acknowledgments)`).Scan(&receipts, &acknowledgments); err != nil ||
-		receipts != 1 || acknowledgments != 1 {
-		t.Fatalf("wrong audit counts: %d %d %v", receipts, acknowledgments, err)
+		(SELECT COUNT(*) FROM tenant_sales_export_rows),
+		(SELECT COUNT(*) FROM tenant_sales_export_acknowledgments)`).Scan(&receipts, &exportRows, &acknowledgments); err != nil ||
+		receipts != 2 || exportRows != 2 || acknowledgments != 1 {
+		t.Fatalf("wrong audit counts: %d %d %d %v", receipts, exportRows, acknowledgments, err)
 	}
 	testTenantSalesExportDelivery(t, a, router, owner, other, seed)
 

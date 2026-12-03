@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 )
 
 type tenantLegalSnapshot struct {
@@ -21,7 +22,7 @@ func recordTenantCatalogEvent(ctx context.Context, tx *sql.Tx, entityID, actorID
 	beforeJSON, _ := json.Marshal(before)
 	afterJSON, _ := json.Marshal(after)
 	_, err := tx.ExecContext(ctx, `INSERT INTO tenant_catalog_events
-		(entity_id,outlet_id,actor_id,action,before,after) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb)`,
-		entityID, outletID, actorID, action, string(beforeJSON), string(afterJSON))
+		(id,entity_id,outlet_id,actor_id,action,before,after) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
+		newRecordUUIDv7(time.Now()), entityID, outletID, actorID, action, string(beforeJSON), string(afterJSON))
 	return err
 }

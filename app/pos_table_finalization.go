@@ -43,7 +43,7 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 	// Only an exact replay from a currently authorized clerk may inspect
 	// a historical result. It must not load or clear the replacement slot.
 	err = tx.QueryRowContext(ctx, `SELECT s.id,s.actor_id,s.total_minor,f.check_id,f.table_number,f.tender_revision
- FROM pos_sales s JOIN pos_table_finalizations f ON f.sale_id=s.id AND f.outlet_id=s.outlet_id
+ FROM pos_sales s JOIN pos_table_finalizations f ON f.sale_record_id=s.record_id AND f.outlet_id=s.outlet_id
  WHERE s.request_id=$1 AND s.outlet_id=$2`, in.Request, outlet).
 		Scan(&savedID, &savedActor, &receipt.Total, &savedCheck, &savedTable, &savedRevision)
 	if err == nil {
@@ -101,8 +101,10 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 		}
 	}
 	var sale int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO pos_sales(request_id,outlet_id,actor_id,total_minor,recorded_at,payment_method)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(request_id) DO NOTHING RETURNING id`, in.Request, outlet, m.userID, t.total, time.Now().UTC().Format(time.RFC3339Nano), method).Scan(&sale)
+	registered := time.Now().UTC()
+	err = tx.QueryRowContext(ctx, `INSERT INTO pos_sales(request_id,outlet_id,actor_id,total_minor,recorded_at,payment_method,record_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(request_id) DO NOTHING RETURNING id`,
+		in.Request, outlet, m.userID, t.total, registered.Format(time.RFC3339Nano), method, newRecordUUIDv7(registered)).Scan(&sale)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, posConflict
 	}
@@ -114,8 +116,9 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 	if err != nil {
 		return 0, nil, err
 	}
-	if n, err := lines.RowsAffected(); err != nil || n == 0 {
-		return 0, nil, fmt.Errorf("could not copy saved check items: %d %v", n, err)
+	lineCount, err := lines.RowsAffected()
+	if err != nil || lineCount == 0 {
+		return 0, nil, fmt.Errorf("could not copy saved check items: %d %v", lineCount, err)
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO pos_table_finalizations(check_id,outlet_id,table_number,sale_id,tender_revision)
  VALUES($1,$2,$3,$4,$5)`, check, outlet, number, sale, revision); err != nil {
@@ -129,7 +132,7 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 		}
 	}
 	if a.enableStock {
-		if err = recordPOSStockSale(ctx, tx, outlet, sale); err != nil {
+		if err = recordPOSStockSale(ctx, tx, outlet, sale, int(lineCount), registered); err != nil {
 			return 0, nil, err
 		}
 	}

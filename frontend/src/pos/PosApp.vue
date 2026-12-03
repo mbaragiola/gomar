@@ -9,8 +9,8 @@ import { receiptClock, saleTimeHandoff } from './sale-time'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 import { localDateTime, money } from '../format'
-import { workspaceHref } from '../workspace-selection'
-import type { WorkspaceSelection } from '../workspace-selection'
+import { matchesWorkspaceReference, workspaceHref } from '../workspace-selection'
+import type { WorkspaceLink, WorkspaceSelection } from '../workspace-selection'
 import { maxLines, maxQuantity, normalizedProducts, positive, sameContext, saleRequest, grantLifetime, quoteCart,
   isPaymentMethod, matchesPaymentMethod, paymentLabels, productByBarcode,
   type Context, type Grant, type PaymentMethod, type Product, type Sale } from './model'
@@ -18,14 +18,15 @@ import { acceptReviewedSale, acknowledgeTableRecovery, arm, beginTableSave, broa
   localLease, lockOfflinePOS, posLockEvent, readGrant, readTableState, recordOutcome, rememberLease, refreshTillTimeCapability, pendingSalesFor, salesPage, type SalesCursor } from './storage'
 import { matchesTableSave, matchesTableSaveRejection, tableSaveRequest, type TableCheck, type TableSave } from './tableSave'
 
-interface Entity { id: number; nombre: string; rol: string; capacidades: string[] }
-interface Outlet { id: number; nombre: string }
+interface Entity { id: number; uuid?: string; nombre: string; rol: string; capacidades: string[] }
+interface Outlet { id: number; uuid?: string; nombre: string }
 interface Catalog { actor_id: number; productos: Product[]; cuentas_mesa?: boolean; registro_medios_pago?: boolean; finalizacion_mesa?: boolean; hora_informada_caja_utc_v1?: boolean }
 interface Acknowledgment { id: number; id_solicitud: string; total_centavos: number; metodo_pago?: PaymentMethod; creado_en?: unknown; hora_informada_caja_utc?: unknown; estado_hora_caja?: unknown }
-const props = defineProps<{ target?: WorkspaceSelection }>()
+const props = defineProps<{ target?: WorkspaceLink }>()
 const scopeBlocked = ref(false)
+const verifiedTarget = ref<WorkspaceSelection>()
 const matchesTarget = (selection: Pick<Context, 'entity' | 'outlet'>) =>
-  !props.target || (selection.entity === props.target.entity && selection.outlet === props.target.outlet)
+  !props.target || (selection.entity === verifiedTarget.value?.entity && selection.outlet === verifiedTarget.value?.outlet)
 const statusLabel = { pending: 'Pendiente de sincronizar', synced: 'Sincronizada', attention: 'Necesita revisión' }
 const sellingRoles = new Set(['administration', 'purchasing', 'accounting'])
 const online = ref(navigator.onLine)
@@ -211,6 +212,7 @@ function denyScopedCaja() {
   // In this view we have not proved current control of the saved shift.
   // Hide it without altering the lease/queue or reading related stores.
   clearView()
+  verifiedTarget.value = undefined
   auth.value = false
   entities.value = []
   outlets.value = []
@@ -220,7 +222,7 @@ function denyScopedCaja() {
   error.value = 'No pudimos verificar esta Caja. Si ya tenés un turno guardado, volvé a Caja.'
 }
 
-async function refreshScopedCaja(target: WorkspaceSelection) {
+async function refreshScopedCaja(target: WorkspaceLink) {
   if (!navigator.onLine) {
     online.value = false
     denyScopedCaja()
@@ -244,12 +246,14 @@ async function refreshScopedCaja(target: WorkspaceSelection) {
     if (!live()) return
     const allowed = await appRequest<Entity[]>('/entities')
     if (!live()) return
-    const entityEntry = allowed.find(row => row.id === target.entity && row.capacidades.includes('sell_pos') && sellingRoles.has(row.rol))
+    const entityEntry = allowed.find(row => matchesWorkspaceReference(row, target.entity) && row.capacidades.includes('sell_pos') && sellingRoles.has(row.rol))
     if (!entityEntry) return denyScopedCaja()
     const list = await appRequest<Outlet[]>(`/entities/${target.entity}/outlets`)
     if (!live()) return
-    const branch = list.find(item => item.id === target.outlet)
+    const branch = list.find(item => matchesWorkspaceReference(item, target.outlet))
     if (!branch) return denyScopedCaja()
+    const selection = { entity: entityEntry.id, outlet: branch.id }
+    verifiedTarget.value = selection
     const lease = localLease()
     if (lease) {
       // Get fresh, exact online actor evidence before touching IndexedDB.
@@ -259,7 +263,7 @@ async function refreshScopedCaja(target: WorkspaceSelection) {
         denyScopedCaja()
         return false
       }
-      const catalog = await scopedCatalog(target)
+      const catalog = await scopedCatalog(selection)
       if (!leaseCurrent()) return
       const saved = await readGrant(lease, Date.now())
       if (!leaseCurrent()) return
@@ -799,7 +803,7 @@ onUnmounted(() => {
       <template v-else-if="auth && online">
         <label>Entidad
           <select v-model="entity" :disabled="changing || !!target" @change="selectEntity()">
-            <option v-for="item in (target ? entities.filter(row => row.id === target?.entity) : entities)" :key="item.id" :value="item.id">{{ item.nombre }}</option>
+            <option v-for="item in entities" :key="item.id" :value="item.id">{{ item.nombre }}</option>
           </select>
         </label>
         <label>Local

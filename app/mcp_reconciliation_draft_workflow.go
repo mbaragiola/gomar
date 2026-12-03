@@ -200,9 +200,9 @@ func (a *app) acceptReconciliationDraftProposal(w http.ResponseWriter, r *http.R
 		}
 		p, err = scanReconciliationDraftProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_reconciliation_draft_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,draft_digest,
-			draft_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+reconciliationDraftWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], draftDigest[:], preview, now.Unix(), expiry))
+			draft_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+reconciliationDraftWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], draftDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}
@@ -229,9 +229,9 @@ func (a *app) listReconciliationDraftProposals(w http.ResponseWriter, r *http.Re
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND t.revoked_at IS NOT NULL THEN 'revoked'
 		     ELSE p.status END,p.expires_at,p.run_id
-		FROM mcp_reconciliation_draft_proposals p JOIN mcp_proposal_sessions t ON t.id=p.session_id
+		FROM mcp_reconciliation_draft_proposals p JOIN mcp_proposal_sessions t ON t.record_id=p.session_record_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND t.login_hash=$5 AND p.expires_at>$6
-		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL) DESC,p.id DESC LIMIT 30`,
+		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL) DESC,p.created_at DESC,p.id DESC LIMIT 30`,
 		s.actor, s.entity, s.outlet, now.Unix(), login[:], now.Add(-wikiProposalRetention).Unix())
 	if err != nil {
 		return err
@@ -263,7 +263,7 @@ func lookupReconciliationDraftProposal(r *http.Request, tx *sql.Tx, s wikiPropos
 		return reconciliationDraftWireRow{}, wikiProposalMissing
 	}
 	return scanReconciliationDraftProposal(tx.QueryRowContext(r.Context(), `SELECT `+reconciliationDraftWireColumns+` FROM mcp_reconciliation_draft_proposals p
-		JOIN mcp_proposal_sessions k ON k.id=p.session_id
+		JOIN mcp_proposal_sessions k ON k.record_id=p.session_record_id
 		WHERE p.id=$1 AND p.actor_id=$2 AND p.entity_id=$3 AND p.outlet_id=$4 AND k.login_hash=$5
 		FOR UPDATE OF p`, id, s.actor, s.entity, s.outlet, login[:]))
 }
@@ -457,7 +457,7 @@ func (a *app) reconciliationDraftProposalState(ctx context.Context, tx *sql.Tx, 
 func (a *app) pruneReconciliationDraftProposals(ctx context.Context, now time.Time) error {
 	_, err := a.db.ExecContext(ctx, `WITH ended AS (
 		SELECT p.id,CASE WHEN p.expires_at<=$1 THEN 'expired' ELSE 'revoked' END AS state
-		FROM mcp_reconciliation_draft_proposals p JOIN mcp_proposal_sessions k ON k.id=p.session_id
+		FROM mcp_reconciliation_draft_proposals p JOIN mcp_proposal_sessions k ON k.record_id=p.session_record_id
 		WHERE p.status='pending' AND (p.expires_at<=$1 OR k.revoked_at IS NOT NULL OR NOT EXISTS(
 			SELECT 1 FROM sessions l WHERE l.token_hash=k.login_hash AND l.user_id=k.actor_id
 				AND l.password_digest=k.password_digest AND l.expires>$2))

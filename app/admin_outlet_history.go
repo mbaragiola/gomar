@@ -60,13 +60,13 @@ func (a *app) serveAdminCatalogHistory(w http.ResponseWriter, r *http.Request, p
 	countQuery := "SELECT COUNT(*) FROM admin_outlet_history WHERE outlet_id=$1"
 	rowsQuery := `SELECT u.username,h.occurred_at,h.name_changed,h.active_changed,h.action
 		FROM admin_outlet_history h JOIN users u ON u.id=h.actor_id WHERE h.outlet_id=$1
-		ORDER BY h.occurred_at,h.id LIMIT $2 OFFSET $3`
+		ORDER BY h.occurred_at,h.legacy_id,h.id LIMIT $2 OFFSET $3`
 	if list == adminSupplierPath {
 		itemQuery = "SELECT name FROM suppliers WHERE id=$1"
 		countQuery = "SELECT COUNT(*) FROM admin_supplier_history WHERE supplier_id=$1"
 		rowsQuery = `SELECT u.username,h.occurred_at,h.name_changed,h.active_changed,h.action
 			FROM admin_supplier_history h JOIN users u ON u.id=h.actor_id WHERE h.supplier_id=$1
-			ORDER BY h.occurred_at,h.id LIMIT $2 OFFSET $3`
+			ORDER BY h.occurred_at,h.legacy_id,h.id LIMIT $2 OFFSET $3`
 	}
 	if list == adminLegalEntityPath {
 		itemQuery = "SELECT name FROM entities WHERE id=$1"

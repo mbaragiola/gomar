@@ -211,9 +211,10 @@ func (a *app) attachReceipt(w http.ResponseWriter, r *http.Request, u user) erro
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	at := formatPayableStorageTime(a.payableNow())
-	_, err = tx.Exec(`INSERT INTO ap_receipts(payment_id,storage_name,original_filename,mime_type,size,uploaded_by_id,uploaded_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, payment.ID, name, metadata.Name, metadata.MIME, metadata.Size, u.id, at)
+	now := a.payableNow()
+	at := formatPayableStorageTime(now)
+	_, err = tx.Exec(`INSERT INTO ap_receipts(payment_id,storage_name,original_filename,mime_type,size,uploaded_by_id,uploaded_at,record_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, payment.ID, name, metadata.Name, metadata.MIME, metadata.Size, u.id, at, newRecordUUIDv7(now))
 	if err != nil {
 		return err
 	}

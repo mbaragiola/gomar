@@ -62,7 +62,8 @@ func (a *app) addAdminLegalEntity(w http.ResponseWriter, r *http.Request, actor 
 	}
 	defer tx.Rollback()
 	var id int64
-	err = tx.QueryRowContext(ctx, "INSERT INTO entities(name,cuit,active) VALUES($1,$2,$3) RETURNING id", fields.Name, cuit, fields.Active).Scan(&id)
+	err = tx.QueryRowContext(ctx, "INSERT INTO entities(name,cuit,active,record_id) VALUES($1,$2,$3,$4) RETURNING id",
+		fields.Name, cuit, fields.Active, newRecordUUIDv7(time.Now())).Scan(&id)
 	if isUnique(err) {
 		fields.Problem = "Ya existe una entidad con ese CUIT."
 		return false
@@ -72,8 +73,9 @@ func (a *app) addAdminLegalEntity(w http.ResponseWriter, r *http.Request, actor 
 		return true
 	}
 	if err == nil {
-		_, err = tx.ExecContext(ctx, "INSERT INTO admin_legal_entity_history(entity_id,actor_id,occurred_at) VALUES($1,$2,$3)",
-			id, actor, time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z"))
+		now := time.Now().UTC()
+		_, err = tx.ExecContext(ctx, "INSERT INTO admin_legal_entity_history(id,entity_id,actor_id,occurred_at) VALUES($1,$2,$3,$4)",
+			newRecordUUIDv7(now), id, actor, now.Format("2006-01-02T15:04:05.000000000Z"))
 	}
 	if err == nil {
 		err = tx.Commit()

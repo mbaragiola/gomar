@@ -45,7 +45,7 @@ func (a *app) scopedIntakeOCR(r *http.Request, u user, action func(*sql.Tx, inta
 		return err
 	}
 	defer tx.Rollback()
-	op, err := scopedIntakeRecord(tx, m, intakeUUID(r.PathValue("operation")))
+	op, err := scopedIntakeRecord(tx, m, canonicalRecordUUID(r.PathValue("operation")))
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (a *app) scopedIntakeOCR(r *http.Request, u user, action func(*sql.Tx, inta
 
 type stagedOCRClaim struct {
 	intakeRecord
-	eventID int64
+	eventID string
 }
 
 // claimStagedOCR is a transaction prerequisite, not an HTTP handler. No
@@ -81,7 +81,8 @@ func (a *app) claimStagedOCR(r *http.Request, u user, consent ocrConsent) (stage
 		if *consent.Version != ocrDisclosureVersion {
 			return staleOCRConsent
 		}
-		now := time.Now().UnixMicro()
+		claimedAt := time.Now()
+		now := claimedAt.UnixMicro()
 		result, err := tx.ExecContext(r.Context(), `UPDATE intake_operations SET status='processing'
 			WHERE id=$1 AND status IN ('uploaded','failed') AND expires_at>$2`, op.id, now)
 		if err != nil {
@@ -100,11 +101,11 @@ func (a *app) claimStagedOCR(r *http.Request, u user, consent ocrConsent) (stage
 			}
 			return claimedOCR
 		}
-		var eventID int64
+		var eventID string
 		err = tx.QueryRowContext(r.Context(), `INSERT INTO ocr_consent_events
-			(actor_id,entity_id,outlet_id,operation_id,disclosure_version,action,occurred_at)
-			SELECT user_id,entity_id,outlet_id,id,$1,'request_gemini_ocr',$2
-			FROM intake_operations WHERE id=$3 RETURNING id`, ocrDisclosureVersion, now, op.id).Scan(&eventID)
+			(id,actor_id,entity_id,outlet_id,operation_id,disclosure_version,action,occurred_at)
+			SELECT $1::uuid,user_id,entity_id,outlet_id,id,$2,'request_gemini_ocr',$3
+			FROM intake_operations WHERE id=$4 RETURNING id`, newRecordUUIDv7(claimedAt), ocrDisclosureVersion, now, op.id).Scan(&eventID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.New("OCR consent event was not recorded")
 		}
