@@ -191,9 +191,9 @@ func (a *app) acceptDocumentEditProposal(w http.ResponseWriter, r *http.Request)
 		}
 		p, err = scanDocumentEditProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_document_edit_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,edit_digest,
-			edit_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+documentEditWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], editDigest[:], preview, now.Unix(), expiry))
+			edit_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+documentEditWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], editDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

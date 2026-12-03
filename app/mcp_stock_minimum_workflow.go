@@ -183,9 +183,9 @@ func (a *app) acceptStockMinimumProposal(w http.ResponseWriter, r *http.Request)
 		}
 		p, err = scanStockMinimumProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_stock_minimum_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,minimum_digest,
-			minimum_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+stockMinimumWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], minimumDigest[:], preview, now.Unix(), expiry))
+			minimum_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+stockMinimumWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], minimumDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

@@ -182,9 +182,9 @@ func (a *app) acceptDocumentProposal(w http.ResponseWriter, r *http.Request) err
 		}
 		p, err = scanDocumentProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_document_draft_proposals
 			(token_id,actor_id,entity_id,outlet_id,request_id,input_digest,review_digest,
-			supplier_fingerprint,draft_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11) RETURNING `+documentProposalColumns,
-			token, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], reviewDigest[:], prepared.SupplierFingerprint[:], preview, now.Unix(), expiry))
+			supplier_fingerprint,draft_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11,$12) RETURNING `+documentProposalColumns,
+			token, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], reviewDigest[:], prepared.SupplierFingerprint[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

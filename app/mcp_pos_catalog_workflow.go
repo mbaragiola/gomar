@@ -277,9 +277,9 @@ func (a *app) acceptPOSCatalogProposal(w http.ResponseWriter, r *http.Request, o
 		}
 		p, err = scanPOSCatalogProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_pos_catalog_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,action,request_id,input_digest,change_digest,
-			change_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11) RETURNING `+posCatalogWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, op.action(), body.RequestID, inputDigest[:], changeDigest[:], preview, now.Unix(), expiry))
+			change_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11,$12) RETURNING `+posCatalogWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, op.action(), body.RequestID, inputDigest[:], changeDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

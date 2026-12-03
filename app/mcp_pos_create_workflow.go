@@ -183,9 +183,9 @@ func (a *app) acceptPOSCreateProposal(w http.ResponseWriter, r *http.Request) er
 		}
 		p, err = scanPOSCreateProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_pos_create_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,product_digest,
-			product_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+posCreateWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], productDigest[:], preview, now.Unix(), expiry))
+			product_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+posCreateWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], productDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

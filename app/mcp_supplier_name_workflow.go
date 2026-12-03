@@ -183,9 +183,9 @@ func (a *app) acceptSupplierNameProposal(w http.ResponseWriter, r *http.Request)
 		}
 		p, err = scanSupplierNameProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_supplier_legal_name_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,supplier_digest,
-			supplier_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+supplierNameWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], supplierDigest[:], preview, now.Unix(), expiry))
+			supplier_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+supplierNameWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], supplierDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

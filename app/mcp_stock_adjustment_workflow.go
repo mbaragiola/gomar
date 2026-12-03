@@ -213,9 +213,9 @@ func (a *app) acceptStockAdjustmentProposal(w http.ResponseWriter, r *http.Reque
 		}
 		p, err = scanStockAdjustmentProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_stock_adjustment_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,action,request_id,input_digest,adjustment_digest,
-			adjustment_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11) RETURNING `+stockAdjustmentWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, op.action(), body.RequestID, inputDigest[:], adjustmentDigest[:], preview, now.Unix(), expiry))
+			adjustment_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11,$12) RETURNING `+stockAdjustmentWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, op.action(), body.RequestID, inputDigest[:], adjustmentDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

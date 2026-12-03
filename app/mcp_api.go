@@ -133,8 +133,8 @@ func (a *app) issueMCPToken(w http.ResponseWriter, r *http.Request, u user) erro
 	sum := sha256.Sum256(raw)
 	password := sha256.Sum256([]byte(u.password))
 	var id int64
-	if err := tx.QueryRowContext(ctx, `INSERT INTO mcp_read_tokens(user_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, u.id, input.Entity, input.Outlet, sum[:], password[:], now.Unix(), expiry.Unix()).Scan(&id); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO mcp_read_tokens(user_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, u.id, input.Entity, input.Outlet, sum[:], password[:], now.Unix(), expiry.Unix(), newRecordUUIDv7(now)).Scan(&id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

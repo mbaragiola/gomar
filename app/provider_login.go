@@ -307,8 +307,8 @@ func resolveProviderUser(ctx context.Context, tx *sql.Tx, id verifiedProviderIde
 		return u, err
 	}
 	u.name, u.password = "oidc-"+randomToken(), providerOnlyPassword
-	err = tx.QueryRowContext(ctx, `INSERT INTO users(username,password,active,staff,superuser)
-		VALUES($1,$2,TRUE,FALSE,FALSE) RETURNING id`, u.name, u.password).Scan(&u.id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO users(username,password,active,staff,superuser,record_id)
+		VALUES($1,$2,TRUE,FALSE,FALSE,$3) RETURNING id`, u.name, u.password, newRecordUUIDv7(time.Now())).Scan(&u.id)
 	if err != nil {
 		return user{}, err
 	}

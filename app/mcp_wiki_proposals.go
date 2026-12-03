@@ -228,8 +228,8 @@ func (a *app) issueProposalToken(w http.ResponseWriter, r *http.Request, u user,
 	hash := sha256.Sum256(secret)
 	expiry := now.Add(wikiProposalLifetime)
 	var id int64
-	err = tx.QueryRowContext(r.Context(), `INSERT INTO mcp_wiki_proposal_tokens(actor_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,purpose)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, s.actor, s.entity, s.outlet, hash[:], password, now.Unix(), expiry.Unix(), purpose).Scan(&id)
+	err = tx.QueryRowContext(r.Context(), `INSERT INTO mcp_wiki_proposal_tokens(actor_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,purpose,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, s.actor, s.entity, s.outlet, hash[:], password, now.Unix(), expiry.Unix(), purpose, newRecordUUIDv7(now)).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -424,9 +424,9 @@ func (a *app) acceptWikiProposal(w http.ResponseWriter, r *http.Request) error {
 			return unauthenticated
 		}
 		p, err = scanWikiProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_wiki_proposals
-			(token_id,actor_id,entity_id,outlet_id,request_id,digest,title,body,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+wikiProposalColumns,
-			tokenID, scope.actor, scope.entity, scope.outlet, input.RequestID, digest[:], title, input.Body, now.Unix(), expires))
+			(token_id,actor_id,entity_id,outlet_id,request_id,digest,title,body,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+wikiProposalColumns,
+			tokenID, scope.actor, scope.entity, scope.outlet, input.RequestID, digest[:], title, input.Body, now.Unix(), expires, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

@@ -184,9 +184,9 @@ func (a *app) acceptStockProductSetupProposal(w http.ResponseWriter, r *http.Req
 		}
 		p, err = scanStockProductSetupProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_stock_product_setup_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,setup_digest,
-			setup_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+stockProductSetupWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], setupDigest[:], preview, now.Unix(), expiry))
+			setup_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+stockProductSetupWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], setupDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

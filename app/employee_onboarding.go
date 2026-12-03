@@ -279,11 +279,13 @@ func (a *app) inviteEmployee(r *http.Request, tx *sql.Tx, m entityMembership, bo
 		return 0, nil, missingOutlet
 	}
 	var id, member int64
-	if err = tx.QueryRow(`INSERT INTO users(username,password,active,staff,superuser)
-  VALUES($1,$2,FALSE,FALSE,FALSE) RETURNING id`, "employee-"+randomToken(), employeeAnchorPrefix+randomToken()).Scan(&id); err != nil {
+	now := time.Now()
+	if err = tx.QueryRow(`INSERT INTO users(username,password,active,staff,superuser,record_id)
+  VALUES($1,$2,FALSE,FALSE,FALSE,$3) RETURNING id`, "employee-"+randomToken(), employeeAnchorPrefix+randomToken(), newRecordUUIDv7(now)).Scan(&id); err != nil {
 		return 0, nil, err
 	}
-	if err = tx.QueryRow(`INSERT INTO memberships(user_id,entity_id,role,active) VALUES($1,$2,$3,TRUE) RETURNING id`, id, m.ID, in.Role).Scan(&member); err != nil {
+	if err = tx.QueryRow(`INSERT INTO memberships(user_id,entity_id,role,active,record_id) VALUES($1,$2,$3,TRUE,$4) RETURNING id`,
+		id, m.ID, in.Role, newRecordUUIDv7(now)).Scan(&member); err != nil {
 		return 0, nil, err
 	}
 	for _, outlet := range in.Outlets {
@@ -291,7 +293,6 @@ func (a *app) inviteEmployee(r *http.Request, tx *sql.Tx, m entityMembership, bo
 			return 0, nil, err
 		}
 	}
-	now := time.Now()
 	expiry := now.Add(employeeTemporaryAge)
 	tmp := randomToken()
 	if _, err = tx.Exec(`INSERT INTO organization_employees(user_id,entity_id,handle,status,temporary_hash,temporary_expires_at)

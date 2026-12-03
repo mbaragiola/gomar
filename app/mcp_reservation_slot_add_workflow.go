@@ -189,9 +189,9 @@ func (a *app) acceptReservationSlotAddProposal(w http.ResponseWriter, r *http.Re
 		}
 		p, err = scanReservationSlotAddProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_reservation_slot_add_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,slot_digest,
-			slot_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+reservationSlotAddWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], slotDigest[:], preview, now.Unix(), expiry))
+			slot_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+reservationSlotAddWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], slotDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}

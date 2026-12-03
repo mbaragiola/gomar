@@ -596,7 +596,8 @@ func saveOutlet(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (i
 		err = tx.QueryRowContext(ctx, "UPDATE outlets SET name=$1,active=$2 WHERE id=$3 AND entity_id=$4 RETURNING name,active", item.Name, item.Active, item.ID, m.ID).
 			Scan(&item.Name, &item.Active)
 	} else {
-		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active) VALUES ($1,$2,$3) RETURNING id,name,active", m.ID, item.Name, item.Active).
+		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active,record_id) VALUES ($1,$2,$3,$4) RETURNING id,name,active",
+			m.ID, item.Name, item.Active, newRecordUUIDv7(time.Now())).
 			Scan(&item.ID, &item.Name, &item.Active)
 	}
 	if isUnique(err) {
@@ -662,8 +663,8 @@ func saveMembership(r *http.Request, tx *sql.Tx, m entityMembership, body []byte
 	}
 	status, action, before := 201, "create_membership", any(struct{}{})
 	if create {
-		err := tx.QueryRow("INSERT INTO memberships(user_id,entity_id,role,active) VALUES ($1,$2,$3,$4) RETURNING id",
-			item.userID, m.ID, *input.Role, *input.Active).Scan(&item.ID)
+		err := tx.QueryRow("INSERT INTO memberships(user_id,entity_id,role,active,record_id) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+			item.userID, m.ID, *input.Role, *input.Active, newRecordUUIDv7(time.Now())).Scan(&item.ID)
 		if isUnique(err) {
 			return 0, nil, problem{409, "El usuario ya tiene una membresía en esta entidad."}
 		}

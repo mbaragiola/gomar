@@ -158,7 +158,8 @@ func (a *app) saveAdminCatalogAdd(w http.ResponseWriter, r *http.Request, actorI
 	if fields.Supplier {
 		recordID, err = insertSupplierWithCreation(ctx, tx, id, fields.Name, cuit, fields.Active, time.Now())
 	} else {
-		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active) VALUES($1,$2,$3) RETURNING id", id, fields.Name, fields.Active).Scan(&recordID)
+		err = tx.QueryRowContext(ctx, "INSERT INTO outlets(entity_id,name,active,record_id) VALUES($1,$2,$3,$4) RETURNING id",
+			id, fields.Name, fields.Active, newRecordUUIDv7(time.Now())).Scan(&recordID)
 	}
 	if isUnique(err) {
 		fields.Problem = "Ya existe un local con ese nombre en la entidad."

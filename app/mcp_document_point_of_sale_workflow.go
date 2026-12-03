@@ -194,9 +194,9 @@ func (a *app) acceptDocumentPointOfSaleProposal(w http.ResponseWriter, r *http.R
 		}
 		p, err = scanDocumentPointOfSaleProposal(tx.QueryRowContext(ctx, `INSERT INTO mcp_document_point_of_sale_proposals AS p
 			(session_id,actor_id,entity_id,outlet_id,request_id,input_digest,point_of_sale_digest,
-			point_of_sale_preview,status,created_at,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING `+documentPointOfSaleWireColumns,
-			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], pointOfSaleDigest[:], preview, now.Unix(), expiry))
+			point_of_sale_preview,status,created_at,expires_at,record_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING `+documentPointOfSaleWireColumns,
+			session, scope.actor, scope.entity, scope.outlet, body.RequestID, inputDigest[:], pointOfSaleDigest[:], preview, now.Unix(), expiry, newRecordUUIDv7(now)))
 		if err != nil {
 			return err
 		}
