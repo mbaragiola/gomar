@@ -256,15 +256,16 @@ func insertDraft(tx *sql.Tx, member entityMembership, data draftInput, reason st
 	if err != nil {
 		return 0, err
 	}
-	at := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now()
+	at := now.UTC().Format(time.RFC3339Nano)
 	var id int64
 	err = tx.QueryRow(`INSERT INTO documents(entity_id,outlet_id,supplier_id,issuer_cuit,document_type,
 		letter,point_of_sale,number,issue_date,due_date,currency,subtotal_minor,tax_minor,total_minor,description,
-		status,revision,created_at,updated_at,created_by_id,updated_by_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'draft',1,$16,$17,$18,$19) RETURNING id`,
+		status,revision,created_at,updated_at,created_by_id,updated_by_id,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'draft',1,$16,$17,$18,$19,$20) RETURNING id`,
 		member.ID, *data.Outlet, *data.Supplier, values.CUIT, *data.Kind, values.Letter, *data.Point, *data.Number,
 		*data.Issue, data.Due, *data.Currency, values.Net, values.Tax, values.Total, trimDraftText(data.Description),
-		at, at, member.userID, member.userID).Scan(&id)
+		at, at, member.userID, member.userID, newRecordUUIDv7(now)).Scan(&id)
 	if isDocumentIdentityConflict(err) {
 		return 0, duplicateDocument
 	}

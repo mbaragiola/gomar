@@ -210,15 +210,16 @@ func exactlyOneWrite(result sql.Result, err error) error {
 }
 
 func insertDocumentEvent(tx *sql.Tx, documentID, actorID int64, action, reason, at string) error {
-	return exactlyOneWrite(tx.Exec(`INSERT INTO document_audit(document_id,actor_id,action,reason,occurred_at)
-		VALUES ($1,$2,$3,$4,$5)`, documentID, actorID, action, reason, at))
+	return exactlyOneWrite(tx.Exec(`INSERT INTO document_audit(document_id,actor_id,action,reason,occurred_at,record_id)
+		VALUES ($1,$2,$3,$4,$5,$6)`, documentID, actorID, action, reason, at, newRecordUUIDv7(time.Now())))
 }
 
 func insertDocumentImage(tx *sql.Tx, documentID, actorID int64, name string, meta receiptMetadata, reason string) (documentAttachment, error) {
-	at := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now()
+	at := now.UTC().Format(time.RFC3339Nano)
 	var attachmentID int64
-	err := tx.QueryRow(`INSERT INTO document_attachments(document_id,storage_name,original_filename,mime_type,size,created_by_id,created_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, documentID, name, meta.Name, meta.MIME, meta.Size, actorID, at).Scan(&attachmentID)
+	err := tx.QueryRow(`INSERT INTO document_attachments(document_id,storage_name,original_filename,mime_type,size,created_by_id,created_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, documentID, name, meta.Name, meta.MIME, meta.Size, actorID, at, newRecordUUIDv7(now)).Scan(&attachmentID)
 	if err != nil {
 		return documentAttachment{}, err
 	}

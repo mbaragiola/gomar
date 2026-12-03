@@ -18,7 +18,7 @@ import (
 
 const documentScope = `
 	FROM documents d JOIN outlets o ON o.id=d.outlet_id AND o.entity_id=d.entity_id
-	JOIN outlet_grants g ON g.outlet_id=o.id JOIN suppliers s ON s.id=d.supplier_id AND s.entity_id=d.entity_id
+	JOIN outlet_grants g ON g.outlet_id=o.id JOIN suppliers s ON s.record_id=d.supplier_record_id AND s.entity_id=d.entity_id
 	WHERE d.entity_id=$1 AND g.membership_id=$2 AND o.active AND d.deleted_at IS NULL
 	AND (CAST($3 AS BIGINT) IS NULL OR d.outlet_id=$3)`
 

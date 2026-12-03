@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,8 @@ func TestDocumentPostgresConflictAndUncertainCommit(t *testing.T) {
 
 func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	ctx, db := testPostgresDB(t)
-	if err := migratePostgres(ctx, db); err != nil {
+	previous := slices.Index(postgresMigrationNames, "067_document_record_uuids.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
 		t.Fatal(err)
 	}
 	const actor = 724002
@@ -106,10 +108,26 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		`INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(724002,724002,724002,'administration',true)`,
 		`INSERT INTO outlet_grants(membership_id,outlet_id) VALUES(724002,724002)`,
 		`INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES(724002,724002,'Synthetic supplier','30711111111',true)`,
+		`INSERT INTO documents(id,entity_id,outlet_id,supplier_id,issuer_cuit,document_type,letter,point_of_sale,number,
+			issue_date,currency,total_minor,description,status,revision,created_at,updated_at)
+			VALUES(724002,724002,724002,724002,'30711111111','invoice','A',3,10,
+				'2026-10-01','ARS',500,'Legacy fixture','draft',1,'2026-10-01T12:00:00Z','2026-10-01T12:00:00Z')`,
+		`INSERT INTO document_audit(document_id,actor_id,action,reason,occurred_at)
+			VALUES(724002,724002,'create','legacy fixture','2026-10-01T12:00:00Z')`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var legacyDocumentPreserved bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM documents d JOIN suppliers s ON s.record_id=d.supplier_record_id
+		JOIN document_audit a ON a.document_record_id=d.record_id
+		WHERE d.id=724002 AND s.id=724002 AND d.number=10 AND a.reason='legacy fixture')`).Scan(&legacyDocumentPreserved); err != nil || !legacyDocumentPreserved {
+		t.Fatal("legacy document lost its supplier or audit", err)
 	}
 	media := t.TempDir()
 	root, err := os.OpenRoot(media)
