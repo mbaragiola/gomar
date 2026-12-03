@@ -5,6 +5,7 @@ const path = require('node:path')
 const { chromium, devices } = require(process.env.GOMAR_DASHBOARD_PLAYWRIGHT)
 const root = process.argv[2]
 assert.ok(path.isAbsolute(root))
+const brand = process.env.GOMAR_APP_NAME === 'Turnate' ? 'Turnate' : 'Gomar'
 const product = 'https://product.gomar.test'
 const marketing = 'https://site.gomar.test'
 const google = 'https://accounts.google.com/o/oauth2/v2/auth'
@@ -96,7 +97,10 @@ async function journey(browser, device, denied, useUUID) {
       const caja = page.getByRole('link',{ name:'Caja', exact:true })
       await caja.waitFor()
       assert.equal(await page.getByRole('button', { name: 'Instalar app', exact: true }).count(), 0)
-      assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'), '/static/pwa/gomar.webmanifest')
+      assert.equal(await page.locator('.topbar strong').textContent(), brand)
+      assert.equal(await page.title(), `${brand} · Compras`)
+      const manifestURL = '/static/pwa/gomar.webmanifest' + (brand === 'Turnate' ? '?brand=turnate' : '')
+      assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'), manifestURL)
       assert.equal(await caja.getAttribute('href'), pos)
       await page.getByRole('list',{ name:'Razones sociales' }).getByRole('button',{name:other.nombre}).waitFor()
       await page.getByRole('list',{ name:'Locales comerciales' })
@@ -113,6 +117,7 @@ async function journey(browser, device, denied, useUUID) {
       assert.match(await page.locator('pre code').textContent(), /^codex mcp add .*https:\/\/product\.gomar\.test\/mcp.* --oauth-client-id turnate-codex$/)
       await caja.click()
       await page.waitForURL(product + pos)
+      assert.equal(await page.title(), `${brand} · Caja`)
       await page.locator('select option').filter({hasText:'Cocina de prueba'}).waitFor({state:'attached'})
       assert.equal(await page.locator('select option').filter({hasText:'Otro local autorizado'}).count(),0)
       assert.equal(await page.locator('select option').filter({hasText:other.nombre}).count(),0)

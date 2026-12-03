@@ -77,7 +77,16 @@ case "$(call -o /dev/null -w '%{http_code}' "http://$host/api/v1/entities")" in 
 call --fail "http://$host/?entidad=7&local=42" >"$scratch/dashboard.html"
 call --fail "http://$host/pos?entidad=7&local=42" >"$scratch/pos.html"
 grep -Fq '/static/app.js' "$scratch/dashboard.html"
-grep -Fq 'Gomar · Caja' "$scratch/pos.html"
+brand=Gomar
+if [[ "${GOMAR_APP_NAME:-}" == Turnate ]]; then brand=Turnate; fi
+grep -Fq "<title>$brand · Compras</title>" "$scratch/dashboard.html"
+grep -Fq "<title>$brand · Caja</title>" "$scratch/pos.html"
+call --fail "http://$host/static/pwa/gomar.webmanifest" | /usr/bin/python3 -c '
+import json, sys
+manifest = json.load(sys.stdin)
+assert manifest["name"] == manifest["short_name"] == sys.argv[1]
+assert manifest["id"] == "/"
+' "$brand"
 call --fail -D "$scratch/csrf.headers" "http://$host/api/v1/auth/csrf" >/dev/null
 csrf="$(/usr/bin/python3 - "$scratch/csrf.headers" <<'PY'
 from http.cookies import SimpleCookie

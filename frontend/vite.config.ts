@@ -3,16 +3,32 @@ import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { posShell } from './pos-shell-build'
 import { themeBootstrap } from './theme-bootstrap'
+import { readFileSync } from 'node:fs'
+
+const appName = process.env.GOMAR_APP_NAME === 'Turnate' ? 'Turnate' : 'Gomar'
 
 export default defineConfig({
+  define: { __GOMAR_APP_NAME__: JSON.stringify(appName) },
   plugins: [
     vue(),
-    posShell(),
+    posShell(appName),
     {
       name: 'gomar-first-paint',
       transformIndexHtml: {
         order: 'pre',
-        handler: () => [{ tag: 'script', children: themeBootstrap, injectTo: 'head-prepend' }],
+        handler: (html) => ({
+          html: html.replace('<title>Gomar · Compras</title>', `<title>${appName} · Compras</title>`),
+          tags: [{ tag: 'script', children: themeBootstrap, injectTo: 'head-prepend' }],
+        }),
+      },
+      generateBundle() {
+        if (appName !== 'Turnate') return
+        const manifest = JSON.parse(readFileSync(new URL('./public/pwa/gomar.webmanifest', import.meta.url), 'utf8'))
+        this.emitFile({
+          type: 'asset',
+          fileName: 'pwa/gomar.webmanifest',
+          source: JSON.stringify({ ...manifest, name: appName, short_name: appName }),
+        })
       },
     },
     {

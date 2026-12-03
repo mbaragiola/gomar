@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Plugin } from 'vite'
 import { themeBootstrap } from './theme-bootstrap'
 
-export function posShell(): Plugin {
+export function posShell(appName: 'Gomar' | 'Turnate'): Plugin {
   return {
     name: 'gomar-pos-static-shell',
     apply: 'build',
@@ -17,7 +17,7 @@ export function posShell(): Plugin {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gomar · Caja</title>
+<title>${appName} · Caja</title>
 <script>${themeBootstrap}</script>
 <link rel="stylesheet" href="${assets[2]}">
 </head>
