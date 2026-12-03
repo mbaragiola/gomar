@@ -914,7 +914,8 @@ async function openDocument(id: number, selection?: PrintedReference | 'draft') 
       if (detail.id !== id || detail.entity_id !== entityId ||
         detail.outlet.id !== outlet || detail.estado !== 'draft') throw new Error('No se encontró el borrador.')
     } else {
-      detail = await request<Document>(`/entities/${entityId}/documents/${id}`)
+      const record = documents.value.find(item => item.id === id)?.uuid ?? id
+      detail = await request<Document>(`/entities/${entityId}/documents/${record}`)
     }
     if (current()) {
       selectedDocument.value = detail
@@ -1375,7 +1376,10 @@ async function downloadAttachment(id: number, name: string) {
   try {
     const target = shownHandoff.value
     if (target && !(await checkShownHandoff(target, 'can_download'))) return
-    await download(`/entities/${entityId}/documents/${documentId}/attachments/${id}`, name, isCurrent)
+    const document = selectedDocument.value
+    const record = document?.uuid ?? documentId
+    const attachment = document?.adjuntos?.find(item => item.id === id)?.uuid ?? id
+    await download(`/entities/${entityId}/documents/${record}/attachments/${attachment}`, name, isCurrent)
   } catch (value) {
     if (isCurrent()) showError(value)
   }

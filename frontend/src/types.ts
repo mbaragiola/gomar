@@ -17,10 +17,11 @@ export interface EntityManagement {
   locales: ManagedOutlet[]
   membresias: ManagedMembership[]
 }
-export interface Attachment { id: number; nombre: string; tipo: string; tamano: number; subido: string }
+export interface Attachment { id: number; uuid?: string; nombre: string; tipo: string; tamano: number; subido: string }
 export interface Audit { accion: string; accion_nombre: string; actor: string; fecha: string; motivo: string }
 export interface Document {
   id: number
+  uuid?: string
   entity_id: number
   outlet: Outlet
   supplier: Supplier

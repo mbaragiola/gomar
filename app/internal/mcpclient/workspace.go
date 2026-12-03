@@ -14,6 +14,7 @@ const workspacePageSize = 30
 
 type ArticleRef struct {
 	ID        int64  `json:"id"`
+	UUID      string `json:"uuid,omitempty"`
 	Title     string `json:"title"`
 	Version   int64  `json:"version"`
 	UpdatedAt string `json:"updated_at"`
@@ -98,16 +99,35 @@ func validTime(s string) bool { _, err := time.Parse(time.RFC3339Nano, s); retur
 
 func validArticle(a ArticleRef) bool {
 	return a.ID > 0 && a.Version > 0 && strings.TrimSpace(a.Title) != "" &&
-		utf8.RuneCountInString(a.Title) <= 120 && validTime(a.UpdatedAt)
+		utf8.RuneCountInString(a.Title) <= 120 && validTime(a.UpdatedAt) && (a.UUID == "" || workspaceUUID.MatchString(a.UUID))
 }
 
 func (c *Client) Article(ctx context.Context, entity, outlet, article int64) (Article, error) {
-	var result Article
 	if article <= 0 {
-		return result, errors.New("indicá un article_id devuelto por gomar_search_knowledge")
+		return Article{}, errors.New("indicá un article_id devuelto por gomar_search_knowledge")
 	}
-	err := c.getWorkspace(ctx, entity, outlet, "/knowledge/"+strconv.FormatInt(article, 10), nil, &result)
-	if err == nil && (!validArticle(result.ArticleRef) || result.ID != article ||
+	result, err := c.readArticle(ctx, entity, outlet, strconv.FormatInt(article, 10))
+	if err == nil && result.ID != article {
+		err = invalidResponse
+	}
+	return result, err
+}
+
+func (c *Client) ArticleByUUID(ctx context.Context, entity, outlet int64, article string) (Article, error) {
+	if !workspaceUUID.MatchString(article) {
+		return Article{}, errors.New("indicá un article_uuid devuelto por gomar_search_knowledge")
+	}
+	result, err := c.readArticle(ctx, entity, outlet, article)
+	if err == nil && result.UUID != article {
+		err = invalidResponse
+	}
+	return result, err
+}
+
+func (c *Client) readArticle(ctx context.Context, entity, outlet int64, reference string) (Article, error) {
+	var result Article
+	err := c.getWorkspace(ctx, entity, outlet, "/knowledge/"+reference, nil, &result)
+	if err == nil && (!validArticle(result.ArticleRef) ||
 		strings.TrimSpace(result.Body) == "" || utf8.RuneCountInString(result.Body) > 12000) {
 		err = invalidResponse
 	}

@@ -18,8 +18,8 @@ var missingKnowledge = problem{404, "No se encontró el artículo."}
 var staleKnowledge = problem{409, "El artículo cambió. Volvé a abrirlo antes de guardar."}
 
 type knowledgeArticle struct {
-	ID        int64 `json:"id"`
-	uuid      string
+	ID        int64  `json:"id"`
+	UUID      string `json:"uuid"`
 	Title     string `json:"titulo"`
 	Body      string `json:"contenido"`
 	Version   int64  `json:"version"`
@@ -44,7 +44,7 @@ func knowledgeOutlet(r *http.Request, tx *sql.Tx, m entityMembership) (int64, er
 
 func scanKnowledge(row interface{ Scan(...any) error }) (knowledgeArticle, error) {
 	var a knowledgeArticle
-	err := row.Scan(&a.ID, &a.uuid, &a.Title, &a.Body, &a.Version, &a.CreatedAt, &a.UpdatedAt)
+	err := row.Scan(&a.ID, &a.UUID, &a.Title, &a.Body, &a.Version, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = missingKnowledge
 	}
@@ -150,7 +150,7 @@ func writeKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 		stored, err = scanKnowledge(tx.QueryRowContext(ctx, `UPDATE knowledge_articles
 			SET title=$1,body=$2,search_text=$3,version=version+1,updated_at=$4
 			WHERE outlet_id=$5 AND id=$6 AND version=$7 RETURNING `+knowledgeColumns,
-			title, input.Body, search, stamp, outlet, current.uuid, input.Version))
+			title, input.Body, search, stamp, outlet, current.UUID, input.Version))
 		if err == missingKnowledge {
 			return 0, nil, staleKnowledge
 		}
@@ -159,7 +159,7 @@ func writeKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 		return 0, nil, err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO knowledge_article_versions
-		(article_id,version,actor_id,recorded_at) VALUES($1,$2,$3,$4)`, stored.uuid, stored.Version, m.userID, stamp)
+		(article_id,version,actor_id,recorded_at) VALUES($1,$2,$3,$4)`, stored.UUID, stored.Version, m.userID, stamp)
 	return status, stored, err
 }
 

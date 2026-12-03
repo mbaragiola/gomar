@@ -25,7 +25,7 @@ const documentScope = `
 const selectDocuments = `SELECT d.id,o.id,o.name,s.id,s.name,d.issuer_cuit,d.document_type,d.letter,
 	d.point_of_sale,d.number,d.issue_date,d.due_date,d.currency,d.subtotal_minor,d.tax_minor,d.total_minor,
 	d.description,d.status,d.revision,d.created_at,d.updated_at,
-	(SELECT p.id FROM ap_payables p WHERE p.source_document_id=d.id)` + documentScope
+	(SELECT p.id FROM ap_payables p WHERE p.source_document_record_id=d.record_id),d.record_id` + documentScope
 
 // Documents and AP share the entity lock. Scope first, then recheck the
 // current session under the lock before repeating the domain read. Entity
@@ -95,6 +95,7 @@ func requireSelectedDocumentOutlet(tx *sql.Tx, m entityMembership, id int64) err
 
 type documentListItem struct {
 	ID          int64    `json:"id"`
+	UUID        string   `json:"uuid"`
 	Entity      int64    `json:"entity_id"`
 	Outlet      outlet   `json:"outlet"`
 	Supplier    supplier `json:"supplier"`
@@ -150,7 +151,7 @@ func scanDocument(row interface{ Scan(...any) error }, entityID int64) (document
 	if err := row.Scan(&item.ID, &item.Outlet.ID, &item.Outlet.Name, &item.Supplier.ID, &item.Supplier.Name,
 		&item.Supplier.CUIT, &item.Type, &item.Letter, &item.PointOfSale, &item.Number, &item.IssueDate,
 		&item.DueDate, &item.Currency, &subtotal, &tax, &total, &item.Description, &item.Status, &item.Revision,
-		&item.Created, &item.Updated, &item.PayableID); err != nil {
+		&item.Created, &item.Updated, &item.PayableID, &item.UUID); err != nil {
 		return documentListItem{}, err
 	}
 	item.TypeLabel, item.StatusLabel = documentTypes[item.Type], documentStates[item.Status]

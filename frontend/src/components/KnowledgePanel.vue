@@ -5,6 +5,7 @@ import { localDateTime } from '../format'
 
 interface Article {
   id: number
+  uuid?: string
   titulo: string
   contenido: string
   version: number
@@ -44,7 +45,7 @@ async function load() {
   }
 }
 
-async function select(id: number) {
+async function select(id: number | string) {
   if (busy.value) return
   busy.value = true
   problem.value = ''
@@ -76,7 +77,7 @@ async function save() {
   const article = selected.value
   const values = { titulo: title.value.trim(), contenido: body.value }
   try {
-    selected.value = await request<Article>(article ? `${path.value}/${article.id}` : path.value, {
+    selected.value = await request<Article>(article ? `${path.value}/${article.uuid ?? article.id}` : path.value, {
       method: article ? 'PUT' : 'POST',
       body: JSON.stringify(article ? { ...values, version: article.version } : values),
     })
@@ -110,7 +111,7 @@ onMounted(load)
     <p v-if="problem" class="error" role="alert">{{ problem }}</p>
     <ul v-if="results.length" class="gomar-feature-list">
       <li v-for="item in results" :key="item.id">
-        <button type="button" :disabled="busy" @click="select(item.id)">{{ item.titulo }}</button>
+        <button type="button" :disabled="busy" @click="select(item.uuid ?? item.id)">{{ item.titulo }}</button>
       </li>
     </ul>
     <p v-else-if="!busy && !problem">No hay páginas para mostrar.</p>

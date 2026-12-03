@@ -47,5 +47,5 @@ func resolveWorkspaceUUIDPath(r *http.Request, q workspaceIDQuerier, actor int64
 		}
 		r.SetPathValue("outlet", strconv.FormatInt(id, 10))
 	}
-	return nil
+	return resolveScopedRecordUUIDPaths(r, q, actor)
 }

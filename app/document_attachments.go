@@ -19,7 +19,8 @@ import (
 )
 
 type documentAttachment struct {
-	ID int64 `json:"id"`
+	ID   int64  `json:"id"`
+	UUID string `json:"uuid"`
 	receiptMetadata
 	UploadedAt string `json:"subido"`
 }
@@ -27,7 +28,7 @@ type documentAttachment struct {
 var missingDocumentAttachment = problem{404, "No se encontró el archivo adjunto."}
 
 func readDocumentAttachments(tx *sql.Tx, documentID int64) ([]documentAttachment, error) {
-	rows, err := tx.Query(`SELECT id,original_filename,mime_type,size,created_at
+	rows, err := tx.Query(`SELECT id,original_filename,mime_type,size,created_at,record_id
 		FROM document_attachments WHERE document_id=$1 ORDER BY created_at,id`, documentID)
 	if err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func readDocumentAttachments(tx *sql.Tx, documentID int64) ([]documentAttachment
 	attachments := []documentAttachment{}
 	for rows.Next() {
 		var item documentAttachment
-		if err := rows.Scan(&item.ID, &item.Name, &item.MIME, &item.Size, &item.UploadedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.MIME, &item.Size, &item.UploadedAt, &item.UUID); err != nil {
 			return nil, err
 		}
 		attachments = append(attachments, item)
@@ -217,16 +218,17 @@ func insertDocumentEvent(tx *sql.Tx, documentID, actorID int64, action, reason, 
 func insertDocumentImage(tx *sql.Tx, documentID, actorID int64, name string, meta receiptMetadata, reason string) (documentAttachment, error) {
 	now := time.Now()
 	at := now.UTC().Format(time.RFC3339Nano)
+	uuid := newRecordUUIDv7(now)
 	var attachmentID int64
 	err := tx.QueryRow(`INSERT INTO document_attachments(document_id,storage_name,original_filename,mime_type,size,created_by_id,created_at,record_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, documentID, name, meta.Name, meta.MIME, meta.Size, actorID, at, newRecordUUIDv7(now)).Scan(&attachmentID)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, documentID, name, meta.Name, meta.MIME, meta.Size, actorID, at, uuid).Scan(&attachmentID)
 	if err != nil {
 		return documentAttachment{}, err
 	}
 	if err := insertDocumentEvent(tx, documentID, actorID, "attach", reason, at); err != nil {
 		return documentAttachment{}, err
 	}
-	return documentAttachment{attachmentID, meta, at}, nil
+	return documentAttachment{ID: attachmentID, UUID: uuid, receiptMetadata: meta, UploadedAt: at}, nil
 }
 
 func (a *app) downloadDocumentImage(w http.ResponseWriter, r *http.Request, u user) error {

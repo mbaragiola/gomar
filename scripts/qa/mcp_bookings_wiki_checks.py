@@ -39,10 +39,15 @@ COMMIT;
 
 def booking_tools(call, scope, allowed):
     article = {"id": 1, "title": "QA Apertura", "version": 1, "updated_at": "2026-11-01T00:00:00Z"}
-    assert call("gomar_search_knowledge", {**scope, "query": "apertura"}) == {
-        "articles": [article], "truncated": False,
-    }
+    found = call("gomar_search_knowledge", {**scope, "query": "apertura"})
+    assert not found["truncated"] and len(found["articles"]) == 1
+    reference = found["articles"][0]["uuid"]
+    assert len(reference) == 36 and reference[14] == "8"
+    article["uuid"] = reference
+    assert found["articles"] == [article]
     assert call("gomar_read_knowledge_article", {**scope, "article_id": 1}) == {**article, "body": wiki_body}
+    assert call("gomar_read_knowledge_article", {**scope, "article_uuid": reference}) == {**article, "body": wiki_body}
+    call("gomar_read_knowledge_article", {**scope, "article_uuid": reference, "outlet_id": 2}, denied=True)
     call("gomar_read_knowledge_article", {**scope, "article_id": 2}, denied=True)
     call("gomar_read_knowledge_article", {**scope, "article_id": 2, "outlet_id": 2}, denied=True)
     call("gomar_search_knowledge", {**scope, "entity_id": 2}, denied=True)
