@@ -1,5 +1,5 @@
-export interface Entity { id: number; nombre: string; cuit: string; rol: string; rol_nombre: string; capacidades: string[] }
-export interface Outlet { id: number; nombre: string }
+export interface Entity { id: number; uuid?: string; nombre: string; cuit: string; rol: string; rol_nombre: string; capacidades: string[] }
+export interface Outlet { id: number; uuid?: string; nombre: string }
 export interface Supplier { id: number; razon_social: string; cuit: string }
 export interface ManagedOutlet extends Outlet { activa: boolean; autorizado: boolean }
 export interface ManagedMembership {

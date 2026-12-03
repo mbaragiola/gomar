@@ -8,15 +8,18 @@ assert.ok(path.isAbsolute(root))
 const product = 'https://product.gomar.test'
 const marketing = 'https://site.gomar.test'
 const google = 'https://accounts.google.com/o/oauth2/v2/auth'
-const original = '/?entidad=7&local=42'
-const pos = '/pos?entidad=7&local=42'
+const businessUUID = '77777777-7777-7777-8777-777777777777'
+const branchUUID = '42424242-4242-7424-8424-424242424242'
+const uuidQuery = `entidad=${businessUUID}&local=${branchUUID}`
+const pos = '/pos?' + uuidQuery
 const other = { id: 1, nombre: 'Otro comercio de la cuenta', cuit: '00000000001',
   rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] }
-const chosen = { id: 7, nombre: 'Comercio Dos', cuit: '00000000002',
+const chosen = { id: 7, uuid: businessUUID, nombre: 'Comercio Dos', cuit: '00000000002',
   rol: 'administration', rol_nombre: 'Administración',
   capacidades: ['read_business_data', 'sell_pos', 'record_supplier_payments', 'reconcile_financial_data'] }
 
-async function journey(browser, device, denied) {
+async function journey(browser, device, denied, useUUID) {
+  const original = '/?' + (useUUID ? uuidQuery : 'entidad=7&local=42')
   const context = await browser.newContext({ ...(device === 'mobile' ? devices['Pixel 7'] : { viewport: { width: 1260, height: 900 } }), serviceWorkers: 'block' })
   await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => true }))
   let identity = false
@@ -60,7 +63,9 @@ async function journey(browser, device, denied) {
     }
     if (u.pathname === '/api/v1/entities') return json(denied ? [other] : [other, chosen])
     if (u.pathname === '/api/v1/entities/1/outlets') return json([{ id: 10, nombre: 'Sucursal Uno' }])
-    if (u.pathname === '/api/v1/entities/7/outlets') return json([{ id: 41, nombre: 'Otro local autorizado' }, { id: 42, nombre: 'Cocina de prueba' }])
+    if (u.pathname === '/api/v1/entities/7/outlets' || u.pathname === `/api/v1/entities/${businessUUID}/outlets`) {
+      return json([{ id: 41, nombre: 'Otro local autorizado' }, { id: 42, uuid: branchUUID, nombre: 'Cocina de prueba' }])
+    }
     if (u.pathname.endsWith('/totals')) return json({ cantidad: 0, totales: [] })
     if (u.pathname === '/api/v1/ocr/config') return json({ habilitado: false })
     if (u.pathname.includes('/suppliers') || u.pathname.includes('/documents')) return json([])
@@ -110,9 +115,10 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.GOMAR_DASHBOARD_CHROME, headless:true, args:['--no-sandbox'] })
   try {
     for (const device of ['desktop','mobile']) {
-      await journey(browser,device,false)
-      await journey(browser,device,true)
-      process.stdout.write(`PASS: ${device} Chromium landing link, same-tab synthetic sign-in, exact dashboard/Caja, and unknown business denial\n`)
+      await journey(browser,device,false,false)
+      await journey(browser,device,false,true)
+      await journey(browser,device,true,true)
+      process.stdout.write(`PASS: ${device} Chromium legacy and UUID landing links, same-tab synthetic sign-in, exact dashboard/Caja, and unknown business denial\n`)
     }
   } finally {await browser.close()}
 }

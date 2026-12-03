@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -12,7 +16,7 @@ func TestPostgresTenantUUIDForeignKeyUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO users(id,username,password,active,staff,superuser) VALUES (1,'owner','invalid',TRUE,FALSE,FALSE),(2,'other','invalid',TRUE,FALSE,FALSE);
+		INSERT INTO users(id,username,password,active,staff,superuser) VALUES (1,'owner','!synthetic',TRUE,FALSE,FALSE),(2,'other','!synthetic',TRUE,FALSE,FALSE);
 		INSERT INTO entities(id,name,cuit,active) VALUES(1,'Tenant','00000000001',TRUE),(2,'Other','00000000002',TRUE);
 		INSERT INTO outlets(id,entity_id,name,active) VALUES(1,1,'Center',TRUE),(2,2,'Other',TRUE);
 		INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(1,1,1,'administration',TRUE);
@@ -22,11 +26,12 @@ func TestPostgresTenantUUIDForeignKeyUpgrade(t *testing.T) {
 		VALUES(1,1,1,'create_membership','{}','{}','2026-11-15T12:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
-	var account, other, entity, outlet string
+	var account, other, entity, outlet, otherEntity string
 	if err := db.QueryRowContext(ctx, `SELECT
 		(SELECT record_id FROM users WHERE id=1),(SELECT record_id FROM users WHERE id=2),
-		(SELECT record_id FROM entities WHERE id=1),(SELECT record_id FROM outlets WHERE id=1)`).
-		Scan(&account, &other, &entity, &outlet); err != nil ||
+		(SELECT record_id FROM entities WHERE id=1),(SELECT record_id FROM outlets WHERE id=1),
+		(SELECT record_id FROM entities WHERE id=2)`).
+		Scan(&account, &other, &entity, &outlet, &otherEntity); err != nil ||
 		len(account) != 36 || account[14] != '7' {
 		t.Fatal("fixture needs previously issued UUIDv7 keys", err)
 	}
@@ -47,6 +52,47 @@ func TestPostgresTenantUUIDForeignKeyUpgrade(t *testing.T) {
 		VALUES(1,1,1,'create_membership','{}','{}','2026-11-15T12:00:00Z',$1)`, other); reservationConstraintCode(err) != "23503" {
 		t.Fatal("an audit accepted another account's UUID", err)
 	}
+	a := &app{db: db, host: "example.com", enableMCP: true}
+	router := a.routes()
+	cookies := nativeDocumentSession(t, a, router, 1)
+	invoke := func(method, path, body, bearer string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://example.com"+path, strings.NewReader(body)).WithContext(ctx)
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		} else {
+			for _, c := range cookies {
+				r.AddCookie(c)
+				if c.Name == "csrftoken" {
+					r.Header.Set("X-CSRFToken", c.Value)
+				}
+			}
+		}
+		if body != "" {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s got %d, want %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	if viaUUID := invoke("GET", "/api/v1/entities/"+entity+"/outlets", "", "", 200); !strings.Contains(viaUUID, outlet) ||
+		viaUUID != invoke("GET", "/api/v1/entities/1/outlets", "", "", 200) {
+		t.Fatal("legacy and UUID workspace paths resolved differently")
+	}
+	invoke("GET", "/api/v1/entities/"+otherEntity+"/outlets", "", "", 404)
+	var key struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(invoke("POST", "/api/v1/auth/mcp-token", `{"entity_id":1,"outlet_id":1}`, "", 201)), &key); err != nil || key.Token == "" {
+		t.Fatal("missing synthetic read token", err)
+	}
+	if actual := invoke("GET", "/api/v1/mcp/entities/"+entity+"/outlets", "", key.Token, 200); !strings.Contains(actual, outlet) {
+		t.Fatal("MCP listing omitted the branch UUID")
+	}
+	invoke("GET", "/api/v1/mcp/entities/"+otherEntity+"/outlets", "", key.Token, 404)
 }
 
 func TestPostgresTenantRecordUUIDUpgrade(t *testing.T) {

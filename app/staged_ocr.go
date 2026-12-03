@@ -45,7 +45,7 @@ func (a *app) scopedIntakeOCR(r *http.Request, u user, action func(*sql.Tx, inta
 		return err
 	}
 	defer tx.Rollback()
-	op, err := scopedIntakeRecord(tx, m, intakeUUID(r.PathValue("operation")))
+	op, err := scopedIntakeRecord(tx, m, canonicalRecordUUID(r.PathValue("operation")))
 	if err != nil {
 		return err
 	}

@@ -199,7 +199,7 @@ func TestPostgresHostedMonthlySales(t *testing.T) {
 		}
 	}
 	row := func(id int64, name string, count, minor int64) mcpSalesOutlet {
-		return mcpSalesOutlet{mcpPlace{id, name}, count, minor}
+		return mcpSalesOutlet{mcpPlace{ID: id, Name: name}, count, minor}
 	}
 	aSale, bSale, zero, self := row(711, "QA A", 1, 100), row(721, "QA B", 3, 67), row(722, "QA B vacío", 0, 0), row(731, "QA propio", 1, 700)
 	check(ar, 701, 0, "this_month", nil, aSale)

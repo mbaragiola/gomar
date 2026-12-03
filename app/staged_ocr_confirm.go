@@ -47,7 +47,7 @@ func (a *app) confirmStagedPNG(w http.ResponseWriter, r *http.Request, u user, c
 		return err
 	}
 	defer tx.Rollback()
-	op, err := scopedIntakeRecord(tx, m, intakeUUID(r.PathValue("operation")))
+	op, err := scopedIntakeRecord(tx, m, canonicalRecordUUID(r.PathValue("operation")))
 	if err != nil {
 		return err
 	}

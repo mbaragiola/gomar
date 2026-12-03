@@ -27,6 +27,7 @@ type mcpTokenScope struct {
 type mcpPlace struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	UUID string `json:"uuid,omitempty"`
 }
 
 type mcpSalesOutlet struct {
@@ -225,6 +226,10 @@ func (a *app) mcpRead(next mcpReadHandler) http.HandlerFunc {
 			failure(w, err)
 			return
 		}
+		if err := resolveWorkspaceUUIDPath(r, tx, s.userID); err != nil {
+			failure(w, err)
+			return
+		}
 		if entity := r.PathValue("entity"); entity != "" {
 			id, e := pathID(r, "entity")
 			if e != nil || id != s.ID {
@@ -255,14 +260,14 @@ func mcpEntities(r *http.Request, _ *sql.Tx, s mcpTokenScope) (any, error) {
 	if r.URL.RawQuery != "" {
 		return nil, badInput
 	}
-	return map[string]any{"entities": []mcpPlace{{s.ID, s.Name}}}, nil
+	return map[string]any{"entities": []mcpPlace{{ID: s.ID, Name: s.Name, UUID: s.UUID}}}, nil
 }
 
 func mcpOutlets(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error) {
 	if r.URL.RawQuery != "" {
 		return nil, badInput
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT o.id,o.name FROM outlets o JOIN outlet_grants g ON g.outlet_id=o.id
+	rows, err := tx.QueryContext(r.Context(), `SELECT o.id,o.name,o.record_id FROM outlets o JOIN outlet_grants g ON g.outlet_record_id=o.record_id
 		WHERE g.membership_id=$1 AND o.entity_id=$2 AND o.active=TRUE AND ($3::bigint IS NULL OR o.id=$3)
 		ORDER BY o.id`, s.id, s.ID, s.outlet)
 	if err != nil {
@@ -272,7 +277,7 @@ func mcpOutlets(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error) {
 	values := []mcpPlace{}
 	for rows.Next() {
 		var v mcpPlace
-		if err := rows.Scan(&v.ID, &v.Name); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.UUID); err != nil {
 			return nil, err
 		}
 		values = append(values, v)

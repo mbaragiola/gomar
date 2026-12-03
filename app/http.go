@@ -164,6 +164,9 @@ func (a *app) protectedWithCache(next func(http.ResponseWriter, *http.Request, u
 		if err == nil {
 			if u.id == 0 {
 				err = unauthenticated
+			} else if err = resolveWorkspaceUUIDPath(r, a.db, u.id); err != nil {
+				failure(w, err)
+				return
 			} else if u.employee {
 				err = employeeBrowserScope(r, u)
 				if err == nil {

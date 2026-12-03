@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -42,27 +41,6 @@ type intakeReceipt struct {
 	Size   int64  `json:"tamano"`
 	Pages  int    `json:"paginas"`
 	Expiry string `json:"vence"`
-}
-
-func intakeUUID(input string) string {
-	if len(input) != 36 {
-		return ""
-	}
-	id := strings.ToLower(input)
-	if len(id) != len(input) {
-		return ""
-	}
-	for i := range len(id) {
-		b := id[i]
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			if b != '-' {
-				return ""
-			}
-		} else if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') {
-			return ""
-		}
-	}
-	return id
 }
 
 func intakeStorage(id string) string { return "intake-" + id }
@@ -260,7 +238,7 @@ func (a *app) readOrCancelStagedIntake(w http.ResponseWriter, r *http.Request, u
 		return err
 	}
 	defer tx.Rollback()
-	op, err := scopedIntakeRecord(tx, m, intakeUUID(r.PathValue("operation")))
+	op, err := scopedIntakeRecord(tx, m, canonicalRecordUUID(r.PathValue("operation")))
 	if err != nil {
 		return err
 	}
@@ -342,7 +320,7 @@ func (a *app) finishStagedIntake(ctx context.Context, tx *sql.Tx, op intakeRecor
 }
 
 func (a *app) readStagedBytes(op intakeRecord) ([]byte, error) {
-	if a.privateRoot == nil || intakeUUID(op.id) != op.id || op.id == "" ||
+	if a.privateRoot == nil || canonicalRecordUUID(op.id) != op.id || op.id == "" ||
 		op.storage != intakeStorage(op.id) || op.size < 1 || op.size > maxReceiptBytes ||
 		(op.mime != "image/png" && op.mime != "image/jpeg") {
 		return nil, errors.New("invalid staged image reference")
