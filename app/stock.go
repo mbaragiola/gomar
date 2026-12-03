@@ -6,7 +6,9 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const stockPath = posPath + "/stock"
@@ -110,9 +112,25 @@ func stockReadRole(role string) bool {
 	return false
 }
 
+func normalizeStockName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 120 || strings.ContainsRune(name, 0) {
+		return "", badInput
+	}
+	return name, nil
+}
+
 func (a *app) listStock(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
 	ctx := r.Context()
 	outlet, err := a.nativeStockReadOutlet(r, tx, m)
+	if err != nil {
+		return 0, nil, err
+	}
+	q, err := mcpOptionalQuery(r, "q")
+	if err != nil {
+		return 0, nil, err
+	}
+	name, err := normalizeStockName(q)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -120,7 +138,7 @@ func (a *app) listStock(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.QueryContext(ctx, currentOutletStock+` ORDER BY t.product_id LIMIT $2`, outlet, posCatalogMax)
+	rows, err := tx.QueryContext(ctx, currentOutletStock+` AND ($3::text = '' OR strpos(lower(v.name), lower($3)) > 0) ORDER BY t.product_id LIMIT $2`, outlet, posCatalogMax, name)
 	if err != nil {
 		return 0, nil, err
 	}

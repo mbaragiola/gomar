@@ -662,7 +662,7 @@ self-hosted empty root, and default behavior are unchanged. There is no
 corresponding browser endpoint or new tool.
 
 The isolated hosted fixture covers the existing protected stock panel
-and product movement GET alongside `gomar_list_stock` (including alert
+and product movement GET alongside `gomar_list_stock` (including name search and alert
 filters and cursors), `gomar_read_stock_product`,
 `gomar_stock_alert_summary`, `gomar_stock_movements`, and
 `gomar_list_stock_movements`. Each read checks the original role and

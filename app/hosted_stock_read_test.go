@@ -248,6 +248,18 @@ func TestPostgresHostedStockReads(t *testing.T) {
 			t.Fatalf("opt-in stock changed admitted result: %s", url)
 		}
 	}
+	stockSearch := mcp(701, 711) + "/stock?q=PRODUCTO+9134"
+	match := string(read(f, browser, stockSearch, ar, 200))
+	if !strings.Contains(match, `"id":9134`) || strings.Contains(match, `"id":9101`) {
+		t.Fatal("name search did not find the product beyond the first page")
+	}
+	if got := string(read(f, browser, native(701, 711)+"?q=producto+9134", "", 200)); !strings.Contains(got, `"producto_id":9134`) {
+		t.Fatal("native search did not find the same product")
+	}
+	if got := string(read(f, browser, mcp(701, 711)+"/stock?q=%25", ar, 200)); !strings.Contains(got, `"products":[]`) {
+		t.Fatal("stock search did not treat percent literally")
+	}
+	generic(other, outside, native(701, 711)+"?q=producto+9134", "", missingEntity)
 	checkBAndSelf := func() {
 		t.Helper()
 		for _, lane := range []struct {

@@ -174,8 +174,19 @@ func (c *Client) Stock(ctx context.Context, entity, outlet int64, after *int64) 
 }
 
 func (c *Client) StockWithAlert(ctx context.Context, entity, outlet int64, after *int64, alert *string) (Stock, error) {
+	return c.StockFiltered(ctx, entity, outlet, after, alert, "")
+}
+
+func (c *Client) StockFiltered(ctx context.Context, entity, outlet int64, after *int64, alert *string, name string) (Stock, error) {
 	var result Stock
 	query := url.Values{}
+	name = strings.TrimSpace(name)
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 120 || strings.ContainsRune(name, 0) {
+		return result, errors.New("indicá un nombre de hasta 120 caracteres")
+	}
+	if name != "" {
+		query.Set("q", name)
+	}
 	var last int64
 	if after != nil {
 		if *after <= 0 {

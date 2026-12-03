@@ -20,6 +20,8 @@ const props = defineProps<{ entity: number; outlet: number }>()
 const current = ref<Stock | null>(null)
 const pending = ref(false)
 const error = ref('')
+const name = ref('')
+const appliedName = ref('')
 let task: AbortController | null = null
 const format = new Intl.NumberFormat('es-AR')
 
@@ -31,7 +33,8 @@ async function readStock() {
   error.value = ''
   pending.value = true
   try {
-    const view = await request<Stock>(`/entities/${props.entity}/outlets/${props.outlet}/pos/stock`, {
+    const query = appliedName.value ? `?${new URLSearchParams({ q: appliedName.value })}` : ''
+    const view = await request<Stock>(`/entities/${props.entity}/outlets/${props.outlet}/pos/stock${query}`, {
       cache: 'no-store', signal: next.signal,
     })
     if (task !== next || next.signal.aborted) return
@@ -50,7 +53,16 @@ async function readStock() {
   }
 }
 
-watch(() => [props.entity, props.outlet], readStock, { immediate: true })
+function searchStock() {
+  appliedName.value = name.value.trim()
+  void readStock()
+}
+
+watch(() => [props.entity, props.outlet], () => {
+  name.value = ''
+  appliedName.value = ''
+  void readStock()
+}, { immediate: true })
 onBeforeUnmount(() => {
   task?.abort()
   task = null
@@ -64,10 +76,15 @@ onBeforeUnmount(() => {
       <button type="button" :disabled="pending" @click="readStock">{{ error ? 'Reintentar' : 'Actualizar stock' }}</button>
     </div>
     <p class="muted">El saldo es estimado. Puede no incluir ventas de caja que todavía no se sincronizaron.</p>
+    <form role="search" @submit.prevent="searchStock">
+      <label for="stock-product-name">Nombre del producto</label>
+      <input id="stock-product-name" v-model="name" type="search" maxlength="120" />
+      <button type="submit">Buscar</button>
+    </form>
     <p v-if="pending" role="status">Cargando stock…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-else-if="current && !current.activo">El seguimiento de stock está desactivado para este local.</p>
-    <p v-else-if="current && !current.productos.length">Todavía no hay productos con seguimiento de stock.</p>
+    <p v-else-if="current && !current.productos.length">{{ appliedName ? 'No encontramos productos con ese nombre.' : 'Todavía no hay productos con seguimiento de stock.' }}</p>
     <ul v-else-if="current" class="gomar-feature-list">
       <li v-for="item in current.productos" :key="item.producto_id" class="gomar-feature-article">
         <div class="section-heading">

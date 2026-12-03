@@ -301,6 +301,18 @@ def journey(chromium):
         assert [(item["id"], item["name"]) for item in outlets] == [(1, "QA Centro")]
         call("gomar_list_outlets", {"entity_id": 2}, denied=True)
         readback(call, old_name, 1, 1)
+        matches = call("gomar_list_stock", {**scope, "query": "GALLET"})
+        assert [(p["id"], p["name"]) for p in matches["products"]] == [(2, "QA Galleta")]
+        assert call("gomar_list_stock", {**scope, "query": "sin coincidencia"})["products"] == []
+        call("gomar_list_stock", {**scope, "outlet_id": 2, "query": "otro"}, denied=True)
+        for page in (owner, peer):
+            page.get_by_role("button", name="Ver stock del local", exact=True).click()
+            stock_panel = page.get_by_role("region", name="Stock del local")
+            stock_panel.get_by_label("Nombre del producto").fill("galle")
+            stock_panel.get_by_role("button", name="Buscar", exact=True).click()
+            stock_panel.get_by_role("heading", name="QA Galleta").wait_for()
+            assert stock_panel.get_by_role("heading", name=old_name).count() == 0
+            page.get_by_role("button", name="Cerrar stock del local", exact=True).click()
         rename_id = pending(call, rename_tool, "rename", rename_input, 1)
         reject_id = pending(call, minimum_tool, "minimum_change", min_input, 2)
         pending(call, rename_tool, "rename", rename_input, 3, {"outlet_id": 2}, denied=True)
