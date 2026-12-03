@@ -105,7 +105,7 @@ func posOutlet(r *http.Request, tx *sql.Tx, m entityMembership) (int64, error) {
 }
 
 const currentOutletPOSProducts = `SELECT p.id,v.name,v.price_minor,v.revision,v.active,COALESCE(p.barcode,'')
- FROM pos_products p JOIN pos_product_versions v ON v.product_id=p.id AND v.outlet_id=p.outlet_id
+ FROM pos_products p JOIN pos_product_versions v ON v.product_record_id=p.record_id AND v.outlet_id=p.outlet_id
  AND v.revision=p.current_revision WHERE p.outlet_id=$1`
 
 func (a *app) listPOSCatalog(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
@@ -177,7 +177,8 @@ func savePOSProduct(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 			return 0, nil, problem{422, "El catálogo alcanzó el máximo de productos para este local."}
 		}
 		status, p.Revision = 201, 1
-		if err := tx.QueryRowContext(ctx, `INSERT INTO pos_products(outlet_id,current_revision) VALUES($1,1) RETURNING id`, outlet).Scan(&p.ID); err != nil {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO pos_products(outlet_id,current_revision,record_id) VALUES($1,1,$2) RETURNING id`,
+			outlet, newRecordUUIDv7(time.Now())).Scan(&p.ID); err != nil {
 			return 0, nil, err
 		}
 	} else {
@@ -272,7 +273,7 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 			return 0, nil, posConflict
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT i.product_id,i.revision,i.quantity,v.name,v.price_minor
-			FROM pos_sale_items i JOIN pos_product_versions v ON v.product_id=i.product_id AND v.outlet_id=i.outlet_id
+			FROM pos_sale_items i JOIN pos_product_versions v ON v.product_record_id=i.product_record_id AND v.outlet_id=i.outlet_id
 			AND v.revision=i.revision WHERE i.sale_id=$1 ORDER BY i.product_id`, sale.ID)
 		if err != nil {
 			return 0, nil, err

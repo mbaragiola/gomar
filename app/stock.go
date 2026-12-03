@@ -85,8 +85,8 @@ func stockOutletActive(ctx context.Context, tx *sql.Tx, outlet int64) (bool, err
 const outletStockStateColumns = `t.enabled,t.minimum,
         COALESCE((SELECT CAST(SUM(delta) AS BIGINT) FROM stock_movements x
           WHERE x.outlet_id=t.outlet_id AND x.product_id=t.product_id),0)`
-const outletStockRows = ` FROM stock_products t JOIN pos_products p ON p.id=t.product_id AND p.outlet_id=t.outlet_id
-        JOIN pos_product_versions v ON v.product_id=p.id AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
+const outletStockRows = ` FROM stock_products t JOIN pos_products p ON p.record_id=t.product_record_id AND p.outlet_id=t.outlet_id
+        JOIN pos_product_versions v ON v.product_record_id=p.record_id AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
         WHERE t.outlet_id=$1`
 const currentOutletStock = `SELECT t.product_id,v.name,` + outletStockStateColumns + outletStockRows
 

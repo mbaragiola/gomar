@@ -99,7 +99,7 @@ func loadPOSTableCheck(ctx context.Context, tx *sql.Tx, outlet, number, id int64
 	}
 	items, err := tx.QueryContext(ctx, `SELECT i.product_id,i.revision,i.quantity,v.name,v.price_minor
  FROM pos_table_check_items i JOIN pos_product_versions v
- ON v.product_id=i.product_id AND v.outlet_id=i.outlet_id AND v.revision=i.revision
+ ON v.product_record_id=i.product_record_id AND v.outlet_id=i.outlet_id AND v.revision=i.revision
  WHERE i.outlet_id=$1 AND i.check_id=$2 ORDER BY i.product_id`, outlet, id)
 	if err != nil {
 		return posTableCheck{}, err
@@ -247,7 +247,7 @@ func (a *app) savePOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembership,
 
 func readPOSTableCurrentCatalog(ctx context.Context, tx *sql.Tx, outlet int64, ids []int64) ([]tablecheck.CatalogItem, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT p.id,v.name,v.price_minor,v.revision,v.active
- FROM pos_products p JOIN pos_product_versions v ON v.product_id=p.id
+ FROM pos_products p JOIN pos_product_versions v ON v.product_record_id=p.record_id
  AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
  WHERE p.outlet_id=$1 AND p.id=ANY($2::bigint[])`, outlet, ids)
 	if err != nil {
