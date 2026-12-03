@@ -79,6 +79,8 @@ async function journey(browser, device, denied, useUUID) {
     await page.waitForURL(product + original)
     const signin = page.getByRole('button',{ name: 'Continuar con Google' })
     await signin.waitFor()
+    assert.match(await page.locator('script[src^="/static/app.js"]').getAttribute('src'), /^\/static\/app\.js\?v=[a-f0-9]{64}$/)
+    assert.match(await page.locator('link[href^="/static/style.css"]').getAttribute('href'), /^\/static\/style\.css\?v=[a-f0-9]{64}$/)
     assert.equal(await page.getByText('Continuar con Microsoft').count(),0)
     assert.equal(await page.getByLabel('Contraseña').count(),0)
     await signin.click()
