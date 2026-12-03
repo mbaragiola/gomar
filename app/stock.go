@@ -217,7 +217,7 @@ func (a *app) listStockMovements(r *http.Request, tx *sql.Tx, m entityMembership
 		return 0, nil, posMissingProduct
 	}
 	rows, err := tx.QueryContext(r.Context(), `SELECT id,kind,quantity,delta,recorded_at FROM stock_movements
-        WHERE outlet_id=$1 AND product_id=$2 ORDER BY id DESC LIMIT 101`, outlet, id)
+        WHERE outlet_id=$1 AND product_id=$2 ORDER BY recorded_at DESC,id DESC LIMIT 101`, outlet, id)
 	if err != nil {
 		return 0, nil, err
 	}

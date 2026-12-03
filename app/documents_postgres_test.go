@@ -190,7 +190,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	body := `{"outlet_id":724002,"supplier_id":724002,"issuer_cuit":"` + supplier + `","tipo":"invoice","letra":"A","punto_venta":3,"numero":40,"moneda":"ARS","fecha_emision":"2026-10-05","neto":"100.10","iva":"21.02","total":"121.12","descripcion":"Synthetic document"}`
 	primary := invoke(request("POST", e+"/documents", body), true, 201)
 	var first documentView
-	if err := json.Unmarshal(primary.Body.Bytes(), &first); err != nil || first.ID < 1 {
+	if err := json.Unmarshal(primary.Body.Bytes(), &first); err != nil || first.ID < 1 || canonicalRecordUUID(first.UUID) == "" || first.UUID[14] != '7' {
 		t.Fatal(first, err)
 	}
 	invoke(request("POST", e+"/documents", body), true, 409)
@@ -212,7 +212,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	}
 	saved := invoke(nativeDocumentUpload(t, document+"/attachments", "synthetic.png", png), true, 201)
 	var attachment documentAttachment
-	if err := json.Unmarshal(saved.Body.Bytes(), &attachment); err != nil || attachment.ID < 1 {
+	if err := json.Unmarshal(saved.Body.Bytes(), &attachment); err != nil || attachment.ID < 1 || canonicalRecordUUID(attachment.UUID) == "" || attachment.UUID[14] != '7' {
 		t.Fatal(attachment, err)
 	}
 	attachmentURL := fmt.Sprintf("%s/attachments/%d", document, attachment.ID)
@@ -220,6 +220,11 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		t.Fatal("private PDF/image bytes differed")
 	}
 	invoke(request("GET", attachmentURL, ""), false, 401)
+	attachmentUUIDURL := fmt.Sprintf("%s/documents/%s/attachments/%s", e, first.UUID, attachment.UUID)
+	if got := invoke(request("GET", attachmentUUIDURL, ""), true, 200); !bytes.Equal(got.Body.Bytes(), png) {
+		t.Fatal("attachment bytes differed when opened by UUID")
+	}
+	invoke(request("GET", attachmentUUIDURL, ""), false, 401)
 	invoke(request("POST", document+"/review", `{"motivo":"Revisión de prueba","expected_revision":1}`), true, 200)
 	invoke(request("POST", document+"/review", `{"motivo":"Segundo envío","expected_revision":1}`), true, 409)
 	stage := invoke(nativeDocumentUpload(t, e+"/outlets/724002/intake", "synthetic-stage.png", png), true, 201)
