@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/mbaragiola/gomar/app/internal/gomarmcp"
 	"github.com/mbaragiola/gomar/app/internal/mcpclient"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -78,7 +79,7 @@ func TestBookingReadToolsSendOnlyFixedTypedRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "booking-qa", Version: "1"}, nil)
-	addBookingReadTools(s, native)
+	gomarmcp.AddBookingReadTools(s, native)
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(t.Context(), st, nil)
 	if err != nil {

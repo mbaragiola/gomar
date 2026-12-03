@@ -13,7 +13,7 @@ type discoveryEntityArgs struct {
 	EntityID   int64  `json:"entity_id,omitempty" jsonschema:"ID numérico devuelto por gomar_list_entities"`
 	EntityUUID string `json:"entity_uuid,omitempty" jsonschema:"UUID devuelto por gomar_list_entities"`
 }
-type outletArgs struct {
+type OutletArgs struct {
 	EntityID int64 `json:"entity_id" jsonschema:"ID exacto devuelto por gomar_list_entities"`
 	OutletID int64 `json:"outlet_id" jsonschema:"ID exacto devuelto por gomar_list_outlets"`
 }
@@ -46,10 +46,10 @@ func AddDiscoveryTools(server *mcp.Server, client *mcpclient.Client) {
 
 // AddDeliveryTools registers the two tools for reading a delivery inbox.
 func AddDeliveryTools(server *mcp.Server, client *mcpclient.Client) {
-	AddReadTool(server, "gomar_list_recent_delivery", "Consultá los últimos 30 pedidos registrados en Gomar para una sucursal autorizada. Un pedido recibido no está confirmado. No consulta proveedores en vivo ni muestra datos del cliente.", func(ctx context.Context, in outletArgs) (mcpclient.Delivery, error) {
+	AddReadTool(server, "gomar_list_recent_delivery", "Consultá los últimos 30 pedidos registrados en Gomar para una sucursal autorizada. Un pedido recibido no está confirmado. No consulta proveedores en vivo ni muestra datos del cliente.", func(ctx context.Context, in OutletArgs) (mcpclient.Delivery, error) {
 		return client.Delivery(ctx, in.EntityID, in.OutletID)
 	})
-	AddReadTool(server, "gomar_delivery_status_summary", "Contá los pedidos recibidos, aceptados y cancelados entre los últimos 100 de la bandeja de delivery de una sucursal autorizada. Es el estado actual en Gomar, no todo el historial ni una consulta al proveedor. No muestra pedidos individuales ni datos de clientes.", func(ctx context.Context, in outletArgs) (mcpclient.DeliveryStatusSummary, error) {
+	AddReadTool(server, "gomar_delivery_status_summary", "Contá los pedidos recibidos, aceptados y cancelados entre los últimos 100 de la bandeja de delivery de una sucursal autorizada. Es el estado actual en Gomar, no todo el historial ni una consulta al proveedor. No muestra pedidos individuales ni datos de clientes.", func(ctx context.Context, in OutletArgs) (mcpclient.DeliveryStatusSummary, error) {
 		return client.DeliveryStatus(ctx, in.EntityID, in.OutletID)
 	})
 }

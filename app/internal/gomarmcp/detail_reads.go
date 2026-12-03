@@ -1,4 +1,4 @@
-package main
+package gomarmcp
 
 import (
 	"context"
@@ -8,12 +8,12 @@ import (
 )
 
 type documentDetailArgs struct {
-	outletArgs
+	OutletArgs
 	DocumentID int64 `json:"document_id" jsonschema:"ID exacto devuelto por gomar_list_documents."`
 }
 
 type reconciliationRunArgs struct {
-	outletArgs
+	OutletArgs
 	RunID int64 `json:"run_id" jsonschema:"ID exacto devuelto por gomar_list_reconciliation_runs."`
 }
 

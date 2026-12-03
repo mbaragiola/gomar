@@ -14,6 +14,9 @@ import McpStockReceiptProposals from './components/McpStockReceiptProposals.vue'
 import McpWikiEditProposals from './components/McpWikiEditProposals.vue'
 import McpWikiProposals from './components/McpWikiProposals.vue'
 import McpConnect from './components/McpConnect.vue'
+import McpRemoteConnect from './components/McpRemoteConnect.vue'
+import claudeLogo from './assets/claude.svg'
+import codexLogo from './assets/codex.svg'
 import StockPanel from './components/StockPanel.vue'
 import DeliveryInbox from './components/DeliveryInbox.vue'
 import KnowledgePanel from './components/KnowledgePanel.vue'
@@ -185,6 +188,51 @@ const canReviewStockReceiptProposals = computed(() => hasCapability('mcp_stock_r
 const canReviewWikiEditProposals = computed(() => hasCapability('mcp_wiki_edit_proposals'))
 const canReviewWikiProposals = computed(() => hasCapability('mcp_wiki_proposals'))
 const canConnectMCP = computed(() => hasCapability('mcp_read'))
+const canConnectRemote = computed(() => hasCapability('mcp_remote'))
+const mcpClient = ref<'claude' | 'codex'>('claude')
+const remoteConsent = ref<{ client: string; request_id: string }>()
+const remoteConsentError = ref('')
+const consentBusy = ref(false)
+const activeOutletName = computed(() => outlets.value.find(item => item.id === selectedOutletId.value)?.nombre ?? '')
+
+watch(() => authenticated.value && entities.value.some(entity => entity.capacidades?.includes('mcp_remote')), async (enabled, _, cleanup) => {
+  remoteConsent.value = undefined
+  if (!enabled) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  try {
+    const flow = await request<{ client: string; request_id: string }>('/auth/mcp-remote-consent', { cache: 'no-store', signal: controller.signal })
+    if (!controller.signal.aborted && flow) remoteConsent.value = flow
+  } catch {
+    if (!controller.signal.aborted) remoteConsentError.value = 'No pudimos verificar si hay una conexión pendiente.'
+  }
+})
+
+function openConnection(client: 'claude' | 'codex') {
+  mcpClient.value = client
+  selectStaffView('chat')
+}
+
+async function approveRemote() {
+  if (!remoteConsent.value || !canConnectRemote.value || !activeOutletName.value || consentBusy.value) return
+  consentBusy.value = true
+  remoteConsentError.value = ''
+  try {
+    const result = await request<{ redirect: string }>('/auth/mcp-remote-consent', {
+      method: 'POST',
+      body: JSON.stringify({ entity_id: selectedEntityId.value, outlet_id: selectedOutletId.value, request_id: remoteConsent.value.request_id }),
+    })
+    const callback = new URL(result.redirect)
+    if (callback.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(callback.hostname) || !callback.port || !/^\/callback(?:\/[A-Za-z0-9_-]{12})?$/.test(callback.pathname)) {
+      throw new Error('Invalid MCP callback')
+    }
+    window.location.assign(callback.href)
+  } catch (err) {
+    remoteConsentError.value = err instanceof ApiError ? err.message : 'No pudimos autorizar la conexión.'
+  } finally {
+    consentBusy.value = false
+  }
+}
 const canReadBusiness = computed(() => hasCapability('read_business_data'))
 const canManageAccess = computed(() => hasCapability('manage_entity_access'))
 const canRecordPayments = computed(() => hasCapability('record_supplier_payments'))
@@ -197,7 +245,7 @@ const canUseChat = computed(() => hasOutlet.value && (canConnectMCP.value || can
 const viewNames: Record<StaffView, string> = {
   documents: 'Comprobantes', payables: 'Cuentas a pagar', reconciliation: 'Conciliación financiera',
   stock: 'Stock del local', delivery: 'Bandeja de delivery', reservations: 'Reservas del local', knowledge: 'Manual del local',
-  chat: 'Chat y propuestas', suppliers: 'Proveedores', access: 'Accesos y locales',
+  chat: 'Integraciones', suppliers: 'Proveedores', access: 'Accesos y locales',
 }
 function focusStaffHeading() {
   void nextTick(() => staffHeading.value?.focus())
@@ -1757,6 +1805,22 @@ onBeforeUnmount(() => {
       <p v-if="!workspaceDenied && entities.length === 0" class="empty card">No tenés accesos a entidades asignados.</p>
 
       <template v-if="!workspaceDenied && entities.length">
+        <section v-if="remoteConsent" class="card staff-chat" aria-labelledby="mcp-consent-heading">
+          <h2 id="mcp-consent-heading">Autorizar {{ remoteConsent.client }}</h2>
+          <p v-if="canConnectRemote && activeOutletName">Concedé acceso de lectura a <strong>{{ activeOutletName }}</strong> durante 15 minutos. Podés elegir otro local arriba.</p>
+          <p v-else>Elegí arriba un local al que tengas acceso.</p>
+          <button type="button" class="primary" :disabled="consentBusy || !canConnectRemote || !activeOutletName" @click="approveRemote">Autorizar lectura</button>
+          <p v-if="remoteConsentError" class="error" role="alert">{{ remoteConsentError }}</p>
+        </section>
+
+        <nav v-if="hasOutlet && canConnectRemote" class="staff-integrations" aria-label="Conectar asistentes">
+          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'claude' ? 'page' : undefined" @click="openConnection('claude')">
+            <img :src="claudeLogo" width="20" height="20" alt=""> Claude
+          </button>
+          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'codex' ? 'page' : undefined" @click="openConnection('codex')">
+            <img :src="codexLogo" width="20" height="20" alt=""> Codex
+          </button>
+        </nav>
         <nav class="staff-nav" aria-label="Tareas del local">
           <a v-if="canSellAtSelectedOutlet && selectedEntityId && selectedOutletId" :href="workspaceHref({ entity: currentEntity?.uuid ?? selectedEntityId, outlet: outlets.find(item => item.id === selectedOutletId)?.uuid ?? selectedOutletId }, true)">Caja</a>
           <button type="button" :aria-current="staffView === 'documents' ? 'page' : undefined" @click="selectStaffView('documents')">Comprobantes</button>
@@ -1767,7 +1831,7 @@ onBeforeUnmount(() => {
           <button v-if="hasOutlet && canReadDelivery" type="button" :aria-current="staffView === 'delivery' ? 'page' : undefined" @click="selectStaffView(staffView === 'delivery' ? 'documents' : 'delivery')">{{ staffView === 'delivery' ? 'Cerrar bandeja de delivery' : 'Abrir bandeja de delivery' }}</button>
           <button v-if="hasOutlet && canManageAccess" type="button" :aria-current="staffView === 'reservations' ? 'page' : undefined" @click="selectStaffView(staffView === 'reservations' ? 'documents' : 'reservations')">{{ staffView === 'reservations' ? 'Cerrar reservas' : 'Ver reservas del local' }}</button>
           <button v-if="hasOutlet && canReadBusiness" type="button" :aria-current="staffView === 'knowledge' ? 'page' : undefined" @click="selectStaffView(staffView === 'knowledge' ? 'documents' : 'knowledge')">{{ staffView === 'knowledge' ? 'Cerrar manual del local' : 'Abrir manual del local' }}</button>
-          <button v-if="canUseChat" type="button" :aria-current="staffView === 'chat' ? 'page' : undefined" @click="selectStaffView('chat')">Chat y propuestas</button>
+          <button v-if="canUseChat && !canConnectRemote" type="button" :aria-current="staffView === 'chat' ? 'page' : undefined" @click="selectStaffView('chat')">Integraciones</button>
           <details v-if="canManageAccess || canManageSuppliers" class="staff-admin">
             <summary>Administración</summary>
             <div class="staff-admin-items">
@@ -1784,7 +1848,9 @@ onBeforeUnmount(() => {
         </header>
 
         <section v-if="staffView === 'chat' && canUseChat" class="card staff-chat" aria-label="Accesos y propuestas de chat">
+          <McpRemoteConnect v-if="canConnectRemote && activeOutletName" :client="mcpClient" :outlet-name="activeOutletName" />
           <McpConnect
+            :manage-only="canConnectRemote"
             v-if="canConnectMCP && selectedEntityId && selectedOutletId && outlets.some((item) => item.id === selectedOutletId)"
             :key="`mcp-${selectedEntityId}-${selectedOutletId}`"
             :entity="selectedEntityId"

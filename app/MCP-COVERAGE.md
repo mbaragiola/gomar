@@ -432,6 +432,13 @@ branch-specific key file for the local MCP client. The command contains no
 key. The browser issues the key for the current operator, and the packaged
 client uses it to read that operator's branch.
 
+With hosted MCP enabled, the **Claude** and **Codex** shortcuts show the
+registered HTTP connection command. Gomar asks the signed-in user to approve
+one branch before it issues an OAuth access token. Both transports use the
+same read tools and current outlet permissions. The hosted token works only
+on the hosted MCP endpoint. The hosted connection carries no proposal or
+approval credential.
+
 ### Manual recorder for payments handled elsewhere
 
 When the default-off POS manual tender preview is enabled, an authorized

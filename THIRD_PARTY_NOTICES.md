@@ -17,6 +17,7 @@ used by the Codex preview.
 | [Go sync](https://go.googlesource.com/sync/+/refs/tags/v0.20.0) | v0.20.0 | [LICENSE](licenses/golang-x-sync/LICENSE), [PATENTS](licenses/golang-x-sync/PATENTS) |
 | [Go sys](https://go.googlesource.com/sys/+/refs/tags/v0.41.0) | v0.41.0 | [LICENSE](licenses/golang-x-sys/LICENSE), [PATENTS](licenses/golang-x-sys/PATENTS) |
 | [Go time](https://go.googlesource.com/time/+/refs/tags/v0.15.0) | v0.15.0 | [LICENSE](licenses/golang-x-time/LICENSE), [PATENTS](licenses/golang-x-time/PATENTS) |
+| [LobeHub static icons](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.107.0) | v1.107.0 | [LICENSE](licenses/lobehub-icons-static-svg/LICENSE) |
 
 The SDK license describes its transition from MIT to Apache-2.0. Older
 contributions without relicensing consent retain their MIT terms. The

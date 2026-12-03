@@ -27,6 +27,7 @@ func main() {
 	enablePOSTableFinalization := flag.Bool("enable-pos-table-finalization", false, "allow authorized staff to finalize covered saved checks as POS sales")
 	enablePOSManualTender := flag.Bool("enable-pos-manual-tender", false, "allow staff to note and correct outside payments in the POS preview")
 	enablePOSTableChecks := flag.Bool("enable-pos-table-checks", false, "enable online untendered table checks for authorized POS staff")
+	enableMCPRemote := flag.Bool("enable-mcp-remote", false, "serve read-only MCP over HTTPS with OAuth")
 	enableMCP := flag.Bool("enable-mcp", false, "allow scoped staff read-only MCP access")
 	enableWikiProposals := flag.Bool("enable-mcp-wiki-proposals", false, "allow administrators to propose new wiki articles for browser approval")
 	enableDocumentProposals := flag.Bool("enable-mcp-document-proposals", false, "allow staff to propose document drafts for browser approval")
@@ -71,6 +72,9 @@ func main() {
 		unixMode = unixMode || f.Name == "listen-unix" || f.Name == "unix-https-authority"
 		createAdmin = createAdmin || f.Name == "create-admin"
 	})
+	if *enableMCPRemote && (!*enableMCP || !unixMode) {
+		log.Fatal("-enable-mcp-remote requires -enable-mcp and protected HTTPS Unix ingress")
+	}
 	if *reservationContacts && !*publicReservations {
 		log.Fatal("-enable-reservation-contacts requires -public-reservations")
 	}
@@ -235,7 +239,7 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 	application := &app{db: db, reservationContacts: *reservationContacts, employeeOnboarding: *employeeOnboarding, providerEmployee: *providerEmployee, providerAuth: providerAuth, adminRecovery: *enableAdminRecovery, providerOnly: *providerOnly, googleOnlySignIn: *googleOnly, privateRoot: privateRoot, publicReservations: *publicReservations, enableMCPReservationConfirmProposals: *enableReservationConfirmProposals, enableMCPReservationTableAddProposals: *enableReservationTableAddProposals, enableMCPReservationSlotAddProposals: *enableReservationSlotAddProposals, enableMCPReservationPolicyNoticeProposals: *enableReservationPolicyNoticeProposals, enableMCPOutletDisplayLabelProposals: *enableOutletDisplayLabelProposals, enableMCPReservationCancelProposals: *enableReservationCancelProposals, enableMCPPOSCreateProposals: *enablePOSCreateProposals, enableMCPStockMinimumProposals: *enableStockMinimumProposals, enableMCPStockTrackingProposals: *enableStockTrackingProposals, enableMCPStockProductSetupProposals: *enableStockProductSetupProposals, enableMCPSupplierNameProposals: *enableSupplierNameProposals, enablePOS: *enablePOS, enablePOSTableChecks: *enablePOSTableChecks, enablePOSManualTender: *enablePOSManualTender, enablePOSTableFinalization: *enablePOSTableFinalization,
-		enableDelivery: *enableDelivery, enableStock: *enableStock, enableMCP: *enableMCP, enableMCPWikiProposals: *enableWikiProposals, enableMCPDocumentProposals: *enableDocumentProposals, enableMCPWikiEditProposals: *enableWikiEditProposals, enableMCPStockReceiptProposals: *enableStockReceiptProposals, enableMCPProposalSessions: *enableProposalSessions, enableMCPDocumentReviewProposals: *enableDocumentReviewProposals, enableMCPDocumentEditProposals: *enableDocumentEditProposals, enableMCPDocumentNumberProposals: *enableDocumentNumberProposals, enableMCPDocumentPointOfSaleProposals: *enableDocumentPointOfSaleProposals, enableMCPPOSCatalogProposals: *enablePOSCatalogProposals, enableMCPStockAdjustmentProposals: *enableStockAdjustmentProposals, enableMCPReconciliationDraftProposals: *enableReconciliationDraftProposals}
+		enableDelivery: *enableDelivery, enableStock: *enableStock, enableMCP: *enableMCP, enableMCPRemote: *enableMCPRemote, enableMCPWikiProposals: *enableWikiProposals, enableMCPDocumentProposals: *enableDocumentProposals, enableMCPWikiEditProposals: *enableWikiEditProposals, enableMCPStockReceiptProposals: *enableStockReceiptProposals, enableMCPProposalSessions: *enableProposalSessions, enableMCPDocumentReviewProposals: *enableDocumentReviewProposals, enableMCPDocumentEditProposals: *enableDocumentEditProposals, enableMCPDocumentNumberProposals: *enableDocumentNumberProposals, enableMCPDocumentPointOfSaleProposals: *enableDocumentPointOfSaleProposals, enableMCPPOSCatalogProposals: *enablePOSCatalogProposals, enableMCPStockAdjustmentProposals: *enableStockAdjustmentProposals, enableMCPReconciliationDraftProposals: *enableReconciliationDraftProposals}
 	if ingress != nil {
 		server.DisableGeneralOptionsHandler = true
 		server.BaseContext = ingress.baseContext

@@ -61,7 +61,7 @@ una lista vacía.
 ## Proponer un cambio y revisarlo en Gomar
 
 La clave de lectura no sirve para proponer ni aprobar cambios. En
-**Chat y propuestas**, emití una clave aparte para la acción concreta, si
+**Integraciones**, emití una clave aparte para la acción concreta, si
 está habilitada y tu rol la permite. El chat solo deja la propuesta
 pendiente. Volvé a la misma sesión de Gomar que emitió la clave: verificá la
 sucursal, el registro y los valores exactos antes de aprobar o rechazar.

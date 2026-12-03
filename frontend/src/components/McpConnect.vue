@@ -4,7 +4,7 @@ import { request } from '../api'
 import { ownReadAccessPage } from '../mcp-read-access'
 import type { ReadAccess } from '../mcp-read-access'
 
-const props = defineProps<{ entity: number; outlet: number; outletName: string }>()
+const props = defineProps<{ entity: number; outlet: number; outletName: string; manageOnly?: boolean }>()
 const opened = ref(false)
 const busy = ref(false)
 const notice = ref('')
@@ -247,11 +247,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="appearance-toolbar mcp-connect-launch">
     <button type="button" class="secondary" :aria-expanded="opened" aria-controls="mcp-connect" @click="toggle">
-      {{ opened ? 'Cerrar conexión' : 'Conectar Claude o Codex' }}
+      {{ opened ? 'Cerrar accesos' : manageOnly ? 'Administrar accesos' : 'Conectar Claude o Codex' }}
     </button>
   </div>
   <section v-if="opened" id="mcp-connect" class="card subsection gomar-feature mcp-connect" aria-labelledby="mcp-connect-heading">
-    <h2 id="mcp-connect-heading">Conectar Claude o Codex</h2>
+    <h2 id="mcp-connect-heading">{{ manageOnly ? 'Administrar accesos' : 'Conectar Claude o Codex' }}</h2>
+    <template v-if="!manageOnly">
     <p>Sólo lectura para <strong>{{ outletName }}</strong>. No habilita cambios ni acceso a otros locales.</p>
     <p v-if="link">Vence a las {{ expiry }}. La clave se puede copiar o mostrar una sola vez.</p>
     <p v-else>El acceso vence en 15 minutos.</p>
@@ -286,6 +287,7 @@ onBeforeUnmount(() => {
       <button v-if="link" class="danger" type="button" :disabled="busy || !!revokeAccessID" @click="revoke">Revocar acceso</button>
     </div>
     <p v-if="revealed" class="mcp-connect-secret"><code>{{ revealed }}</code></p>
+    </template>
     <div class="subsection">
       <h3>Tus accesos activos en este local</h3>
       <p v-if="accessLoading && !recoveryRows.length" role="status">Buscando accesos…</p>

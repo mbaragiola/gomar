@@ -1,4 +1,4 @@
-package main
+package gomarmcp
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 )
 
 type posSaleTimeArgs struct {
-	outletArgs
+	OutletArgs
 	RequestID string `json:"request_id" jsonschema:"Referencia UUID exacta visible en Ventas de esta caja; nunca la adivines."`
 }
 

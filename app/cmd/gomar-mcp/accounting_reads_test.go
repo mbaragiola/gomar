@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbaragiola/gomar/app/internal/gomarmcp"
 	"github.com/mbaragiola/gomar/app/internal/mcpclient"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -58,7 +59,7 @@ func TestAccountingReadToolsUseScopedGETAndTypedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := mcp.NewServer(&mcp.Implementation{Name: "test-gomar", Version: "1"}, nil)
-	addAccountingReadTools(handler, httpClient)
+	gomarmcp.AddAccountingReadTools(handler, httpClient)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	srv, err := handler.Connect(ctx, serverTransport, nil)
 	if err != nil {
@@ -151,7 +152,7 @@ func TestPrintedReferenceToolFailsClosedWhenFilterUnsupported(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "test-gomar", Version: "1"}, nil)
-	addAccountingReadTools(server, client)
+	gomarmcp.AddAccountingReadTools(server, client)
 	st, ct := mcp.NewInMemoryTransports()
 	s, err := server.Connect(ctx, st, nil)
 	if err != nil {

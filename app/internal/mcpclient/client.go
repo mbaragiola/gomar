@@ -12,6 +12,7 @@ import (
 	"math"
 	"mime"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
@@ -127,6 +128,24 @@ func New(origin, token string) (*Client, error) {
 		Transport: tr, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
+}
+
+// NewLocal uses the same typed read API inside the app without a network hop.
+func NewLocal(origin, token string, handler http.Handler) (*Client, error) {
+	client, err := New(origin, token)
+	if err != nil {
+		return nil, err
+	}
+	client.http.Transport = localTransport{handler}
+	return client, nil
+}
+
+type localTransport struct{ handler http.Handler }
+
+func (t localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	response := httptest.NewRecorder()
+	t.handler.ServeHTTP(response, r)
+	return response.Result(), nil
 }
 
 func (c *Client) Me(ctx context.Context) (User, error) {
