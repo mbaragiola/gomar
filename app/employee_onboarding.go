@@ -181,7 +181,8 @@ func employeeInviteReplyFor(id, entity int64, handle, tmp string, expiry time.Ti
 	return employeeInviteReply{id, entity, handle, tmp, expiry.UTC().Format(time.RFC3339)}
 }
 func employeeAudit(tx *sql.Tx, id, actor int64, action string, now int64) error {
-	_, err := tx.Exec(`INSERT INTO organization_employee_events(employee_id,actor_id,action,occurred_at) VALUES($1,$2,$3,$4)`, id, actor, action, now)
+	_, err := tx.Exec(`INSERT INTO organization_employee_events(employee_id,actor_id,action,occurred_at,record_id)
+		VALUES($1,$2,$3,$4,$5)`, id, actor, action, now, newRecordUUIDv7(time.Unix(now, 0)))
 	return err
 }
 
@@ -302,8 +303,8 @@ func (a *app) inviteEmployee(r *http.Request, tx *sql.Tx, m entityMembership, bo
 		return 0, nil, err
 	}
 	after, _ := json.Marshal(accessSnapshot{in.Role, true, in.Outlets})
-	if _, err = tx.Exec(`INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at)
-  VALUES($1,$2,$3,'create_membership','{}',$4,$5)`, m.ID, member, m.userID, string(after), now.UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err = tx.Exec(`INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at,record_id)
+  VALUES($1,$2,$3,'create_membership','{}',$4,$5,$6)`, m.ID, member, m.userID, string(after), now.UTC().Format(time.RFC3339Nano), newRecordUUIDv7(now)); err != nil {
 		return 0, nil, err
 	}
 	if err = employeeAudit(tx, id, m.userID, "invited", now.Unix()); err != nil {

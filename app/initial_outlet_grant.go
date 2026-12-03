@@ -48,8 +48,9 @@ func recordAccessEvent(ctx context.Context, tx *sql.Tx, entityID, membershipID, 
 	// The snapshots only contain strings, booleans and integer IDs.
 	beforeJSON, _ := json.Marshal(before)
 	afterJSON, _ := json.Marshal(after)
-	_, err := tx.ExecContext(ctx, `INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, entityID, membershipID, actorID, action,
-		string(beforeJSON), string(afterJSON), time.Now().UTC().Format(time.RFC3339Nano))
+	now := time.Now()
+	_, err := tx.ExecContext(ctx, `INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at,record_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, entityID, membershipID, actorID, action,
+		string(beforeJSON), string(afterJSON), now.UTC().Format(time.RFC3339Nano), newRecordUUIDv7(now))
 	return err
 }
