@@ -101,8 +101,10 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 		}
 	}
 	var sale int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO pos_sales(request_id,outlet_id,actor_id,total_minor,recorded_at,payment_method)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(request_id) DO NOTHING RETURNING id`, in.Request, outlet, m.userID, t.total, time.Now().UTC().Format(time.RFC3339Nano), method).Scan(&sale)
+	registered := time.Now().UTC()
+	err = tx.QueryRowContext(ctx, `INSERT INTO pos_sales(request_id,outlet_id,actor_id,total_minor,recorded_at,payment_method,record_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(request_id) DO NOTHING RETURNING id`,
+		in.Request, outlet, m.userID, t.total, registered.Format(time.RFC3339Nano), method, newRecordUUIDv7(registered)).Scan(&sale)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, posConflict
 	}

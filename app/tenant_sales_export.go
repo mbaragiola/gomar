@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -93,12 +92,12 @@ func (a *app) prepareTenantSalesExport(r *http.Request, u user, scope tenantSale
 	}
 	defer tx.Rollback()
 	ctx := r.Context()
-	var rawIDs, recordedDigest []byte
+	var recordedDigest []byte
 	var exact bool
-	err = tx.QueryRowContext(ctx, `SELECT entity_id=$3 AND outlet_id=$4 AND from_day=$5::date AND through_day=$6::date,sale_ids,digest,
+	err = tx.QueryRowContext(ctx, `SELECT entity_id=$3 AND outlet_id=$4 AND from_day=$5::date AND through_day=$6::date,digest,
 		EXISTS(SELECT 1 FROM gomar.tenant_sales_export_acknowledgments a WHERE (a.actor_id,a.request_id)=(e.actor_id,e.request_id))
 		FROM gomar.tenant_sales_exports e WHERE actor_id=$1 AND request_id=$2`, u.id, scope.requestID,
-		scope.entity, scope.outlet, fromDay, throughDay).Scan(&exact, &rawIDs, &recordedDigest, &result.Acknowledged)
+		scope.entity, scope.outlet, fromDay, throughDay).Scan(&exact, &recordedDigest, &result.Acknowledged)
 	first := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !first {
 		return tenantSalesExportResult{}, err
@@ -107,18 +106,16 @@ func (a *app) prepareTenantSalesExport(r *http.Request, u user, scope tenantSale
 		return tenantSalesExportResult{}, tenantSalesExportConflict
 	}
 
-	query := `SELECT id,recorded_at,total_minor FROM gomar.pos_sales
+	query := `SELECT record_id,recorded_at,total_minor FROM gomar.pos_sales
 		WHERE outlet_id=$1 AND recorded_at >= $2 AND recorded_at < $3 ORDER BY recorded_at,id LIMIT $4`
 	// A whole-second prefix handles both existing UTC timestamp formats.
 	const prefix = "2006-01-02T15:04:05"
 	args := []any{scope.outlet, from.UTC().Format(prefix), through.AddDate(0, 0, 1).UTC().Format(prefix), tenantSalesExportLimit + 1}
-	var savedIDs []int64
 	if !first {
-		if err := json.Unmarshal(rawIDs, &savedIDs); err != nil {
-			return tenantSalesExportResult{}, err
-		}
-		query = `SELECT id,recorded_at,total_minor FROM gomar.pos_sales WHERE outlet_id=$1 AND id=ANY($2::bigint[]) ORDER BY recorded_at,id`
-		args = []any{scope.outlet, savedIDs}
+		query = `SELECT s.record_id,s.recorded_at,s.total_minor FROM gomar.tenant_sales_export_rows r
+			JOIN gomar.pos_sales s ON (s.record_id,s.outlet_id)=(r.sale_record_id,r.outlet_id)
+			WHERE r.actor_id=$1 AND r.request_id=$2 AND r.outlet_id=$3 ORDER BY r.position`
+		args = []any{u.id, scope.requestID, scope.outlet}
 	}
 	ids, data, err := tenantSalesCSV(ctx, tx, query, args...)
 	if err != nil {
@@ -126,16 +123,23 @@ func (a *app) prepareTenantSalesExport(r *http.Request, u user, scope tenantSale
 	}
 	digest := sha256.Sum256(data)
 	if first {
-		rawIDs, err := json.Marshal(ids)
+		insert, err := tx.ExecContext(ctx, `INSERT INTO gomar.tenant_sales_exports
+			(actor_id,request_id,entity_id,outlet_id,from_day,through_day,digest)
+			VALUES($1,$2,$3,$4,$5::date,$6::date,$7) ON CONFLICT (actor_id,request_id) DO NOTHING`,
+			u.id, scope.requestID, scope.entity, scope.outlet, fromDay, throughDay, digest[:])
 		if err != nil {
 			return tenantSalesExportResult{}, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO gomar.tenant_sales_exports
-			(actor_id,request_id,entity_id,outlet_id,from_day,through_day,sale_ids,digest)
-			VALUES($1,$2,$3,$4,$5::date,$6::date,$7::jsonb,$8) ON CONFLICT (actor_id,request_id) DO NOTHING`,
-			u.id, scope.requestID, scope.entity, scope.outlet, fromDay, throughDay, rawIDs, digest[:])
+		count, err := insert.RowsAffected()
 		if err != nil {
 			return tenantSalesExportResult{}, err
+		}
+		if count == 1 {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO gomar.tenant_sales_export_rows(actor_id,request_id,outlet_id,position,sale_record_id)
+				SELECT $1::bigint,$2::text,$3::bigint,item.position,item.id::uuid FROM unnest($4::text[]) WITH ORDINALITY AS item(id,position)`,
+				u.id, scope.requestID, scope.outlet, ids); err != nil {
+				return tenantSalesExportResult{}, err
+			}
 		}
 		// Two different scoped transactions may use the same actor/ref.
 		var storedEqual bool
@@ -148,7 +152,7 @@ func (a *app) prepareTenantSalesExport(r *http.Request, u user, scope tenantSale
 		if !storedEqual {
 			return tenantSalesExportResult{}, tenantSalesExportConflict
 		}
-	} else if len(ids) != len(savedIDs) || !bytes.Equal(digest[:], recordedDigest) {
+	} else if !bytes.Equal(digest[:], recordedDigest) {
 		return tenantSalesExportResult{}, tenantSalesExportConflict
 	}
 	if err := tx.Commit(); err != nil {
@@ -158,7 +162,7 @@ func (a *app) prepareTenantSalesExport(r *http.Request, u user, scope tenantSale
 	return result, nil
 }
 
-func tenantSalesCSV(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, []byte, error) {
+func tenantSalesCSV(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, []byte, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, nil, err
@@ -167,13 +171,13 @@ func tenantSalesCSV(ctx context.Context, tx *sql.Tx, query string, args ...any) 
 	var output bytes.Buffer
 	writer := csv.NewWriter(&output)
 	_ = writer.Write([]string{"registrado_utc", "importe_centavos_ars"})
-	ids := []int64{}
+	ids := []string{}
 	for rows.Next() {
 		if len(ids) == tenantSalesExportLimit {
 			return nil, nil, problem{422, "Elegí un rango más corto para exportar hasta 1000 ventas."}
 		}
-		var id, total int64
-		var raw string
+		var id, raw string
+		var total int64
 		if err := rows.Scan(&id, &raw, &total); err != nil {
 			return nil, nil, err
 		}

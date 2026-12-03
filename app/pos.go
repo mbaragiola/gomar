@@ -266,7 +266,7 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 	sale := posSale{RequestID: input.RequestID, Items: make([]posSaleItem, 0, len(input.Items))}
 	var savedOutlet, savedActor int64
 	var finalized bool
-	err = tx.QueryRowContext(ctx, `SELECT id,outlet_id,actor_id,total_minor,recorded_at,payment_method,COALESCE(till_reported_at_utc,''),EXISTS(SELECT 1 FROM pos_table_finalizations f WHERE f.sale_id=s.id) FROM pos_sales s WHERE request_id=$1`, input.RequestID).
+	err = tx.QueryRowContext(ctx, `SELECT id,outlet_id,actor_id,total_minor,recorded_at,payment_method,COALESCE(till_reported_at_utc,''),EXISTS(SELECT 1 FROM pos_table_finalizations f WHERE f.sale_record_id=s.record_id) FROM pos_sales s WHERE request_id=$1`, input.RequestID).
 		Scan(&sale.ID, &savedOutlet, &savedActor, &sale.Total, &sale.Recorded, &sale.PaymentMethod, &sale.TillReported, &finalized)
 	if err == nil {
 		if finalized || savedOutlet != outlet || savedActor != m.userID || sale.PaymentMethod != method {
@@ -334,8 +334,9 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 	if sale.TillReported != "" {
 		sale.TillTimeStatus, _ = postime.Status(sale.TillReported, registered)
 	}
-	if err := tx.QueryRowContext(ctx, `INSERT INTO pos_sales(request_id,outlet_id,actor_id,total_minor,recorded_at,payment_method,till_reported_at_utc)
-		VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,'')) ON CONFLICT(request_id) DO NOTHING RETURNING id`, sale.RequestID, outlet, m.userID, sale.Total, sale.Recorded, method, sale.TillReported).Scan(&sale.ID); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO pos_sales(request_id,outlet_id,actor_id,total_minor,recorded_at,payment_method,till_reported_at_utc,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8) ON CONFLICT(request_id) DO NOTHING RETURNING id`,
+		sale.RequestID, outlet, m.userID, sale.Total, sale.Recorded, method, sale.TillReported, newRecordUUIDv7(registered)).Scan(&sale.ID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil, posConflict
 		}

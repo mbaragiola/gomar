@@ -322,8 +322,8 @@ func recordPOSStockSale(ctx context.Context, tx *sql.Tx, outletID, saleID int64)
 	_, err := tx.ExecContext(ctx, `INSERT INTO stock_movements(outlet_id,product_id,actor_id,kind,quantity,delta,recorded_at,sale_id)
         SELECT i.outlet_id,i.product_id,s.actor_id,'venta',i.quantity,-i.quantity,s.recorded_at,s.id
         FROM pos_sale_items i
-        JOIN pos_sales s ON s.id=i.sale_id AND s.outlet_id=i.outlet_id
-        JOIN stock_products t ON t.product_id=i.product_id AND t.outlet_id=i.outlet_id AND t.enabled=TRUE
+        JOIN pos_sales s ON s.record_id=i.sale_record_id AND s.outlet_id=i.outlet_id
+        JOIN stock_products t ON t.product_record_id=i.product_record_id AND t.outlet_id=i.outlet_id AND t.enabled=TRUE
         JOIN stock_outlets o ON o.outlet_id=i.outlet_id AND o.enabled=TRUE
         WHERE i.sale_id=$1 AND i.outlet_id=$2
         ON CONFLICT(sale_id,product_id) DO NOTHING`, saleID, outletID)
