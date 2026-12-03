@@ -35,13 +35,15 @@ func TestPostgresIntakeUUIDUpgrade(t *testing.T) {
 	if err := migratePostgres(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	var sameID, sameStorage, parentType, childType string
+	var sameID, sameStorage, parentType, childType, eventID string
+	var sequence int64
 	err := db.QueryRowContext(ctx, `SELECT i.id::text, i.storage_name,
-		pg_typeof(i.id)::text, pg_typeof(e.operation_id)::text
+		pg_typeof(i.id)::text, pg_typeof(e.operation_id)::text, e.id::text, e.claim_sequence
 		FROM intake_operations i JOIN ocr_consent_events e ON e.operation_id=i.id
-		WHERE i.id=$1`, legacyID).Scan(&sameID, &sameStorage, &parentType, &childType)
-	if err != nil || sameID != legacyID || sameStorage != storage || parentType != "uuid" || childType != "uuid" {
-		t.Fatal(sameID, sameStorage, parentType, childType, err)
+		WHERE i.id=$1`, legacyID).Scan(&sameID, &sameStorage, &parentType, &childType, &eventID, &sequence)
+	if err != nil || sameID != legacyID || sameStorage != storage || parentType != "uuid" || childType != "uuid" ||
+		len(eventID) != 36 || eventID[14] != '8' || sequence != 1 {
+		t.Fatal(sameID, sameStorage, parentType, childType, eventID, sequence, err)
 	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM intake_operations WHERE id=$1`, legacyID); reservationConstraintCode(err) != "23503" {
 		t.Fatal("upgrade did not preserve the consent foreign key", err)

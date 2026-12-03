@@ -222,9 +222,11 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 		t.Fatal(deniedConsent, err)
 	}
 	invoke(request("POST", stagedURL+"/synthetic-ocr", consent), true, 200)
-	var stagedStatus string
-	if err := db.QueryRowContext(ctx, `SELECT status FROM intake_operations WHERE id=$1`, receipt.ID).Scan(&stagedStatus); err != nil || stagedStatus != "ready" {
-		t.Fatal(stagedStatus, err)
+	var stagedStatus, consentID string
+	if err := db.QueryRowContext(ctx, `SELECT i.status,c.id::text FROM intake_operations i
+		JOIN ocr_consent_events c ON c.operation_id=i.id WHERE i.id=$1`, receipt.ID).Scan(&stagedStatus, &consentID); err != nil ||
+		stagedStatus != "ready" || len(consentID) != 36 || consentID[14] != '7' {
+		t.Fatal(stagedStatus, consentID, err)
 	}
 	confirmed := invoke(request("POST", stagedURL+"/synthetic-confirm", strings.Replace(body, `"numero":40`, `"numero":41`, 1)), true, 201)
 	var confirmedDoc documentView
