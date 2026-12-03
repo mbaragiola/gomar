@@ -1850,9 +1850,9 @@ onBeforeUnmount(() => {
         <section v-if="staffView === 'chat' && canUseChat" class="card staff-chat" aria-label="Accesos y propuestas de chat">
           <McpRemoteConnect v-if="canConnectRemote && activeOutletName" :client="mcpClient" :outlet-name="activeOutletName" />
           <McpConnect
-            :manage-only="canConnectRemote"
             v-if="canConnectMCP && selectedEntityId && selectedOutletId && outlets.some((item) => item.id === selectedOutletId)"
             :key="`mcp-${selectedEntityId}-${selectedOutletId}`"
+            :manage-only="canConnectRemote"
             :entity="selectedEntityId"
             :outlet="selectedOutletId"
             :outlet-name="outlets.find((item) => item.id === selectedOutletId)?.nombre ?? 'este local'"

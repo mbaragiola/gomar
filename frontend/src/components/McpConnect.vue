@@ -253,40 +253,40 @@ onBeforeUnmount(() => {
   <section v-if="opened" id="mcp-connect" class="card subsection gomar-feature mcp-connect" aria-labelledby="mcp-connect-heading">
     <h2 id="mcp-connect-heading">{{ manageOnly ? 'Administrar accesos' : 'Conectar Claude o Codex' }}</h2>
     <template v-if="!manageOnly">
-    <p>Sólo lectura para <strong>{{ outletName }}</strong>. No habilita cambios ni acceso a otros locales.</p>
-    <p v-if="link">Vence a las {{ expiry }}. La clave se puede copiar o mostrar una sola vez.</p>
-    <p v-else>El acceso vence en 15 minutos.</p>
-    <p>Si cerrás el panel o cambiás de local, la clave se oculta y no se puede volver a mostrar. Si todavía no venció, podés volver a este local y revocar el acceso desde tu cuenta.</p>
+      <p>Sólo lectura para <strong>{{ outletName }}</strong>. No habilita cambios ni acceso a otros locales.</p>
+      <p v-if="link">Vence a las {{ expiry }}. La clave se puede copiar o mostrar una sola vez.</p>
+      <p v-else>El acceso vence en 15 minutos.</p>
+      <p>Si cerrás el panel o cambiás de local, la clave se oculta y no se puede volver a mostrar. Si todavía no venció, podés volver a este local y revocar el acceso desde tu cuenta.</p>
 
-    <details>
-      <summary>Comandos para este local</summary>
-      <ol>
-        <li>En Linux o macOS, con Go 1.27 o posterior, instalá el conector una vez.
-          <pre class="mcp-connect-secret"><code>{{ clientInstall }}</code></pre>
-        </li>
-        <li>Elegí <strong>Crear acceso</strong> y <strong>Copiar clave</strong>. Ejecutá este comando y pegá la clave sólo cuando la terminal te la pida.
-          <pre class="mcp-connect-secret"><code>{{ connection.saveKey }}</code></pre>
-        </li>
-        <li>Ejecutá el comando de tu cliente y abrí una sesión nueva.
-          <p><strong>Codex</strong></p>
-          <pre class="mcp-connect-secret"><code>{{ connection.codex }}</code></pre>
-          <p><strong>Claude Code</strong></p>
-          <pre class="mcp-connect-secret"><code>{{ connection.claude }}</code></pre>
-        </li>
-      </ol>
-      <p>Probá «¿A qué local tengo acceso en Gomar?». Cuando venza la clave, creá otra y repetí el paso 2. Reiniciá la sesión del cliente para que lea el archivo actualizado.</p>
-    </details>
+      <details>
+        <summary>Comandos para este local</summary>
+        <ol>
+          <li>En Linux o macOS, con Go 1.27 o posterior, instalá el conector una vez.
+            <pre class="mcp-connect-secret"><code>{{ clientInstall }}</code></pre>
+          </li>
+          <li>Elegí <strong>Crear acceso</strong> y <strong>Copiar clave</strong>. Ejecutá este comando y pegá la clave sólo cuando la terminal te la pida.
+            <pre class="mcp-connect-secret"><code>{{ connection.saveKey }}</code></pre>
+          </li>
+          <li>Ejecutá el comando de tu cliente y abrí una sesión nueva.
+            <p><strong>Codex</strong></p>
+            <pre class="mcp-connect-secret"><code>{{ connection.codex }}</code></pre>
+            <p><strong>Claude Code</strong></p>
+            <pre class="mcp-connect-secret"><code>{{ connection.claude }}</code></pre>
+          </li>
+        </ol>
+        <p>Probá «¿A qué local tengo acceso en Gomar?». Cuando venza la clave, creá otra y repetí el paso 2. Reiniciá la sesión del cliente para que lea el archivo actualizado.</p>
+      </details>
 
-    <div class="gomar-feature-actions">
-      <button v-if="!link" class="primary" type="button" :disabled="busy || !!revokeAccessID" @click="issue">Crear acceso</button>
-      <template v-if="available">
-        <button class="primary" type="button" :disabled="busy" @click="copy">Copiar clave</button>
-        <button class="secondary" type="button" :disabled="busy" @click="reveal">Mostrar una vez</button>
-      </template>
-      <button v-if="revealed" class="secondary" type="button" @click="hideSecret">Ocultar clave</button>
-      <button v-if="link" class="danger" type="button" :disabled="busy || !!revokeAccessID" @click="revoke">Revocar acceso</button>
-    </div>
-    <p v-if="revealed" class="mcp-connect-secret"><code>{{ revealed }}</code></p>
+      <div class="gomar-feature-actions">
+        <button v-if="!link" class="primary" type="button" :disabled="busy || !!revokeAccessID" @click="issue">Crear acceso</button>
+        <template v-if="available">
+          <button class="primary" type="button" :disabled="busy" @click="copy">Copiar clave</button>
+          <button class="secondary" type="button" :disabled="busy" @click="reveal">Mostrar una vez</button>
+        </template>
+        <button v-if="revealed" class="secondary" type="button" @click="hideSecret">Ocultar clave</button>
+        <button v-if="link" class="danger" type="button" :disabled="busy || !!revokeAccessID" @click="revoke">Revocar acceso</button>
+      </div>
+      <p v-if="revealed" class="mcp-connect-secret"><code>{{ revealed }}</code></p>
     </template>
     <div class="subsection">
       <h3>Tus accesos activos en este local</h3>
