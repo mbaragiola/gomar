@@ -5,6 +5,50 @@ import (
 	"testing"
 )
 
+func TestPostgresTenantUUIDForeignKeyUpgrade(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	previous := slices.Index(postgresMigrationNames, "072_tenant_uuid_keys.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users(id,username,password,active,staff,superuser) VALUES (1,'owner','invalid',TRUE,FALSE,FALSE),(2,'other','invalid',TRUE,FALSE,FALSE);
+		INSERT INTO entities(id,name,cuit,active) VALUES(1,'Tenant','00000000001',TRUE),(2,'Other','00000000002',TRUE);
+		INSERT INTO outlets(id,entity_id,name,active) VALUES(1,1,'Center',TRUE),(2,2,'Other',TRUE);
+		INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(1,1,1,'administration',TRUE);
+		INSERT INTO outlet_grants(membership_id,outlet_id) VALUES(1,1);
+		INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES(1,1,'Supplier','00000000003',TRUE);
+		INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at)
+		VALUES(1,1,1,'create_membership','{}','{}','2026-11-15T12:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	var account, other, entity, outlet string
+	if err := db.QueryRowContext(ctx, `SELECT
+		(SELECT record_id FROM users WHERE id=1),(SELECT record_id FROM users WHERE id=2),
+		(SELECT record_id FROM entities WHERE id=1),(SELECT record_id FROM outlets WHERE id=1)`).
+		Scan(&account, &other, &entity, &outlet); err != nil ||
+		len(account) != 36 || account[14] != '7' {
+		t.Fatal("fixture needs previously issued UUIDv7 keys", err)
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var mapped bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM access_events a
+		JOIN memberships m ON m.record_id=a.membership_record_id
+		JOIN outlet_grants g ON g.membership_record_id=m.record_id
+		JOIN suppliers s ON s.entity_record_id=a.entity_record_id
+		WHERE a.actor_record_id=$1 AND a.entity_record_id=$2 AND g.outlet_record_id=$3 AND s.id=1)`,
+		account, entity, outlet).Scan(&mapped); err != nil || !mapped {
+		t.Fatal("previous UUIDv7 keys did not survive the tenant backfill", mapped, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO access_events(entity_id,membership_id,actor_id,action,before,after,occurred_at,actor_record_id)
+		VALUES(1,1,1,'create_membership','{}','{}','2026-11-15T12:00:00Z',$1)`, other); reservationConstraintCode(err) != "23503" {
+		t.Fatal("an audit accepted another account's UUID", err)
+	}
+}
+
 func TestPostgresTenantRecordUUIDUpgrade(t *testing.T) {
 	ctx, db := testPostgresDB(t)
 	previous := slices.Index(postgresMigrationNames, "058_tenant_record_uuids.sql")
