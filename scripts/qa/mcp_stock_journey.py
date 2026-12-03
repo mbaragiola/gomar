@@ -95,7 +95,7 @@ INSERT INTO memberships(id,user_id,entity_id,role,active)
 INSERT INTO outlet_grants VALUES(1,1),(1,2),(2,1);
 INSERT INTO pos_products(id,outlet_id,current_revision) VALUES(1,1,1),(2,1,1),(3,2,1);
 INSERT INTO pos_product_versions(product_id,outlet_id,revision,name,price_minor,active) VALUES
- (1,1,1,'QA Pan de campo',750,true),(2,1,1,'QA Galleta',550,true),(3,2,1,'QA otro local',450,true);
+ (1,1,1,'QA Pan de campo',750,true),(2,1,1,'QA Galleta con limón',550,true),(3,2,1,'QA otro local',450,true);
 INSERT INTO stock_outlets VALUES(1,true),(2,true);
 INSERT INTO stock_products VALUES(1,1,true,0),(1,2,true,1),(2,3,true,2);
 COMMIT;
@@ -248,7 +248,7 @@ def readback(call, name, revision, minimum):
     alerts = call("gomar_list_stock", {**scope, "alert": "low"})
     assert alerts == {"enabled": True, "alert_filter": "low", "products": [
         {"id": 1, "name": name, "enabled": True, "minimum": 0, "balance": 0, "alert": "low"},
-        {"id": 2, "name": "QA Galleta", "enabled": True, "minimum": minimum, "balance": 0, "alert": "low"},
+        {"id": 2, "name": "QA Galleta con limón", "enabled": True, "minimum": minimum, "balance": 0, "alert": "low"},
     ]}
 
 
@@ -301,6 +301,18 @@ def journey(chromium):
         assert [(item["id"], item["name"]) for item in outlets] == [(1, "QA Centro")]
         call("gomar_list_outlets", {"entity_id": 2}, denied=True)
         readback(call, old_name, 1, 1)
+        matches = call("gomar_list_stock", {**scope, "query": "LIMÓN"})
+        assert [(p["id"], p["name"]) for p in matches["products"]] == [(2, "QA Galleta con limón")]
+        assert call("gomar_list_stock", {**scope, "query": "sin coincidencia"})["products"] == []
+        call("gomar_list_stock", {**scope, "outlet_id": 2, "query": "otro"}, denied=True)
+        for page in (owner, peer):
+            page.get_by_role("button", name="Ver stock del local", exact=True).click()
+            stock_panel = page.get_by_role("region", name="Stock del local")
+            stock_panel.get_by_label("Nombre del producto").fill("LIMÓN")
+            stock_panel.get_by_role("button", name="Buscar", exact=True).click()
+            stock_panel.get_by_role("heading", name="QA Galleta con limón").wait_for()
+            stock_panel.get_by_role("heading", name=old_name).wait_for(state="hidden")
+            page.get_by_role("button", name="Cerrar stock del local", exact=True).click()
         rename_id = pending(call, rename_tool, "rename", rename_input, 1)
         reject_id = pending(call, minimum_tool, "minimum_change", min_input, 2)
         pending(call, rename_tool, "rename", rename_input, 3, {"outlet_id": 2}, denied=True)
@@ -308,6 +320,7 @@ def journey(chromium):
         call("gomar_read_stock_product", {**scope, "outlet_id": 2, "product_id": 3}, denied=True)
         with connection(restricted) as readonly:
             readonly("gomar_read_stock_product", {**scope, "product_id": 2}, denied=True)
+            readonly("gomar_list_stock", {**scope, "query": "LIMÓN"}, denied=True)
             if with_purchases:
                 purchase_tools(readonly, scope, may_handoff=False)
                 treasury_tools(readonly, scope, allowed=False)

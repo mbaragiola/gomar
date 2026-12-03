@@ -36,7 +36,8 @@ del momento, no una reserva ni una garantía.
 > En [sucursal], ¿qué saldo y mínimo tiene [producto]? Resumime cuántos movimientos hubo y cuántas unidades netas cambiaron por tipo entre el [fecha de inicio] y el [fecha de fin].
 
 Usá hasta 31 días en Buenos Aires. La sucursal debe tener stock habilitado
-y tu rol debe permitir consultarlo. Gomar muestra el saldo estimado que tiene
+y tu rol debe permitir consultarlo. Si hay varios productos con el mismo nombre,
+elegí el que corresponde antes de consultar el saldo. Gomar muestra el saldo estimado que tiene
 registrado, no un conteo físico nuevo.
 
 **Comprobantes**

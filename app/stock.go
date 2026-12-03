@@ -6,7 +6,9 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const stockPath = posPath + "/stock"
@@ -88,6 +90,19 @@ const outletStockStateColumns = `t.enabled,t.minimum,
 const outletStockRows = ` FROM stock_products t JOIN pos_products p ON p.record_id=t.product_record_id AND p.outlet_id=t.outlet_id
         JOIN pos_product_versions v ON v.product_record_id=p.record_id AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
         WHERE t.outlet_id=$1`
+
+// PostgreSQL's C locale lowercases ASCII only. Fold the remaining Spanish
+// uppercase letters explicitly so the lookup works in C and localized clusters.
+const stockNameFoldFrom = "ÁÉÍÓÚÜÑ"
+const stockNameFoldTo = "áéíóúüñ"
+
+func stockNamePredicate(parameter string) string {
+	return ` AND (` + parameter + `::text = '' OR strpos(
+		translate(lower(v.name), '` + stockNameFoldFrom + `', '` + stockNameFoldTo + `'),
+		translate(lower(` + parameter + `), '` + stockNameFoldFrom + `', '` + stockNameFoldTo + `')
+	) > 0)`
+}
+
 const currentOutletStock = `SELECT t.product_id,v.name,` + outletStockStateColumns + outletStockRows
 
 func stockAlert(outletEnabled, productEnabled bool, balance, minimum int64) string {
@@ -110,9 +125,25 @@ func stockReadRole(role string) bool {
 	return false
 }
 
+func normalizeStockName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 120 || strings.ContainsRune(name, 0) {
+		return "", badInput
+	}
+	return name, nil
+}
+
 func (a *app) listStock(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
 	ctx := r.Context()
 	outlet, err := a.nativeStockReadOutlet(r, tx, m)
+	if err != nil {
+		return 0, nil, err
+	}
+	q, err := mcpOptionalQuery(r, "q")
+	if err != nil {
+		return 0, nil, err
+	}
+	name, err := normalizeStockName(q)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -120,7 +151,7 @@ func (a *app) listStock(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.QueryContext(ctx, currentOutletStock+` ORDER BY t.product_id LIMIT $2`, outlet, posCatalogMax)
+	rows, err := tx.QueryContext(ctx, currentOutletStock+stockNamePredicate("$3")+` ORDER BY t.product_id LIMIT $2`, outlet, posCatalogMax, name)
 	if err != nil {
 		return 0, nil, err
 	}

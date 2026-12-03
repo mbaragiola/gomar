@@ -51,7 +51,7 @@ def check_prebill(browser, login, origin):
         add = page.get_by_role("button", name="Agregar QA Pan de campo")
         add.click()
         add.click()
-        page.get_by_role("button", name="Agregar QA Galleta").click()
+        page.get_by_role("button", name="Agregar QA Galleta con limón").click()
         expect(view).to_be_enabled()
         view.click()
         preview = page.get_by_role("region", name="Cuenta de mesa")
@@ -65,7 +65,7 @@ def check_prebill(browser, login, origin):
         rendered = pdf_text(page, "58mm" if mobile else "80mm")
         compact = " ".join(rendered.split())
         assert legend in compact and "No acredita pago." in compact, repr(rendered)
-        assert "2 × QA Pan de campo" in compact and "1 × QA Galleta" in compact, repr(rendered)
+        assert "2 × QA Pan de campo" in compact and "1 × QA Galleta con limón" in compact, repr(rendered)
         assert "Total de la cuenta:" in compact and "20,50" in compact, repr(rendered)
         assert "Medio de pago" not in compact and "Ventas de esta caja" not in compact
         assert "Imprimir cuenta de mesa" not in compact and "QA otro local" not in compact

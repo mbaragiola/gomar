@@ -169,43 +169,41 @@ func (a *app) mcpStockAlertSummary(r *http.Request, tx *sql.Tx, s mcpTokenScope)
 // The existing numeric cursor is an exclusive product-ID bound. It does not
 // encode a filter. Repeat the same filter for continuation; reset the cursor
 // when switching filters to see matches before the prior bound.
-func stockPageQuery(r *http.Request) (after int64, alert string, err error) {
+func stockPageQuery(r *http.Request) (after int64, alert, name string, err error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return 0, "", badInput
+		return 0, "", "", badInput
 	}
-	if _, filtered := q["alert"]; !filtered {
-		cursor, err := mcpOptionalQuery(r, "after_product_id")
-		if err != nil || cursor == "" {
-			return 0, "", err
+	for key, values := range q {
+		if len(values) != 1 {
+			return 0, "", "", badInput
 		}
-		after, err := strconv.ParseInt(cursor, 10, 64)
-		if err != nil || after <= 0 {
-			return 0, "", badInput
+		switch key {
+		case "q":
+			name, err = normalizeStockName(values[0])
+			if err != nil {
+				return 0, "", "", err
+			}
+		case "after_product_id":
+			if values[0] == "" && !q.Has("alert") {
+				continue // Preserve the unfiltered route’s legacy empty cursor.
+			}
+			after, err = strconv.ParseInt(values[0], 10, 64)
+			if err != nil || after <= 0 {
+				return 0, "", "", badInput
+			}
+		case "alert":
+			alert = values[0]
+			switch alert {
+			case "negative", "low", "any":
+			default:
+				return 0, "", "", badInput
+			}
+		default:
+			return 0, "", "", badInput
 		}
-		return after, "", nil
 	}
-	if len(q["alert"]) != 1 {
-		return 0, "", badInput
-	}
-	alert = q.Get("alert")
-	switch alert {
-	case "negative", "low", "any":
-	default:
-		return 0, "", badInput
-	}
-	q.Del("alert")
-	if len(q) == 0 {
-		return 0, alert, nil
-	}
-	if len(q) != 1 || len(q["after_product_id"]) != 1 {
-		return 0, "", badInput
-	}
-	after, err = strconv.ParseInt(q.Get("after_product_id"), 10, 64)
-	if err != nil || after <= 0 {
-		return 0, "", badInput
-	}
-	return after, alert, nil
+	return after, alert, name, nil
 }
 
 type mcpStockPage struct {
@@ -217,8 +215,8 @@ type mcpStockPage struct {
 
 // The source is the same projection as native stock. Apply the alert
 // predicate before the lookahead limit, not after fetching a page.
-const filteredOutletStock = `SELECT product_id,name,enabled,minimum,balance FROM (` +
-	currentOutletStock + ` AND t.product_id>$2 AND t.enabled
+var filteredOutletStock = `SELECT product_id,name,enabled,minimum,balance FROM (` +
+	currentOutletStock + ` AND t.product_id>$2 AND t.enabled` + stockNamePredicate("$5") + `
 	) AS stock_page(product_id,name,enabled,minimum,balance)
 	WHERE CASE $4::text
 		WHEN 'negative' THEN balance < 0
@@ -235,7 +233,7 @@ func (a *app) mcpStock(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error
 	if err != nil {
 		return nil, err
 	}
-	after, alert, err := stockPageQuery(r)
+	after, alert, name, err := stockPageQuery(r)
 	if err != nil {
 		return nil, err
 	}
@@ -249,9 +247,9 @@ func (a *app) mcpStock(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error
 	}
 	var rows *sql.Rows
 	if alert == "" {
-		rows, err = tx.QueryContext(r.Context(), currentOutletStock+` AND t.product_id>$2 ORDER BY t.product_id LIMIT $3`, outlet, after, mcpPageSize+1)
+		rows, err = tx.QueryContext(r.Context(), currentOutletStock+` AND t.product_id>$2`+stockNamePredicate("$4")+` ORDER BY t.product_id LIMIT $3`, outlet, after, mcpPageSize+1, name)
 	} else {
-		rows, err = tx.QueryContext(r.Context(), filteredOutletStock, outlet, after, mcpPageSize+1, alert)
+		rows, err = tx.QueryContext(r.Context(), filteredOutletStock, outlet, after, mcpPageSize+1, alert, name)
 	}
 	if err != nil {
 		return nil, err

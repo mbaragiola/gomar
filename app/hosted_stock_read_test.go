@@ -89,6 +89,7 @@ func TestPostgresHostedStockReads(t *testing.T) {
 		SELECT id,outlet_id,1,CASE id
 		 WHEN 9101 THEN 'QA A Negativo' WHEN 9102 THEN 'QA A Bajo' WHEN 9103 THEN 'QA A Sano'
 		 WHEN 9104 THEN 'QA A Producto desactivado' WHEN 9105 THEN 'QA A Solo catálogo'
+		 WHEN 9133 THEN 'QA Té de limón' WHEN 9134 THEN 'QA Té de limón'
 		 WHEN 9201 THEN 'QA B Visible' WHEN 9301 THEN 'QA Propio Visible' ELSE 'QA producto '||id END,100,TRUE
 		FROM gomar.pos_products;
 		INSERT INTO gomar.stock_outlets VALUES(711,TRUE),(712,TRUE),(713,TRUE),(721,TRUE),(722,TRUE),(723,FALSE),(731,TRUE),(741,TRUE);
@@ -248,6 +249,21 @@ func TestPostgresHostedStockReads(t *testing.T) {
 			t.Fatalf("opt-in stock changed admitted result: %s", url)
 		}
 	}
+	stockSearch := mcp(701, 711) + "/stock?q=T%C3%89+DE+LIM%C3%93N"
+	match := string(read(f, browser, stockSearch, ar, 200))
+	if !strings.Contains(match, `"id":9133`) || !strings.Contains(match, `"id":9134`) || strings.Contains(match, `"id":9101`) {
+		t.Fatal("name search did not find the product beyond the first page")
+	}
+	if got := string(read(f, browser, native(701, 711)+"?q=T%C3%89+DE+LIM%C3%93N", "", 200)); !strings.Contains(got, `"producto_id":9134`) {
+		t.Fatal("native search did not find the same product")
+	}
+	if got := string(read(f, browser, stockSearch+"&alert=low", ar, 200)); !strings.Contains(got, `"id":9133`) || !strings.Contains(got, `"id":9134`) {
+		t.Fatal("name and alert filters did not return both same-name products")
+	}
+	if got := string(read(f, browser, mcp(701, 711)+"/stock?q=%25", ar, 200)); !strings.Contains(got, `"products":[]`) {
+		t.Fatal("stock search did not treat percent literally")
+	}
+	generic(other, outside, native(701, 711)+"?q=T%C3%89+DE+LIM%C3%93N", "", missingEntity)
 	checkBAndSelf := func() {
 		t.Helper()
 		for _, lane := range []struct {

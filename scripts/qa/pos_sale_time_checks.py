@@ -68,7 +68,7 @@ def _exercise(browser, page, other, reader, origin, psql, connection, key, other
       window.dispatchEvent(new Event('offline'));
     }""", clock)
     expect(page.get_by_text("Sin conexión", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Agregar QA Galleta", exact=True).click()
+    page.get_by_role("button", name="Agregar QA Galleta con limón", exact=True).click()
     page.get_by_label("Medio de pago").select_option("efectivo")
     page.get_by_role("button", name="Registrar venta", exact=True).click()
     page.get_by_role("button", name="Confirmar y guardar venta").click()
@@ -156,8 +156,8 @@ def _exercise(browser, page, other, reader, origin, psql, connection, key, other
     with connection(reader_key) as call:
         call(TOOL, target, denied=True)
 
-    page.get_by_role("button", name="Agregar QA Galleta", exact=True).click()
-    cart_line = page.get_by_text("QA Galleta × 1", exact=True)
+    page.get_by_role("button", name="Agregar QA Galleta con limón", exact=True).click()
+    cart_line = page.get_by_text("QA Galleta con limón × 1", exact=True)
     expect(cart_line).to_be_visible()
     requested = []
     page.context.on("request", lambda r: requested.append(r.method)
@@ -230,7 +230,7 @@ def _preclose(page, origin, psql):
         }""", offline)
 
     def sale():
-        page.get_by_role("button", name="Agregar QA Galleta", exact=True).click()
+        page.get_by_role("button", name="Agregar QA Galleta con limón", exact=True).click()
         page.get_by_label("Medio de pago").select_option("efectivo")
         page.get_by_role("button", name="Registrar venta", exact=True).click()
         page.get_by_role("button", name="Confirmar y guardar venta").click()

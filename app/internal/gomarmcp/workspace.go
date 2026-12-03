@@ -25,6 +25,11 @@ type stockArgs struct {
 	Alert          *string `json:"alert,omitempty" jsonschema:"Filtro opcional: negative (saldo negativo), low (saldo no negativo en o debajo del mínimo), any (ambos)"`
 }
 
+type stockListArgs struct {
+	stockArgs
+	Query string `json:"query,omitempty" jsonschema:"Parte del nombre literal del producto, hasta 120 caracteres; omití el cursor si cambiás la búsqueda."`
+}
+
 type stockProductArgs struct {
 	OutletArgs
 	ProductID int64 `json:"product_id" jsonschema:"ID exacto de gomar_list_stock o gomar_pos_catalog de esta sucursal"`
@@ -43,8 +48,8 @@ func addWorkspaceTools(server *mcp.Server, client *mcpclient.Client) {
 		}
 		return client.Article(ctx, in.EntityID, in.OutletID, in.ArticleID)
 	})
-	readTool(server, "gomar_list_stock", "Consultá el saldo y mínimo de productos de la sucursal autorizada. Devuelve hasta 30 productos. Para ver alertas, elegí negative, low o any. Repetí el mismo filtro con next_product_id; al cambiar de filtro, omití el cursor. No cambia el stock.", func(ctx context.Context, in stockArgs) (mcpclient.Stock, error) {
-		return client.StockWithAlert(ctx, in.EntityID, in.OutletID, in.AfterProductID, in.Alert)
+	readTool(server, "gomar_list_stock", "Consultá el saldo y mínimo de productos de la sucursal autorizada. Buscá por nombre con query. Si coinciden varios nombres, preguntá cuál. Devuelve hasta 30 productos. Para ver alertas, elegí negative, low o any. Repetí los mismos filtros y nombre con next_product_id; al cambiar la búsqueda, omití el cursor. No cambia el stock.", func(ctx context.Context, in stockListArgs) (mcpclient.Stock, error) {
+		return client.StockFiltered(ctx, in.EntityID, in.OutletID, in.AfterProductID, in.Alert, in.Query)
 	})
 	readTool(server, "gomar_read_stock_product", "Consultá el saldo y mínimo de un producto con stock configurado, por ID exacto de esta sucursal. Indica si el control del local y del producto están activos y si el saldo es negativo o bajo. No cambia el stock.", func(ctx context.Context, in stockProductArgs) (mcpclient.StockProductDetails, error) {
 		return client.ReadStockProduct(ctx, in.EntityID, in.OutletID, in.ProductID)
