@@ -126,13 +126,14 @@ func (a *app) importReconciliationSource(w http.ResponseWriter, r *http.Request,
 	if err := tx.QueryRow("SELECT source_id+1,row_id FROM reconciliation_source_highwater WHERE singleton=1 FOR UPDATE").Scan(&sourceID, &rowID); err != nil {
 		return err
 	}
+	stamp := time.Now()
 	if _, err := tx.Exec(`INSERT INTO reconciliation_read_sources
-		(id,run_id,side,label,mapping,formats,default_currency,default_outlet_id,row_count,operation_key,imported_by_id,imported_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, sourceID, id, side, label, string(mapping), string(formats), config.currency,
-		optionalReconciliationOutlet(config.outlet), len(parsed), key, u.id, a.reconciliationRowTime()); err != nil {
+		(id,run_id,side,label,mapping,formats,default_currency,default_outlet_id,row_count,operation_key,imported_by_id,imported_at,record_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, sourceID, id, side, label, string(mapping), string(formats), config.currency,
+		optionalReconciliationOutlet(config.outlet), len(parsed), key, u.id, a.reconciliationRowTime(), newRecordUUIDv7(stamp)); err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare("INSERT INTO reconciliation_detail_rows(run_id,id,source_id,outlet_id,record_number,payload) VALUES($1,$2,$3,$4,$5,$6)")
+	stmt, err := tx.Prepare("INSERT INTO reconciliation_detail_rows(run_id,id,source_id,outlet_id,record_number,payload,record_id) VALUES($1,$2,$3,$4,$5,$6,$7)")
 	if err != nil {
 		return err
 	}
@@ -143,7 +144,7 @@ func (a *app) importReconciliationSource(w http.ResponseWriter, r *http.Request,
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.Exec(id, rowID, sourceID, row.Outlet, row.Record, payload); err != nil {
+		if _, err := stmt.Exec(id, rowID, sourceID, row.Outlet, row.Record, payload, newRecordUUIDv7(stamp)); err != nil {
 			return err
 		}
 	}
