@@ -1,0 +1,75 @@
+package main
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestPostgresTenantRecordUUIDUpgrade(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	previous := slices.Index(postgresMigrationNames, "058_tenant_record_uuids.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users(id,username,password,active,staff,superuser) VALUES
+		    (1,'old-user','invalid',TRUE,FALSE,FALSE),(2,'other-user','invalid',TRUE,FALSE,FALSE);
+		INSERT INTO entities(id,name,cuit,active) VALUES (1,'Legacy tenant','00000000001',TRUE);
+		INSERT INTO outlets(id,entity_id,name,active) VALUES (1,1,'Legacy branch',TRUE);
+		INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES (1,1,1,'administration',TRUE);
+		INSERT INTO outlet_grants VALUES (1,1);
+		INSERT INTO sessions(token_hash,user_id,password_digest,expires) VALUES ('session',1,'fixture',1);
+		INSERT INTO admin_recovery_sessions VALUES (decode(repeat('ab',32),'hex'),1,decode(repeat('bc',32),'hex'),1);
+		INSERT INTO provider_identities VALUES ('google','https://accounts.google.com','fixture-subject',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var userID, businessID, branchID, membershipID string
+	err := db.QueryRowContext(ctx, `SELECT u.record_id,e.record_id,b.record_id,m.record_id
+		FROM users u JOIN memberships m ON m.user_id=u.id
+		JOIN entities e ON e.id=m.entity_id
+		JOIN outlet_grants g ON g.membership_id=m.id JOIN outlets b ON b.id=g.outlet_id
+		JOIN sessions s ON s.user_record_id=u.record_id AND s.token_hash='session'
+		JOIN admin_recovery_sessions r ON r.user_record_id=u.record_id AND r.token_hash=decode(repeat('ab',32),'hex')
+		JOIN provider_identities p ON p.user_record_id=u.record_id AND p.subject='fixture-subject'
+		WHERE u.id=1 AND e.id=1 AND b.id=1 AND m.id=1`).
+		Scan(&userID, &businessID, &branchID, &membershipID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool)
+	for _, id := range []string{userID, businessID, branchID, membershipID} {
+		if len(id) != 36 || id[14] != '8' || seen[id] {
+			t.Fatal("legacy key is not a unique namespaced UUIDv8", id)
+		}
+		seen[id] = true
+	}
+
+	var fresh string
+	if err := db.QueryRowContext(ctx, `INSERT INTO users(id,username,password,active,staff,superuser)
+		VALUES (3,'new-user','invalid',TRUE,FALSE,FALSE) RETURNING record_id`).Scan(&fresh); err != nil ||
+		len(fresh) != 36 || fresh[14] != '7' || !slices.Contains([]byte("89ab"), fresh[19]) {
+		t.Fatal(fresh, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO sessions(token_hash,user_id,password_digest,expires,user_record_id)
+		VALUES ('wrong',3,'fixture',1,$1)`, userID); reservationConstraintCode(err) != "23503" {
+		t.Fatal("mismatched user keys were accepted", err)
+	}
+	var sessionUser string
+	if err := db.QueryRowContext(ctx, `INSERT INTO sessions(token_hash,user_id,password_digest,expires)
+		VALUES ('new-session',3,'fixture',1) RETURNING user_record_id`).Scan(&sessionUser); err != nil || sessionUser != fresh {
+		t.Fatal(sessionUser, err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM users WHERE id=1`); reservationConstraintCode(err) != "23503" {
+		t.Fatal("provider identity or membership lost its restriction", err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM users WHERE record_id=$1`, fresh); err != nil {
+		t.Fatal(err)
+	}
+	var sessionLeft bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash='new-session')`).Scan(&sessionLeft); err != nil || sessionLeft {
+		t.Fatal(sessionLeft, err)
+	}
+}

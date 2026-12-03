@@ -114,7 +114,7 @@ func (a *app) currentAdminUser(w http.ResponseWriter, r *http.Request) (user, er
 	digest := sha256.Sum256([]byte(raw))
 	var stored []byte
 	err := a.db.QueryRowContext(r.Context(), `SELECT u.id,u.username,u.password,u.staff,u.superuser,s.password_digest
-		FROM admin_recovery_sessions s JOIN users u ON u.id=s.user_id
+		FROM admin_recovery_sessions s JOIN users u ON u.record_id=s.user_record_id
 		WHERE s.token_hash=$1 AND s.expires>$2 AND u.active AND u.staff AND u.superuser AND u.password<>$3`,
 		digest[:], time.Now().Unix(), providerOnlyPassword).
 		Scan(&u.id, &u.name, &u.password, &u.staff, &u.superuser, &stored)
