@@ -10,6 +10,11 @@ import (
 )
 
 const readAccessPageSize = 20
+const mcpReadServerTimeHeader = "X-Gomar-Server-Time-Ms"
+
+func setMCPReadServerTime(w http.ResponseWriter, now time.Time) {
+	w.Header().Set(mcpReadServerTimeHeader, strconv.FormatInt(now.UnixMilli(), 10))
+}
 
 type ownMCPReadAccess struct {
 	ID        string `json:"id"`
@@ -65,13 +70,13 @@ func (a *app) listOwnMCPReadAccess(w http.ResponseWriter, r *http.Request, u use
 	if err := requireSelectedDocumentOutlet(tx, member, outlet); err != nil {
 		return err
 	}
-	now := a.tokenTime().Unix()
+	now := a.tokenTime()
 	digest := sha256.Sum256([]byte(u.password))
 	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.issued_at,t.expires_at FROM mcp_read_tokens t
 		JOIN users u ON u.id=t.user_id AND u.active=TRUE AND u.password=$6
 		WHERE t.user_id=$1 AND t.entity_id=$2 AND t.outlet_id=$3 AND ($4::bigint=0 OR t.id<$4)
 			AND t.issued_at<=$5 AND t.expires_at>$5 AND t.password_digest=$7
-		ORDER BY t.id DESC LIMIT $8`, u.id, entity, outlet, before, now, u.password, digest[:], readAccessPageSize+1)
+		ORDER BY t.id DESC LIMIT $8`, u.id, entity, outlet, before, now.Unix(), u.password, digest[:], readAccessPageSize+1)
 	if err != nil {
 		return err
 	}
@@ -97,6 +102,7 @@ func (a *app) listOwnMCPReadAccess(w http.ResponseWriter, r *http.Request, u use
 		page.Access = page.Access[:readAccessPageSize]
 		page.BeforeID = page.Access[readAccessPageSize-1].ID
 	}
+	setMCPReadServerTime(w, now)
 	jsonResponse(w, http.StatusOK, page)
 	return nil
 }

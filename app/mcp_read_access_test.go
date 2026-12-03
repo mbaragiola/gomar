@@ -68,6 +68,9 @@ func TestPostgresOwnMCPReadAccessRecoversOnlyCurrentPinnedHandles(t *testing.T) 
 		t.Helper()
 		var c credential
 		r := invoke(router, "POST", "/api/v1/auth/mcp-token", body, cookies, true, "", 201)
+		if r.Header().Get(mcpReadServerTimeHeader) != strconv.FormatInt(now.UnixMilli(), 10) {
+			t.Fatal("credential issue must report the server clock")
+		}
 		if err := json.Unmarshal(r.Body.Bytes(), &c); err != nil || c.ID <= 0 || len(c.Token) != 43 {
 			t.Fatal("synthetic issue shape")
 		}
@@ -94,6 +97,9 @@ func TestPostgresOwnMCPReadAccessRecoversOnlyCurrentPinnedHandles(t *testing.T) 
 		r := invoke(router, "GET", path, "", cookies, false, bearer, want)
 		if r.Header().Get("Cache-Control") != "private, no-store" || r.Header().Get("Vary") != "Cookie" {
 			t.Fatal("missing private cache controls")
+		}
+		if want == http.StatusOK && r.Header().Get(mcpReadServerTimeHeader) != strconv.FormatInt(now.UnixMilli(), 10) {
+			t.Fatal("credential list must report the same clock used to filter")
 		}
 		out := strings.TrimSpace(r.Body.String())
 		for _, secret := range []string{latest.Token, broad.Token, otherActor.Token, mismatch.Token, exp.Token, otherOutlet.Token, "password_digest", "token_hash", "fixture-owner", "outlet_id", "entity_id"} {

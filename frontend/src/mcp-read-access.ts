@@ -15,6 +15,19 @@ function accessInstant(value: unknown): number {
   return Number.isFinite(ms) && new Date(ms).toISOString() === value.replace('Z', '.000Z') ? ms : NaN
 }
 
+export function readAccessServerTime(headers: Headers): number {
+  const value = headers.get('X-Gomar-Server-Time-Ms')
+  if (!value || !/^[1-9]\d{0,15}$/.test(value)) return NaN
+  const ms = Number(value)
+  return Number.isSafeInteger(ms) ? ms : NaN
+}
+
+// Budget from request start so network and parsing can only shorten the UI
+// deadline. The server still decides whether the credential is valid.
+export function readAccessDeadline(expires: number, serverTime: number, started: number): number {
+  return started + (expires - serverTime)
+}
+
 export function ownReadAccessPage(value: unknown, before = '') {
   const page = value as { access?: Record<string, unknown>[]; before_id?: unknown } | null
   const bad = () => new Error('invalid MCP read access list')

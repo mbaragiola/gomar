@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import McpConnect from '../src/components/McpConnect.vue'
 
 const fake = 'X'.repeat(43)
-const response = () => new Response(JSON.stringify({
-  id: 31, token: fake, expires_at: new Date(Date.now() + 900_000).toISOString(),
-}))
-const empty = () => new Response(JSON.stringify({ access: [] }))
+const clockHeader = (serverNow: number) => ({ 'X-Gomar-Server-Time-Ms': String(serverNow) })
+const response = (serverNow = Date.now()) => new Response(JSON.stringify({
+  id: 31, token: fake, expires_at: new Date(serverNow + 900_000).toISOString(),
+}), { headers: clockHeader(serverNow) })
+const empty = (serverNow = Date.now()) => new Response(JSON.stringify({ access: [] }), { headers: clockHeader(serverNow) })
 const attrs = { entity: 2, outlet: 7, outletName: 'Centro de prueba' }
 const button = (panel: ReturnType<typeof mount>, name: string) => panel.findAll('button').find(b => b.text() === name)!
 
@@ -91,14 +92,14 @@ describe('Conectar Claude o Codex', () => {
   })
 
   it('recovers only same-outlet metadata and revokes exactly the row the operator picks', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date('2026-11-01T22:00:00Z'))
     const metadata = { access: [
       { id: '9223372036854775807', issued_at: '2026-11-01T21:56:00Z', expires_at: '2026-11-01T22:01:00Z' },
       { id: '31', issued_at: '2026-11-01T21:55:00Z', expires_at: '2026-11-01T22:05:00Z' },
     ] }
     const fetch = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify(metadata)))
+      .mockResolvedValueOnce(new Response(JSON.stringify(metadata), { headers: clockHeader(Date.now()) }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetch)
     const panel = mount(McpConnect, { props: attrs })
@@ -117,6 +118,35 @@ describe('Conectar Claude o Codex', () => {
     expect(fetch).toHaveBeenLastCalledWith('/api/v1/auth/mcp-token/31', expect.objectContaining({ method: 'DELETE' }))
     expect(panel.text()).toContain('Acceso revocado.')
     expect(panel.text()).not.toContain('Acceso 31')
+    panel.unmount()
+  })
+
+  it.each([-1, 1])('creates, lists and revokes despite a device clock shifted by %s hour', async (direction) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
+    const serverNow = Date.parse('2026-11-01T22:00:00Z')
+    vi.spyOn(Date, 'now').mockReturnValue(serverNow + direction * 3_600_000)
+    const metadata = { access: [
+      { id: '22', issued_at: '2026-11-01T21:56:00Z', expires_at: '2026-11-01T22:01:00Z' },
+    ] }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(metadata), { headers: clockHeader(serverNow) }))
+      .mockResolvedValueOnce(response(serverNow))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    const panel = mount(McpConnect, { props: attrs })
+    await button(panel, 'Conectar Claude o Codex').trigger('click')
+    await flushPromises()
+    expect(panel.text()).toContain('Acceso 22')
+    await button(panel, 'Crear acceso').trigger('click')
+    await flushPromises()
+    expect(button(panel, 'Mostrar una vez')).toBeDefined()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await panel.get('[aria-label="Revocar acceso 22"]').trigger('click')
+    await flushPromises()
+    expect(fetch).toHaveBeenLastCalledWith('/api/v1/auth/mcp-token/22', expect.objectContaining({ method: 'DELETE' }))
+    await vi.advanceTimersByTimeAsync(900_000)
+    expect(button(panel, 'Mostrar una vez')).toBeUndefined()
+    expect(panel.text()).toContain('El acceso venció.')
     panel.unmount()
   })
 

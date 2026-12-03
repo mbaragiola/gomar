@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
-import { ownReadAccessPage } from '../mcp-read-access'
+import { ownReadAccessPage, readAccessDeadline, readAccessServerTime } from '../mcp-read-access'
 import type { ReadAccess } from '../mcp-read-access'
 
 const props = defineProps<{ entity: number; outlet: number; outletName: string; manageOnly?: boolean }>()
@@ -9,7 +9,7 @@ const opened = ref(false)
 const busy = ref(false)
 const notice = ref('')
 const error = ref('')
-const link = ref<{ id: number; expires: number } | null>(null)
+const link = ref<{ id: number; expires: number; deadline: number } | null>(null)
 const available = ref(false)
 const revealed = ref('')
 let secret = ''
@@ -18,7 +18,7 @@ let attempt = 0
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
 let accessTimer: ReturnType<typeof setTimeout> | undefined
 let accessRequest: AbortController | undefined
-const accesses = ref<ReadAccess[]>([])
+const accesses = ref<(ReadAccess & { deadline: number })[]>([])
 const accessCursor = ref('')
 const accessLoading = ref(false)
 const accessError = ref('')
@@ -72,10 +72,10 @@ function clearAccessList() {
 function pruneExpiredAccess() {
   if (accessTimer !== undefined) clearTimeout(accessTimer)
   accessTimer = undefined
-  const now = Date.now()
-  accesses.value = accesses.value.filter(row => row.expires > now)
+  const now = performance.now()
+  accesses.value = accesses.value.filter(row => row.deadline > now)
   if (accesses.value.length) {
-    const next = accesses.value.reduce((end, row) => Math.min(end, row.expires), Number.POSITIVE_INFINITY)
+    const next = accesses.value.reduce((end, row) => Math.min(end, row.deadline), Number.POSITIVE_INFINITY)
     accessTimer = setTimeout(pruneExpiredAccess, Math.min(next - now, 2_147_483_647))
   }
 }
@@ -90,10 +90,15 @@ async function loadAccesses(more = false) {
   try {
     const url = `/entities/${props.entity}/outlets/${props.outlet}/mcp-read-access`
     const where = before ? `${url}?before_id=${before}` : url
-    const raw = await request<unknown>(where, { signal: controller.signal, cache: 'no-store', referrerPolicy: 'no-referrer' })
+    const started = performance.now()
+    let serverTime = NaN
+    const raw = await request<unknown>(where, { signal: controller.signal, cache: 'no-store', referrerPolicy: 'no-referrer' },
+      undefined, headers => { serverTime = readAccessServerTime(headers) })
     if (controller.signal.aborted || !alive || !opened.value) return
     const page = ownReadAccessPage(raw, before)
-    accesses.value = more ? [...accesses.value, ...page.access] : page.access
+    if (!Number.isFinite(serverTime)) throw new Error('missing MCP server clock')
+    const rows = page.access.map(row => ({ ...row, deadline: readAccessDeadline(row.expires, serverTime, started) }))
+    accesses.value = more ? [...accesses.value, ...rows] : rows
     accessCursor.value = page.cursor
     pruneExpiredAccess()
   } catch {
@@ -131,11 +136,13 @@ async function issue() {
   busy.value = true
   notice.value = error.value = ''
   try {
+    const started = performance.now()
+    let serverTime = NaN
     const result = await request<{ id: number; token: string; expires_at: string }>('/auth/mcp-token', {
       method: 'POST',
       cache: 'no-store',
       body: JSON.stringify({ entity_id: props.entity, outlet_id: props.outlet }),
-    })
+    }, undefined, headers => { serverTime = readAccessServerTime(headers) })
     if (!Number.isSafeInteger(result.id) || result.id < 1) throw new Error('unexpected link id')
     // Requests that finish after closing or navigation must not reveal their
     // result. The existing delete endpoint authorizes only the same actor.
@@ -144,17 +151,18 @@ async function issue() {
       return
     }
     const expires = Date.parse(result.expires_at)
-    if (!Number.isFinite(expires) || expires <= Date.now() || !/^[A-Za-z0-9_-]{43}$/.test(result.token)) {
+    const deadline = readAccessDeadline(expires, serverTime, started)
+    if (!Number.isFinite(deadline) || deadline <= performance.now() || !/^[A-Za-z0-9_-]{43}$/.test(result.token)) {
       void invalidate(result.id).catch(() => {})
       throw new Error('unexpected link response')
     }
     secret = result.token
     available.value = true
-    link.value = { id: result.id, expires }
+    link.value = { id: result.id, expires, deadline }
     expiryTimer = setTimeout(() => {
       forgetLink()
       notice.value = 'El acceso venció. Si lo necesitás, podés crear otro.'
-    }, Math.min(expires - Date.now(), 2_147_483_647))
+    }, Math.min(deadline - performance.now(), 2_147_483_647))
   } catch {
     if (alive && opened.value && thisAttempt === attempt) error.value = 'No pude crear el acceso. Probá de nuevo.'
   } finally {
@@ -163,7 +171,7 @@ async function issue() {
 }
 
 async function copy() {
-  if (!secret || !link.value || busy.value || link.value.expires <= Date.now()) return
+  if (!secret || !link.value || busy.value || link.value.deadline <= performance.now()) return
   const thisAttempt = attempt
   busy.value = true
   error.value = ''
@@ -181,7 +189,7 @@ async function copy() {
 }
 
 function reveal() {
-  if (!secret || !link.value || busy.value || link.value.expires <= Date.now()) return
+  if (!secret || !link.value || busy.value || link.value.deadline <= performance.now()) return
   revealed.value = secret
   secret = ''
   available.value = false
@@ -209,7 +217,7 @@ async function revoke() {
 
 async function revokeRecovered(id: string) {
   if (!opened.value || busy.value || revokeAccessID.value ||
-    !accesses.value.some(row => row.id === id && row.expires > Date.now())) return
+    !accesses.value.some(row => row.id === id && row.deadline > performance.now())) return
   revokeAccessID.value = id
   error.value = ''
   const scope = attempt

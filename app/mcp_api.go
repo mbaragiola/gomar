@@ -103,6 +103,7 @@ func (a *app) issueMCPToken(w http.ResponseWriter, r *http.Request, u user) erro
 	if err != nil {
 		return err
 	}
+	setMCPReadServerTime(w, a.tokenTime())
 	jsonResponse(w, http.StatusCreated, result)
 	return nil
 }
