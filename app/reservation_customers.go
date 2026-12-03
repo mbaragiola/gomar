@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/nyaruka/phonenumbers/v2"
 )
@@ -55,8 +56,8 @@ func reserveCustomerContact(ctx context.Context, tx *sql.Tx, outlet int64, reser
 	// A matched number is not proof of ownership. Never overwrite a profile
 	// or return a match result. Concurrent requests in different branches
 	// converge on one customer under the organization-scoped unique key.
-	if _, err := tx.ExecContext(ctx, `INSERT INTO reservation_customers(entity_id,phone_e164) VALUES($1,$2)
-		ON CONFLICT(entity_id,phone_e164) DO NOTHING`, entity, phone); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO reservation_customers(id,entity_id,phone_e164) VALUES($1,$2,$3)
+		ON CONFLICT(entity_id,phone_e164) DO NOTHING`, newRecordUUIDv7(time.Now()), entity, phone); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO reservation_private_contacts(reservation_id,outlet_id,entity_id,customer_id,note)

@@ -206,7 +206,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 	invoke(request("POST", document+"/review", `{"motivo":"Segundo envío","expected_revision":1}`), true, 409)
 	stage := invoke(nativeDocumentUpload(t, e+"/outlets/724002/intake", "synthetic-stage.png", png), true, 201)
 	var receipt intakeReceipt
-	if err := json.Unmarshal(stage.Body.Bytes(), &receipt); err != nil || receipt.ID == "" {
+	if err := json.Unmarshal(stage.Body.Bytes(), &receipt); err != nil || len(receipt.ID) != 36 || receipt.ID[14] != '7' {
 		t.Fatal(receipt, err)
 	}
 	stagedURL := e + "/intake/" + receipt.ID
@@ -317,7 +317,7 @@ func TestPostgresDocumentsPrivateAttachmentAndIntake(t *testing.T) {
 
 	if _, err := db.ExecContext(ctx, `INSERT INTO intake_operations
 		(id,entity_id,outlet_id,user_id,status,mime_type,size,digest,storage_name,created_at,expires_at)
-		SELECT id,724002,724002,$1,'expired','image/png',1,repeat('0',64),'intake-'||id,1,2 FROM (
+		SELECT id::uuid,724002,724002,$1,'expired','image/png',1,repeat('0',64),'intake-'||id,1,2 FROM (
 		 SELECT '00001111-0000-4000-8000-'||lpad(i::text,12,'0') AS id FROM generate_series(1,$2::int) i
 		) rows`, actor, intakeEntityFiles-1); err != nil {
 		t.Fatal(err)

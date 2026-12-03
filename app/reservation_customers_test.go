@@ -65,6 +65,11 @@ func TestPostgresReservationCustomerContacts(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `UPDATE reservation_venues SET collect_contact=TRUE WHERE outlet_id IN (7701,7702,7703)`); err != nil {
 		t.Fatal(err)
 	}
+	const legacyCustomer = "01234567-89ab-4cde-8123-456789abcdef"
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_customers(id,entity_id,phone_e164)
+		VALUES($1,7702,'+5491123456789')`, legacyCustomer); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
 	a := &app{db: db, reservationContacts: true}
 	mux := http.NewServeMux()
@@ -128,6 +133,13 @@ func TestPostgresReservationCustomerContacts(t *testing.T) {
  (SELECT count(DISTINCT note) FROM reservation_private_contacts)`).Scan(&customers, &contacts, &linked, &requestNames, &distinctNotes)
 	if err != nil || customers != 2 || contacts != 3 || linked != 1 || requestNames != 3 || distinctNotes != 3 {
 		t.Fatal(customers, contacts, linked, requestNames, distinctNotes, err)
+	}
+	var newCustomer, reusedCustomer string
+	err = db.QueryRowContext(ctx, `SELECT
+		(SELECT id::text FROM reservation_customers WHERE entity_id=7701),
+		(SELECT customer_id::text FROM reservation_private_contacts WHERE entity_id=7702)`).Scan(&newCustomer, &reusedCustomer)
+	if err != nil || len(newCustomer) != 36 || newCustomer[14] != '7' || reusedCustomer != legacyCustomer {
+		t.Fatal(newCustomer, reusedCustomer, err)
 	}
 	_, err = db.ExecContext(ctx, `UPDATE reservation_private_contacts SET customer_id=(SELECT id FROM reservation_customers WHERE entity_id=7702) WHERE outlet_id=7701`)
 	if reservationConstraintCode(err) != "23503" {

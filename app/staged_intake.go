@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -43,15 +42,6 @@ type intakeReceipt struct {
 	Size   int64  `json:"tamano"`
 	Pages  int    `json:"paginas"`
 	Expiry string `json:"vence"`
-}
-
-func newIntakeID() string {
-	var raw [16]byte
-	rand.Read(raw[:])
-	raw[6] = (raw[6] & 0x0f) | 0x40
-	raw[8] = (raw[8] & 0x3f) | 0x80
-	v := hex.EncodeToString(raw[:])
-	return v[:8] + "-" + v[8:12] + "-" + v[12:16] + "-" + v[16:20] + "-" + v[20:]
 }
 
 func intakeUUID(input string) string {
@@ -177,7 +167,7 @@ func (a *app) uploadStagedIntake(w http.ResponseWriter, r *http.Request, u user)
 	if err := requireIntakeCapacity(r.Context(), tx, m.ID, meta.Size); err != nil {
 		return err
 	}
-	id := newIntakeID()
+	id := newRecordUUIDv7(time.Now())
 	name := intakeStorage(id)
 	file, err := a.privateRoot.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
