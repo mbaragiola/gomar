@@ -8,7 +8,7 @@ import { isReconciliationCloseHandoff } from './reconciliation-close-handoff'
 import PayableEligibilityHandoff from './components/PayableEligibilityHandoff.vue'
 import { isPayableEligibilityHandoff } from './payable-eligibility-handoff'
 import { APP_THEME, appTheme } from './theme'
-import { APP_INSTALL, appInstall } from './appInstall'
+import { addStaffManifest } from './appInstall'
 import './style.css'
 
 const address = () => ({
@@ -33,7 +33,7 @@ const Root = defineComponent(() => () => {
   return path === '/pos' ? h(PosRoute, { hash, search, emptyQuery }) : h(App)
 })
 
+addStaffManifest(window)
 createApp(Root)
   .provide(APP_THEME, appTheme(window))
-  .provide(APP_INSTALL, appInstall(window))
   .mount('#app')

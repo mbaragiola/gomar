@@ -288,6 +288,7 @@ a { color: var(--accent); }
 .mcp-connect details { line-height: 1.5; }
 .mcp-connect details p { margin-block-start: .65rem; }
 .mcp-connect-secret { overflow-wrap: anywhere; padding: .75rem; background: var(--panel); border: 1px solid var(--line); }
+.mcp-connect pre { white-space: pre-wrap; }
 
 .proposal-body {
   min-width: 0;

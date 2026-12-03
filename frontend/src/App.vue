@@ -14,7 +14,6 @@ import McpStockReceiptProposals from './components/McpStockReceiptProposals.vue'
 import McpWikiEditProposals from './components/McpWikiEditProposals.vue'
 import McpWikiProposals from './components/McpWikiProposals.vue'
 import McpConnect from './components/McpConnect.vue'
-import InstallApp from './components/InstallApp.vue'
 import StockPanel from './components/StockPanel.vue'
 import DeliveryInbox from './components/DeliveryInbox.vue'
 import KnowledgePanel from './components/KnowledgePanel.vue'
@@ -1685,7 +1684,7 @@ onBeforeUnmount(() => {
 
   <main v-else-if="!authenticated" class="login-page">
     <section class="login-card">
-      <div class="appearance-toolbar"><ThemeSelect /><InstallApp /></div>
+      <div class="appearance-toolbar"><ThemeSelect /></div>
       <div class="brand-mark">G</div>
       <p class="eyebrow">GOMAR</p>
       <h1>Registro de compras</h1>
@@ -1708,7 +1707,7 @@ onBeforeUnmount(() => {
   <div v-else class="app-shell">
     <header class="topbar">
       <div><span class="brand-mark small">G</span><strong>Gomar</strong></div>
-      <div class="session"><span>{{ username }}</span><ThemeSelect /><InstallApp /><button class="text-button" @click="signOut">Cerrar sesión</button></div>
+      <div class="session"><span>{{ username }}</span><ThemeSelect /><button class="text-button" @click="signOut">Cerrar sesión</button></div>
     </header>
 
     <main class="workspace">

@@ -30,6 +30,12 @@ describe('Conectar Claude o Codex', () => {
     expect(fetch).not.toHaveBeenCalled()
     await button(panel, 'Conectar Claude o Codex').trigger('click')
     expect(panel.text()).toContain('Centro de prueba')
+    const commands = panel.findAll('pre code').map(code => code.text())
+    const tokenFile = `"$HOME/.config/gomar/${window.location.host}/gomar-2-7/read.token"`
+    const launch = `"$HOME/.local/bin/gomar-mcp" --origin "${window.location.origin}" --token-file ${tokenFile}`
+    expect(commands[1]).toContain(tokenFile)
+    expect(commands[2]).toBe(`codex mcp add gomar-2-7 -- ${launch}`)
+    expect(commands[3]).toBe(`claude mcp add --transport stdio --scope user gomar-2-7 -- ${launch}`)
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/v1/entities/2/outlets/7/mcp-read-access', expect.objectContaining({
       credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer',
     }))

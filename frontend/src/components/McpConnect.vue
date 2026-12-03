@@ -24,6 +24,17 @@ const accessLoading = ref(false)
 const accessError = ref('')
 const revokeAccessID = ref('')
 const recoveryRows = computed(() => accesses.value.filter(row => row.id !== String(link.value?.id)))
+const clientInstall = 'mkdir -p "$HOME/.local/bin" && GOBIN="$HOME/.local/bin" go install github.com/mbaragiola/gomar/app/cmd/gomar-mcp@df5a2df6e47040499044a305390129e9bb340f6e'
+const connection = computed(() => {
+  const name = `gomar-${props.entity}-${props.outlet}`
+  const tokenFile = `"$HOME/.config/gomar/${window.location.host}/${name}/read.token"`
+  const launch = `"$HOME/.local/bin/gomar-mcp" --origin "${window.location.origin}" --token-file ${tokenFile}`
+  return {
+    saveKey: `bash -c 'umask 077; mkdir -p "$(dirname "$1")" && IFS= read -rsp "Pegá la clave y presioná Enter: " key && printf "\\n" && file=$(mktemp "$1.XXXXXXXX") && printf "%s\\n" "$key" > "$file" && mv -f "$file" "$1"' bash ${tokenFile}`,
+    codex: `codex mcp add ${name} -- ${launch}`,
+    claude: `claude mcp add --transport stdio --scope user ${name} -- ${launch}`,
+  }
+})
 
 const timeLabel = (ms: number) => new Intl.DateTimeFormat('es-AR', {
   hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
@@ -246,6 +257,25 @@ onBeforeUnmount(() => {
     <p v-else>El acceso vence en 15 minutos.</p>
     <p>Si cerrás el panel o cambiás de local, la clave se oculta y no se puede volver a mostrar. Si todavía no venció, podés volver a este local y revocar el acceso desde tu cuenta.</p>
 
+    <details>
+      <summary>Comandos para este local</summary>
+      <ol>
+        <li>En Linux o macOS, con Go 1.27 o posterior, instalá el conector una vez.
+          <pre class="mcp-connect-secret"><code>{{ clientInstall }}</code></pre>
+        </li>
+        <li>Elegí <strong>Crear acceso</strong> y <strong>Copiar clave</strong>. Ejecutá este comando y pegá la clave sólo cuando la terminal te la pida.
+          <pre class="mcp-connect-secret"><code>{{ connection.saveKey }}</code></pre>
+        </li>
+        <li>Ejecutá el comando de tu cliente y abrí una sesión nueva.
+          <p><strong>Codex</strong></p>
+          <pre class="mcp-connect-secret"><code>{{ connection.codex }}</code></pre>
+          <p><strong>Claude Code</strong></p>
+          <pre class="mcp-connect-secret"><code>{{ connection.claude }}</code></pre>
+        </li>
+      </ol>
+      <p>Probá «¿A qué local tengo acceso en Gomar?». Cuando venza la clave, creá otra y repetí el paso 2. Reiniciá la sesión del cliente para que lea el archivo actualizado.</p>
+    </details>
+
     <div class="gomar-feature-actions">
       <button v-if="!link" class="primary" type="button" :disabled="busy || !!revokeAccessID" @click="issue">Crear acceso</button>
       <template v-if="available">
@@ -272,10 +302,5 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <details>
-      <summary>Cómo usar la clave</summary>
-      <p>Guardala sola en un archivo privado de tu equipo (permiso 0600). No la pegues en chats ni en comandos.</p>
-      <p>En tu cliente, configurá <code>gomar-mcp</code> con el origen de este Gomar y la ruta absoluta al archivo, usando <code>--origin</code> y <code>--token-file</code>. Cuando venza, generá otra clave y reemplazá el contenido del archivo.</p>
-    </details>
   </section>
 </template>
