@@ -100,7 +100,7 @@ def purchase_checks(call, page, reader, origin, scope):
     expect(page.get_by_text("Comprobante 11 · Local 1", exact=True)).to_be_visible()
     assert "qa-private" not in page.locator("body").inner_text()
     page.get_by_role("link", name="Ir a Gomar").click()
-    page.get_by_label("Entidad", exact=True).select_option("1")
+    page.get_by_label("Razón social", exact=True).select_option("1")
     page.get_by_label("Local", exact=True).select_option("1")
     finder = page.locator("details.document-reference-finder")
     finder.get_by_text("Buscar por referencia impresa", exact=True).click()

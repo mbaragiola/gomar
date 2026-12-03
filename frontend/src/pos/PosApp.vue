@@ -801,7 +801,7 @@ onUnmounted(() => {
       <p>Usá un dispositivo de confianza y esta misma pestaña. Bloqueá la caja antes de compartir el equipo.</p>
       <p v-if="verifying">Verificando cuenta…</p>
       <template v-else-if="auth && online">
-        <label>Entidad
+        <label>Razón social
           <select v-model="entity" :disabled="changing || !!target" @change="selectEntity()">
             <option v-for="item in entities" :key="item.id" :value="item.id">{{ item.nombre }}</option>
           </select>

@@ -127,7 +127,7 @@ def login(browser, username, mobile=False, allow_pos_worker=False):
     page.get_by_label("Usuario").fill(username)
     page.get_by_label("Contraseña").fill(password)
     page.get_by_role("button", name="Ingresar", exact=True).click()
-    page.get_by_label("Entidad", exact=True).select_option("1")
+    page.get_by_label("Razón social", exact=True).select_option("1")
     page.get_by_label("Local", exact=True).select_option("1")
     return page
 
@@ -295,6 +295,11 @@ def journey(chromium):
     original_purchases = purchase_snapshot(psql) if with_purchases else None
     original_treasury = treasury_snapshot(psql) if with_purchases else None
     with connection(read, rename, minimum) as call:
+        entities = call("gomar_list_entities", {})["entities"]
+        assert [(item["id"], item["name"]) for item in entities] == [(1, "QA negocio")]
+        outlets = call("gomar_list_outlets", {"entity_id": 1})["outlets"]
+        assert [(item["id"], item["name"]) for item in outlets] == [(1, "QA Centro")]
+        call("gomar_list_outlets", {"entity_id": 2}, denied=True)
         readback(call, old_name, 1, 1)
         rename_id = pending(call, rename_tool, "rename", rename_input, 1)
         reject_id = pending(call, minimum_tool, "minimum_change", min_input, 2)
@@ -408,7 +413,7 @@ def barcode_journey(browser):
     owner.get_by_role("button", name="Guardar código de barras").click()
     expect(owner.get_by_text("Código de barras guardado.", exact=True)).to_be_visible()
     owner.goto(origin)
-    owner.get_by_label("Entidad", exact=True).select_option("1")
+    owner.get_by_label("Razón social", exact=True).select_option("1")
     owner.get_by_label("Local", exact=True).select_option("1")
     read, _ = issue(owner, "barcode-read")
     key, _ = issue(owner, "barcode-proposal", "pos_product_barcode_change")

@@ -32,8 +32,8 @@ func AddReadTool[I, O any](server *mcp.Server, name, description string, query f
 
 // AddDiscoveryTools registers the common business and outlet discoveries.
 func AddDiscoveryTools(server *mcp.Server, client *mcpclient.Client) {
-	AddReadTool(server, "gomar_list_entities", "Lista sólo las empresas a las que tenés acceso mediante esta conexión.", func(ctx context.Context, _ noArgs) (mcpclient.Entities, error) { return client.Entities(ctx) })
-	AddReadTool(server, "gomar_list_outlets", "Lista las sucursales activas y autorizadas de una empresa. Usá el UUID o el ID numérico de gomar_list_entities.", func(ctx context.Context, in discoveryEntityArgs) (mcpclient.Outlets, error) {
+	AddReadTool(server, "gomar_list_entities", "Lista las razones sociales de las empresas a las que tenés acceso mediante esta conexión.", func(ctx context.Context, _ noArgs) (mcpclient.Entities, error) { return client.Entities(ctx) })
+	AddReadTool(server, "gomar_list_outlets", "Lista los nombres de los locales activos y autorizados de una empresa. Usá el UUID o el ID numérico de gomar_list_entities.", func(ctx context.Context, in discoveryEntityArgs) (mcpclient.Outlets, error) {
 		if in.EntityUUID != "" {
 			if in.EntityID != 0 {
 				return mcpclient.Outlets{}, errors.New("indicá solo entity_uuid o entity_id")

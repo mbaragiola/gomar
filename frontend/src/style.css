@@ -304,6 +304,7 @@ a { color: var(--accent); }
 /* Staff workspace navigation is separate from feature controls. */
 .staff-entry { padding: .9rem 1rem; margin-bottom: .75rem; }
 .staff-entry > summary { font-weight: 650; cursor: pointer; }
+.staff-entry-label { margin: .75rem 0 0; color: var(--control-label); font-size: .85rem; font-weight: 650; }
 .staff-entry-list { display: flex; flex-wrap: wrap; gap: .45rem; padding: 0; margin: .55rem 0 0; list-style: none; }
 .staff-entry-list button { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }
 .staff-entry-list button[aria-current="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
