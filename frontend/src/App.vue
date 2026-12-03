@@ -1719,7 +1719,8 @@ onBeforeUnmount(() => {
       </section>
       <details v-if="!workspaceDenied && entities.length" class="card staff-entry" open>
         <summary>Mis negocios y locales</summary>
-        <ul class="staff-entry-list" aria-label="Negocios autorizados">
+        <h2 id="staff-legal-names" class="staff-entry-label">Razones sociales</h2>
+        <ul class="staff-entry-list" aria-labelledby="staff-legal-names">
           <li v-for="entity in entities" :key="entity.id">
             <button
               type="button" class="secondary" :aria-current="entity.id === selectedEntityId ? 'true' : undefined"
@@ -1727,7 +1728,8 @@ onBeforeUnmount(() => {
             >{{ entity.nombre }}</button>
           </li>
         </ul>
-        <ul v-if="outlets.length" class="staff-entry-list" aria-label="Locales autorizados del negocio seleccionado">
+        <h2 v-if="outlets.length" id="staff-outlet-names" class="staff-entry-label">Locales comerciales</h2>
+        <ul v-if="outlets.length" class="staff-entry-list" aria-labelledby="staff-outlet-names">
           <li v-for="outlet in outlets" :key="outlet.id">
             <button
               type="button" class="secondary" :aria-current="outlet.id === selectedOutletId ? 'true' : undefined"
@@ -1738,8 +1740,8 @@ onBeforeUnmount(() => {
         <p v-else-if="currentEntity" class="muted">No tenés locales asignados en este negocio.</p>
       </details>
       <section v-if="!workspaceDenied && entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
-        <label>Entidad
-          <select v-model="selectedEntityId" aria-label="Entidad" @change="changeEntity">
+        <label>Razón social
+          <select v-model="selectedEntityId" aria-label="Razón social" @change="changeEntity">
             <option v-for="entity in entities" :key="entity.id" :value="entity.id">{{ entity.nombre }}</option>
           </select>
         </label>
