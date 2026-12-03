@@ -374,3 +374,7 @@ a { color: var(--accent); }
   .pos-workspace .pos-prebill-paper h2 { margin: 0 0 .3rem; font-size: 13pt; }
   .pos-workspace .pos-prebill-lines li { break-inside: avoid; }
 }
+
+.staff-integrations { display: flex; gap: .45rem; margin-top: .65rem; }
+.staff-integration { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--panel); font-weight: 600; }
+.staff-integration:hover, .staff-integration[aria-current="page"] { background: var(--passive); color: var(--accent); }

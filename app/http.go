@@ -21,6 +21,7 @@ import (
 )
 
 type app struct {
+	enableMCPRemote     bool
 	reservationContacts bool
 	db                  *sql.DB
 	providerAuth        *hostedProviderAuth
@@ -300,6 +301,7 @@ func (a *app) composeRoutes(observe func(method, pattern string)) http.Handler {
 	a.registerDelivery(addAPI)
 	a.registerStock(addAPI, a.enablePOS && a.enableStock)
 	a.registerMCP(addAPI)
+	a.registerRemoteMCP(handle, addAPI, mux)
 	a.registerTenantSalesExport(addAPI)
 	a.registerProviderLogin(addAPI)
 	a.registerMCPWikiProposals(addAPI)

@@ -253,7 +253,7 @@ def readback(call, name, revision, minimum):
 
 
 def review_panel(page):
-    page.get_by_role("button", name="Chat y propuestas", exact=True).click()
+    page.get_by_role("button", name="Integraciones", exact=True).click()
     page.get_by_role("button", name="Sesiones de propuestas", exact=True).click()
     return page.get_by_role("region", name="Sesiones de propuestas")
 

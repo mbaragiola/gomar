@@ -16,7 +16,7 @@ const other = { id: 1, nombre: 'Otro comercio de la cuenta', cuit: '00000000001'
   rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] }
 const chosen = { id: 7, uuid: businessUUID, nombre: 'Comercio Dos', cuit: '00000000002',
   rol: 'administration', rol_nombre: 'Administración',
-  capacidades: ['read_business_data', 'sell_pos', 'record_supplier_payments', 'reconcile_financial_data'] }
+  capacidades: ['read_business_data', 'sell_pos', 'record_supplier_payments', 'reconcile_financial_data', 'mcp_read', 'mcp_remote'] }
 
 async function journey(browser, device, denied, useUUID) {
   const original = '/?' + (useUUID ? uuidQuery : 'entidad=7&local=42')
@@ -61,6 +61,7 @@ async function journey(browser, device, denied, useUUID) {
       assert.equal(req.headers()['x-csrftoken'], 'synthetic-token')
       return json({ authorization_url: google })
     }
+    if (u.pathname === '/api/v1/auth/mcp-remote-consent') return route.fulfill({ status: 204 })
     if (u.pathname === '/api/v1/entities') return json(denied ? [other] : [other, chosen])
     if (u.pathname === '/api/v1/entities/1/outlets') return json([{ id: 10, nombre: 'Sucursal Uno' }])
     if (u.pathname === '/api/v1/entities/7/outlets' || u.pathname === `/api/v1/entities/${businessUUID}/outlets`) {
@@ -89,6 +90,7 @@ async function journey(browser, device, denied, useUUID) {
       assert.equal(await page.getByText(chosen.nombre,{ exact: true }).count(), 0)
       assert.equal(await page.getByText(other.nombre,{ exact: true }).count(), 0)
       assert.equal(await page.getByRole('link',{ name:'Caja', exact:true }).count(),0)
+      assert.equal(await page.getByRole('navigation', { name: 'Conectar asistentes' }).count(), 0)
       assert.ok(!paths.some(s => s.includes('/entities/')))
     } else {
       const caja = page.getByRole('link',{ name:'Caja', exact:true })
@@ -102,6 +104,13 @@ async function journey(browser, device, denied, useUUID) {
       assert.equal(await page.getByLabel('Razón social', { exact: true }).locator('option:checked').textContent(), chosen.nombre)
       assert.equal(await page.getByLabel('Local', { exact: true }).locator('option:checked').textContent(), 'Cocina de prueba')
       assert.ok(!paths.some(s => s.includes('/entities/1/')))
+      const integrations = page.getByRole('navigation', { name: 'Conectar asistentes' })
+      await integrations.getByRole('button', { name: 'Claude', exact: true }).click()
+      await page.getByRole('heading', { name: 'Conectar Claude Code' }).waitFor()
+      assert.match(await page.locator('pre code').textContent(), /^claude mcp add .*https:\/\/product\.gomar\.test\/mcp.* && claude mcp login turnate$/)
+      await integrations.getByRole('button', { name: 'Codex', exact: true }).click()
+      await page.getByRole('heading', { name: 'Conectar Codex' }).waitFor()
+      assert.match(await page.locator('pre code').textContent(), /^codex mcp add .*https:\/\/product\.gomar\.test\/mcp.* --oauth-client-id turnate-codex$/)
       await caja.click()
       await page.waitForURL(product + pos)
       await page.locator('select option').filter({hasText:'Cocina de prueba'}).waitFor({state:'attached'})

@@ -205,6 +205,9 @@ func (a *app) entities(w http.ResponseWriter, r *http.Request, u user) error {
 		}
 		if a.enableMCP && slices.Contains(entry.Capabilities, "read_business_data") {
 			entry.Capabilities = append(slices.Clone(entry.Capabilities), "mcp_read")
+			if a.enableMCPRemote && !u.employee {
+				entry.Capabilities = append(entry.Capabilities, "mcp_remote")
+			}
 			slices.Sort(entry.Capabilities)
 		}
 		if a.enableMCPWikiProposals && entry.Role == "administration" {

@@ -1,4 +1,4 @@
-package main
+package gomarmcp
 
 import (
 	"context"
@@ -29,12 +29,12 @@ type payablePageArgs struct {
 }
 
 type payablePreflightArgs struct {
-	outletArgs
+	OutletArgs
 	DocumentID int64 `json:"document_id" jsonschema:"ID de un comprobante de esta sucursal."`
 }
 
 type payableDetailArgs struct {
-	outletArgs
+	OutletArgs
 	PayableID int64 `json:"payable_id" jsonschema:"ID de gomar_list_payables."`
 }
 type payableMovementArgs struct {
@@ -42,7 +42,7 @@ type payableMovementArgs struct {
 	Cursor *string `json:"cursor,omitempty" jsonschema:"next_cursor de la página anterior de esta misma cuenta; omitilo al empezar."`
 }
 type recordedPaymentArgs struct {
-	outletArgs
+	OutletArgs
 	PaymentID int64 `json:"payment_id" jsonschema:"ID de gomar_list_recorded_payments."`
 }
 type stockMovementDetailArgs struct {

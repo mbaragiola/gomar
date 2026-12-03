@@ -51,7 +51,7 @@ describe('Conectar Claude o Codex', () => {
     expect(clipboard).toHaveBeenCalledExactlyOnceWith(fake)
     expect(button(panel, 'Copiar clave')).toBeUndefined()
     expect(button(panel, 'Mostrar una vez')).toBeUndefined()
-    await button(panel, 'Cerrar conexión').trigger('click')
+    await button(panel, 'Cerrar accesos').trigger('click')
     await button(panel, 'Conectar Claude o Codex').trigger('click')
     expect(panel.text()).not.toContain(fake)
     await button(panel, 'Revocar acceso').trigger('click')

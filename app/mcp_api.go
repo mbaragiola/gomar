@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -100,49 +99,64 @@ func (a *app) issueMCPToken(w http.ResponseWriter, r *http.Request, u user) erro
 	if input.Entity <= 0 || input.Outlet != nil && *input.Outlet <= 0 {
 		return badInput
 	}
-	ctx := r.Context()
+	result, err := a.createReadCredential(r.Context(), u, input.Entity, input.Outlet, newProviderRandom())
+	if err != nil {
+		return err
+	}
+	jsonResponse(w, http.StatusCreated, result)
+	return nil
+}
+
+type readCredential struct {
+	ID        int64  `json:"id"`
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+func (a *app) createReadCredential(ctx context.Context, u user, entity int64, outlet *int64, token string) (readCredential, error) {
 	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return err
+		return readCredential{}, err
 	}
 	defer tx.Rollback()
-	m, err := scopedMembership(tx, u.id, input.Entity, mcpReadCapability)
+	m, err := scopedMembership(tx, u.id, entity, mcpReadCapability)
 	if err != nil {
-		return err
+		return readCredential{}, err
 	}
 	if err := lockPostgresEntity(ctx, tx, m.ID); errors.Is(err, sql.ErrNoRows) {
-		return missingEntity
+		return readCredential{}, missingEntity
 	} else if err != nil {
-		return err
+		return readCredential{}, err
 	}
-	m, err = scopedMembership(tx, u.id, input.Entity, mcpReadCapability)
+	m, err = scopedMembership(tx, u.id, entity, mcpReadCapability)
 	if err != nil {
-		return err
+		return readCredential{}, err
 	}
-	if input.Outlet != nil {
-		if err := requireSelectedDocumentOutlet(tx, m, *input.Outlet); err != nil {
-			return err
+	if outlet != nil {
+		if err := requireSelectedDocumentOutlet(tx, m, *outlet); err != nil {
+			return readCredential{}, err
 		}
 	}
 	now := a.tokenTime()
 	if err := requireMCPReadKeyCapacity(ctx, tx, m.ID, u.id, now.Unix()); err != nil {
-		return err
+		return readCredential{}, err
 	}
 	expiry := now.Add(mcpTokenLifetime)
-	raw := make([]byte, 32)
-	rand.Read(raw)
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return readCredential{}, err
+	}
 	sum := sha256.Sum256(raw)
 	password := sha256.Sum256([]byte(u.password))
 	var id int64
 	if err := tx.QueryRowContext(ctx, `INSERT INTO mcp_read_tokens(user_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,record_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, u.id, input.Entity, input.Outlet, sum[:], password[:], now.Unix(), expiry.Unix(), newRecordUUIDv7(now)).Scan(&id); err != nil {
-		return err
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, u.id, entity, outlet, sum[:], password[:], now.Unix(), expiry.Unix(), newRecordUUIDv7(now)).Scan(&id); err != nil {
+		return readCredential{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return readCredential{}, err
 	}
-	jsonResponse(w, http.StatusCreated, map[string]any{"id": id, "token": base64.RawURLEncoding.EncodeToString(raw), "expires_at": expiry.UTC().Format(time.RFC3339)})
-	return nil
+	return readCredential{ID: id, Token: token, ExpiresAt: expiry.UTC().Format(time.RFC3339)}, nil
 }
 
 func (a *app) revokeMCPToken(w http.ResponseWriter, r *http.Request, u user) error {

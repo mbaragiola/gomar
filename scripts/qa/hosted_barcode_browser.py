@@ -78,7 +78,7 @@ def save(page, manager, authority, scope, notation, allowed=True):
 def prepare_review(page, scope, proposal):
     page.goto(origin)
     select_scope(page, scope)
-    page.get_by_role("button", name="Chat y propuestas", exact=True).click()
+    page.get_by_role("button", name="Integraciones", exact=True).click()
     page.get_by_role("button", name="Sesiones de propuestas", exact=True).click()
     panel = page.get_by_role("region", name="Sesiones de propuestas", exact=True)
     panel.get_by_role("button", name="Actualizar sesiones y propuestas", exact=True).click()

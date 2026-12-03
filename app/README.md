@@ -212,6 +212,20 @@ a failed startup.
 
 ## Staff MCP connection
 
+On a hosted instance with `-enable-mcp` and `-enable-mcp-remote`, click
+**Claude** or **Codex** above the workspace tasks. Copy the displayed command
+into your terminal. The client opens the browser, where you sign in to Gomar
+and approve access to the selected branch. The hosted connection uses
+Streamable HTTP and the client handles OAuth. A user needs the chosen client
+on their computer. Gomar's hosted app runs the MCP server.
+
+Hosted reads keep the branch scope and the 15-minute expiry of the local
+connection. Use **Administrar accesos** in the same workspace to revoke a
+connection. To sign in again with Claude Code, run `claude mcp login turnate`.
+In Codex, rerun the displayed registration command.
+
+### Local stdio and proposal connections
+
 Use the packaged `bin/gomar-mcp` built with the app, not the synthetic preview
 at the repository root. Start the app with `-enable-mcp`. Other app features,
 such as POS sales, need their own flags and current permissions.
@@ -224,7 +238,7 @@ also invalidates the associated access. Configure Codex or Claude Code to run
 `bin/gomar-mcp` over stdio with `--origin` set to the HTTPS app origin (or an
 exact numeric loopback test origin) and `--token-file` set to the absolute path
 of a private mode-0600 file containing the credential.
-To get the commands for your selected outlet, open **Chat y propuestas**,
+For an instance without hosted MCP, open **Integraciones**,
 choose **Conectar Claude o Codex** and expand **Comandos para este local**.
 The commands install the public client on Linux or macOS, store the key in a
 private file, and register the connection in Codex or Claude Code. When the key
