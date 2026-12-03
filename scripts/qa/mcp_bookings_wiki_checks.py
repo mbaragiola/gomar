@@ -27,12 +27,12 @@ INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,sta
  SELECT id::uuid,outlet,start_at,'qa-booking-hidden-synthetic',4,'pending','2026-11-01T00:00:00Z'
  FROM reservation_slots JOIN (VALUES
  (1,'{reference}'),(2,'{foreign}')) AS hints(outlet,id) ON outlet_id=outlet;
-INSERT INTO knowledge_articles(id,outlet_id,title,body,search_text,version,created_at,updated_at) VALUES
- (1,1,'QA Apertura','{wiki_body}','qa apertura',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z'),
- (2,2,'QA Apertura Norte','qa-booking-hidden-wiki','qa apertura norte',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z');
+INSERT INTO knowledge_articles(legacy_id,id,outlet_id,title,body,search_text,version,created_at,updated_at) VALUES
+ (1,gomar.legacy_record_uuid('knowledge_articles',1),1,'QA Apertura','{wiki_body}','qa apertura',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z'),
+ (2,gomar.legacy_record_uuid('knowledge_articles',2),2,'QA Apertura Norte','qa-booking-hidden-wiki','qa apertura norte',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z');
 INSERT INTO knowledge_article_versions(article_id,version,actor_id,recorded_at)
- SELECT article,1,id,'2026-11-01T00:00:00Z' FROM users CROSS JOIN (VALUES (1),(2)) AS rows(article)
- WHERE username='qa-admin';
+ SELECT a.id,1,u.id,'2026-11-01T00:00:00Z' FROM users u CROSS JOIN knowledge_articles a
+ WHERE u.username='qa-admin' AND a.legacy_id IN (1,2);
 COMMIT;
 """)
 

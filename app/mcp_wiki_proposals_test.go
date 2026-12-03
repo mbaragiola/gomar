@@ -212,8 +212,11 @@ func TestPostgresWikiProposalApprovalAndCredentialBoundaries(t *testing.T) {
 		t.Fatal(d)
 	}
 	var actor int64
-	if err := db.QueryRowContext(ctx, "SELECT actor_id FROM knowledge_article_versions WHERE article_id=$1 AND version=1", *d.ArticleID).Scan(&actor); err != nil || actor != 1 {
-		t.Fatal(actor, err)
+	var articleUUID string
+	if err := db.QueryRowContext(ctx, `SELECT v.actor_id,a.id::text FROM knowledge_article_versions v JOIN knowledge_articles a ON a.id=v.article_id
+		WHERE a.legacy_id=$1 AND v.version=1`, *d.ArticleID).Scan(&actor, &articleUUID); err != nil || actor != 1 ||
+		len(articleUUID) != 36 || articleUUID[14] != '7' {
+		t.Fatal(actor, articleUUID, err)
 	}
 	if r := post(token.Token, 1, "Fixture draft", "synthetic text ", 200); r.Status != "approved" || r.ArticleID != nil {
 		t.Fatal(r)
@@ -229,7 +232,7 @@ func TestPostgresWikiProposalApprovalAndCredentialBoundaries(t *testing.T) {
 
 	atomic := post(token.Token, 20, "Rollback fixture", "synthetic text", 201)
 	preview := detail(atomic.ID, maker, 200)
-	if _, err := db.ExecContext(ctx, "ALTER TABLE knowledge_article_versions ADD CONSTRAINT test_version_failure CHECK (article_id<0) NOT VALID"); err != nil {
+	if _, err := db.ExecContext(ctx, "ALTER TABLE knowledge_article_versions ADD CONSTRAINT test_version_failure CHECK (FALSE) NOT VALID"); err != nil {
 		t.Fatal(err)
 	}
 	decision(atomic.ID, "approve", preview.Digest, true, 500)

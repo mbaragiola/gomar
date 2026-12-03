@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -51,7 +52,8 @@ func TestWikiEditTypedProposal(t *testing.T) {
 
 func TestPostgresWikiEditProposalAdapter(t *testing.T) {
 	ctx, db := testPostgresDB(t)
-	if err := migratePostgres(ctx, db); err != nil {
+	previous := slices.Index(postgresMigrationNames, "057_knowledge_article_uuid.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
 		t.Fatal(err)
 	}
 	const password = "synthetic-wiki-edit-test"
@@ -72,6 +74,9 @@ func TestPostgresWikiEditProposalAdapter(t *testing.T) {
 		INSERT INTO knowledge_articles(id,outlet_id,title,body,search_text,version,created_at,updated_at)
 		  VALUES(1,1,'Original','Original text','original',1,'time','time'),(2,2,'Other','Other text','other',1,'time','time');
 		INSERT INTO knowledge_article_versions(article_id,version,actor_id,recorded_at) VALUES(1,1,1,'time'),(2,1,1,'time');`)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	a := &app{db: db, host: "example.com"}
 	router := a.routes()
 	cookies := postgresTestCookies(t, router, "edit-admin", password)
@@ -143,8 +148,8 @@ func TestPostgresWikiEditProposalAdapter(t *testing.T) {
 		var revision int64
 		var gotTitle, gotBody string
 		var n int
-		err := db.QueryRowContext(ctx, `SELECT version,title,body,(SELECT count(*) FROM knowledge_article_versions WHERE article_id=1)
-			FROM knowledge_articles WHERE id=1`).Scan(&revision, &gotTitle, &gotBody, &n)
+		err := db.QueryRowContext(ctx, `SELECT a.version,a.title,a.body,(SELECT count(*) FROM knowledge_article_versions WHERE article_id=a.id)
+			FROM knowledge_articles a WHERE a.legacy_id=1`).Scan(&revision, &gotTitle, &gotBody, &n)
 		if err != nil || revision != version || gotTitle != title || gotBody != body || n != versions {
 			t.Fatal(revision, gotTitle, gotBody, n, err)
 		}
@@ -204,7 +209,8 @@ func TestPostgresWikiEditProposalAdapter(t *testing.T) {
 	}
 	assert(3, "New title", "<script>Literal</script>", 3)
 	var auditActor sql.NullInt64
-	if err := db.QueryRowContext(ctx, "SELECT actor_id FROM knowledge_article_versions WHERE article_id=1 AND version=3").Scan(&auditActor); err != nil || auditActor.Int64 != 1 {
+	if err := db.QueryRowContext(ctx, `SELECT v.actor_id FROM knowledge_article_versions v JOIN knowledge_articles a ON a.id=v.article_id
+		WHERE a.legacy_id=1 AND v.version=3`).Scan(&auditActor); err != nil || auditActor.Int64 != 1 {
 		t.Fatal(auditActor, err)
 	}
 }

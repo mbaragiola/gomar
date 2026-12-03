@@ -35,7 +35,8 @@ type wikiEditWireRow struct {
 	inputDigest, reviewDigest, preview []byte
 }
 
-const wikiEditWireColumns = `id,token_id,status,expires_at,article_id,article_version,input_digest,review_digest,edit_preview`
+const wikiEditWireColumns = `id,token_id,status,expires_at,
+	(SELECT k.legacy_id FROM knowledge_articles k WHERE k.id=mcp_wiki_edit_proposals.article_id),article_version,input_digest,review_digest,edit_preview`
 
 func scanWikiEditProposal(row interface{ Scan(...any) error }) (wikiEditWireRow, error) {
 	var p wikiEditWireRow
@@ -208,7 +209,7 @@ func (a *app) listWikiEditProposals(w http.ResponseWriter, r *http.Request, u us
 	rows, err := tx.QueryContext(r.Context(), `SELECT p.id,
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND (t.revoked_at IS NOT NULL OR t.password_digest<>$5) THEN 'revoked'
-		     ELSE p.status END,p.expires_at,p.article_id,p.article_version
+		     ELSE p.status END,p.expires_at,(SELECT k.legacy_id FROM knowledge_articles k WHERE k.id=p.article_id),p.article_version
 		FROM mcp_wiki_edit_proposals p JOIN mcp_wiki_proposal_tokens t ON t.id=p.token_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND p.expires_at>$6
 		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5) DESC,p.id DESC LIMIT 30`,
@@ -294,7 +295,8 @@ func (a *app) viewWikiEditProposal(w http.ResponseWriter, r *http.Request, u use
 
 func setWikiEditProposalTerminal(ctx context.Context, tx *sql.Tx, id int64, status string, now int64, articleID, articleVersion *int64) error {
 	return exactlyOneWrite(tx.ExecContext(ctx, `UPDATE mcp_wiki_edit_proposals SET status=$1,edit_preview=NULL,
-		decided_at=$2,article_id=$3,article_version=$4 WHERE id=$5 AND status='pending'`, status, now, articleID, articleVersion, id))
+		decided_at=$2,article_id=(SELECT k.id FROM knowledge_articles k WHERE k.legacy_id=$3 AND k.outlet_id=mcp_wiki_edit_proposals.outlet_id),
+		article_version=$4 WHERE id=$5 AND status='pending'`, status, now, articleID, articleVersion, id))
 }
 
 func (a *app) decideWikiEditProposal(w http.ResponseWriter, r *http.Request, u user) error {

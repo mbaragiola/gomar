@@ -11,13 +11,15 @@ import (
 )
 
 const knowledgePath = "/api/v1/entities/{entity}/outlets/{outlet}/knowledge"
-const knowledgeColumns = "id,title,body,version,created_at,updated_at"
+const knowledgeColumns = "legacy_id,id,title,body,version,created_at,updated_at"
+const knowledgeRecentOrder = "rtrim(created_at,'Z') DESC,legacy_id DESC"
 
 var missingKnowledge = problem{404, "No se encontró el artículo."}
 var staleKnowledge = problem{409, "El artículo cambió. Volvé a abrirlo antes de guardar."}
 
 type knowledgeArticle struct {
-	ID        int64  `json:"id"`
+	ID        int64 `json:"id"`
+	uuid      string
 	Title     string `json:"titulo"`
 	Body      string `json:"contenido"`
 	Version   int64  `json:"version"`
@@ -42,7 +44,7 @@ func knowledgeOutlet(r *http.Request, tx *sql.Tx, m entityMembership) (int64, er
 
 func scanKnowledge(row interface{ Scan(...any) error }) (knowledgeArticle, error) {
 	var a knowledgeArticle
-	err := row.Scan(&a.ID, &a.Title, &a.Body, &a.Version, &a.CreatedAt, &a.UpdatedAt)
+	err := row.Scan(&a.ID, &a.uuid, &a.Title, &a.Body, &a.Version, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = missingKnowledge
 	}
@@ -64,7 +66,7 @@ func listKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (i
 	}
 	q = strings.ToLower(q)
 	rows, err := tx.QueryContext(r.Context(), "SELECT "+knowledgeColumns+` FROM knowledge_articles
-		WHERE outlet_id=$1 AND ($2='' OR replace(search_text,$2,'')<>search_text) ORDER BY id DESC LIMIT 50`, outlet, q)
+		WHERE outlet_id=$1 AND ($2='' OR replace(search_text,$2,'')<>search_text) ORDER BY `+knowledgeRecentOrder+` LIMIT 50`, outlet, q)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -92,7 +94,7 @@ func viewKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (i
 		return 0, nil, err
 	}
 	a, err := scanKnowledge(tx.QueryRowContext(r.Context(), "SELECT "+knowledgeColumns+
-		" FROM knowledge_articles WHERE outlet_id=$1 AND id=$2", outlet, id))
+		" FROM knowledge_articles WHERE outlet_id=$1 AND legacy_id=$2", outlet, id))
 	return 200, a, err
 }
 
@@ -119,15 +121,16 @@ func writeKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 	if err != nil {
 		return 0, nil, err
 	}
-	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC()
+	stamp := now.Format(time.RFC3339Nano)
 	search := strings.ToLower(title + "\n" + input.Body)
 	var stored knowledgeArticle
 	status := 200
 	if create {
 		status = 201
 		stored, err = scanKnowledge(tx.QueryRowContext(ctx, `INSERT INTO knowledge_articles
-			(outlet_id,title,body,search_text,version,created_at,updated_at)
-			VALUES($1,$2,$3,$4,1,$5,$5) RETURNING `+knowledgeColumns, outlet, title, input.Body, search, stamp))
+			(id,outlet_id,title,body,search_text,version,created_at,updated_at)
+			VALUES($1,$2,$3,$4,$5,1,$6,$6) RETURNING `+knowledgeColumns, newRecordUUIDv7(now), outlet, title, input.Body, search, stamp))
 	} else {
 		id, parseErr := pathID(r, "article")
 		if parseErr != nil {
@@ -137,7 +140,7 @@ func writeKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 			return 0, nil, badInput
 		}
 		current, readErr := scanKnowledge(tx.QueryRowContext(ctx, "SELECT "+knowledgeColumns+
-			" FROM knowledge_articles WHERE outlet_id=$1 AND id=$2", outlet, id))
+			" FROM knowledge_articles WHERE outlet_id=$1 AND legacy_id=$2", outlet, id))
 		if readErr != nil {
 			return 0, nil, readErr
 		}
@@ -147,7 +150,7 @@ func writeKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 		stored, err = scanKnowledge(tx.QueryRowContext(ctx, `UPDATE knowledge_articles
 			SET title=$1,body=$2,search_text=$3,version=version+1,updated_at=$4
 			WHERE outlet_id=$5 AND id=$6 AND version=$7 RETURNING `+knowledgeColumns,
-			title, input.Body, search, stamp, outlet, id, input.Version))
+			title, input.Body, search, stamp, outlet, current.uuid, input.Version))
 		if err == missingKnowledge {
 			return 0, nil, staleKnowledge
 		}
@@ -156,7 +159,7 @@ func writeKnowledge(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte)
 		return 0, nil, err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO knowledge_article_versions
-		(article_id,version,actor_id,recorded_at) VALUES($1,$2,$3,$4)`, stored.ID, stored.Version, m.userID, stamp)
+		(article_id,version,actor_id,recorded_at) VALUES($1,$2,$3,$4)`, stored.uuid, stored.Version, m.userID, stamp)
 	return status, stored, err
 }
 

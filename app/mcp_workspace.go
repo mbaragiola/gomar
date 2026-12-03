@@ -67,9 +67,9 @@ func mcpKnowledgeList(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error)
 	if err != nil || !utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || strings.ContainsRune(q, 0) {
 		return nil, badInput
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT id,title,version,updated_at FROM knowledge_articles
+	rows, err := tx.QueryContext(r.Context(), `SELECT legacy_id,title,version,updated_at FROM knowledge_articles
   WHERE outlet_id=$1 AND ($2='' OR replace(search_text,$2,'')<>search_text)
-  ORDER BY id DESC LIMIT $3`, outlet, strings.ToLower(q), mcpPageSize+1)
+  ORDER BY `+knowledgeRecentOrder+` LIMIT $3`, outlet, strings.ToLower(q), mcpPageSize+1)
 	if err != nil {
 		return nil, err
 	}

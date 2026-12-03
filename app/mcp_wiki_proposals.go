@@ -61,7 +61,8 @@ type wikiProposalRow struct {
 	rawDigest []byte
 }
 
-const wikiProposalColumns = `id,token_id,status,expires_at,article_id,title,body,digest`
+const wikiProposalColumns = `id,token_id,status,expires_at,
+	(SELECT k.legacy_id FROM knowledge_articles k WHERE k.id=mcp_wiki_proposals.article_id),title,body,digest`
 
 func scanWikiProposal(row interface{ Scan(...any) error }) (wikiProposalRow, error) {
 	var p wikiProposalRow
@@ -518,7 +519,7 @@ func (a *app) listWikiProposals(w http.ResponseWriter, r *http.Request, u user) 
 	rows, err := tx.QueryContext(r.Context(), `SELECT p.id,
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND (t.revoked_at IS NOT NULL OR t.password_digest<>$5) THEN 'revoked'
-		     ELSE p.status END,p.expires_at,p.article_id,
+		     ELSE p.status END,p.expires_at,(SELECT k.legacy_id FROM knowledge_articles k WHERE k.id=p.article_id),
 		CASE WHEN p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5 THEN p.title END
 		FROM mcp_wiki_proposals p JOIN mcp_wiki_proposal_tokens t ON t.id=p.token_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND p.expires_at>$6
@@ -607,7 +608,8 @@ func (a *app) viewWikiProposal(w http.ResponseWriter, r *http.Request, u user) e
 
 func setWikiProposalTerminal(ctx context.Context, tx *sql.Tx, id int64, status string, now int64, article *int64) error {
 	return exactlyOneWrite(tx.ExecContext(ctx, `UPDATE mcp_wiki_proposals SET status=$1,title=NULL,body=NULL,
-		decided_at=$2,article_id=$3 WHERE id=$4 AND status='pending'`, status, now, article, id))
+		decided_at=$2,article_id=(SELECT k.id FROM knowledge_articles k WHERE k.legacy_id=$3 AND k.outlet_id=mcp_wiki_proposals.outlet_id)
+		WHERE id=$4 AND status='pending'`, status, now, article, id))
 }
 
 func (a *app) decideWikiProposal(w http.ResponseWriter, r *http.Request, u user) error {
