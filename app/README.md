@@ -23,6 +23,8 @@ npm --prefix frontend test
 
 The build generates the embedded web assets. To regenerate only those assets,
 run `bash scripts/stage-web.sh` before running Go tests in `app/`.
+Build the Turnate deployment with `GOMAR_APP_NAME=Turnate bash scripts/build-app.sh`
+to set the staff header, browser titles, and installed app name.
 The top-level Go module is a separate synthetic chat preview.
 
 Pull requests run **Required Gomar checks** in GitHub Actions. The check

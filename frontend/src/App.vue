@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { appName } from './app-brand'
 import { lockOfflinePOS } from './pos/storage'
 import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, matchesWorkspaceReference, workspaceHref } from './workspace-selection'
 import type { WorkspaceEntry, WorkspaceReference } from './workspace-selection'
@@ -1754,7 +1755,7 @@ onBeforeUnmount(() => {
 
   <div v-else class="app-shell">
     <header class="topbar">
-      <div><span class="brand-mark small">G</span><strong>Gomar</strong></div>
+      <div><span class="brand-mark small" aria-hidden="true">{{ appName[0] }}</span><strong>{{ appName }}</strong></div>
       <div class="session"><span>{{ username }}</span><ThemeSelect /><button class="text-button" @click="signOut">Cerrar sesión</button></div>
     </header>
 

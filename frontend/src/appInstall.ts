@@ -1,4 +1,6 @@
-const manifestURL = '/static/pwa/gomar.webmanifest'
+import { appName } from './app-brand'
+
+const manifestURL = '/static/pwa/gomar.webmanifest' + (appName === 'Turnate' ? '?brand=turnate' : '')
 
 export function addStaffManifest(browser: Window) {
   const head = browser.document.head
