@@ -310,7 +310,7 @@ func listReservationRequests(r *http.Request, tx *sql.Tx, outlet int64, _ []byte
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT r.id,r.guest_name,r.party_size,r.start_at,r.status,coalesce(r.table_label,''),p.policy
+	rows, err := tx.QueryContext(r.Context(), `SELECT replace(r.id::text,'-',''),r.guest_name,r.party_size,r.start_at,r.status,coalesce(r.table_label,''),p.policy
         FROM reservation_requests r LEFT JOIN reservation_request_policies p ON p.request_id=r.id
         WHERE r.outlet_id=$1 AND r.start_at>=$2 AND r.start_at<$3 ORDER BY r.start_at,r.created_at,r.id
         LIMIT 501`, outlet, day.UTC().Format(time.RFC3339), day.AddDate(0, 0, 1).UTC().Format(time.RFC3339))

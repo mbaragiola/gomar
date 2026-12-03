@@ -35,7 +35,7 @@ func TestPostgresMCPReservationQueueExactStaffScopeAndProjection(t *testing.T) {
  ('00000000000000000000000000000004',1,'2030-11-21T03:00:00.001Z','private-next-day',5,'pending',NULL,'2030-11-01T12:00:00Z'),
  ('00000000000000000000000000000005',2,'2030-11-20T12:00:00Z','private-other-outlet',12,'cancelled',NULL,'2030-11-01T12:00:00Z');
  INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,created_at)
- SELECT lpad(to_hex(i),32,'0'),1,'2030-11-20T15:00:00Z','private-guest-list',1,'cancelled','2030-11-01T12:00:00Z'
+ SELECT lpad(to_hex(i),32,'0')::uuid,1,'2030-11-20T15:00:00Z','private-guest-list',1,'cancelled','2030-11-01T12:00:00Z'
  FROM generate_series(100,129) i;
  `
 	if _, err := db.ExecContext(ctx, fixture); err != nil {

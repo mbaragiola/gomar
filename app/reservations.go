@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
@@ -358,11 +356,8 @@ func requestReservationInTx(ctx context.Context, tx *sql.Tx, outlet int64, start
 	if pending >= reservationPendingLimit {
 		return reservationResult{}, reservationQueueFull
 	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return reservationResult{}, err
-	}
-	id := hex.EncodeToString(random[:])
+	// Keep the compact receipt reference used by existing booking clients.
+	id := strings.ReplaceAll(newRecordUUIDv7(now), "-", "")
 	_, err := tx.ExecContext(ctx, `INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,created_at)
         VALUES($1,$2,$3,$4,$5,'pending',$6)`, id, outlet, start, name, partySize, now.UTC().Format(time.RFC3339))
 	if err != nil {

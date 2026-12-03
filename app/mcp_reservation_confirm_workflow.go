@@ -40,7 +40,7 @@ type reservationConfirmWireRow struct {
 	inputDigest, confirmationDigest, preview []byte
 }
 
-const reservationConfirmWireColumns = `p.id,p.session_id,p.status,p.expires_at,p.reservation_reference,p.input_digest,p.confirmation_digest,p.confirmation_preview`
+const reservationConfirmWireColumns = `p.id,p.session_id,p.status,p.expires_at,replace(p.reservation_reference::text,'-',''),p.input_digest,p.confirmation_digest,p.confirmation_preview`
 
 func scanReservationConfirmProposal(row interface{ Scan(...any) error }) (reservationConfirmWireRow, error) {
 	var p reservationConfirmWireRow
@@ -215,7 +215,7 @@ func (a *app) listReservationConfirmProposals(w http.ResponseWriter, r *http.Req
 	rows, err := tx.QueryContext(r.Context(), `SELECT p.id,
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
 		     WHEN p.status='pending' AND t.revoked_at IS NOT NULL THEN 'revoked'
-		     ELSE p.status END,p.expires_at,p.reservation_reference
+		     ELSE p.status END,p.expires_at,replace(p.reservation_reference::text,'-','')
 		FROM mcp_reservation_confirm_proposals p JOIN mcp_proposal_sessions t ON t.id=p.session_id
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND t.login_hash=$5 AND p.expires_at>$6
 		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL) DESC,p.id DESC LIMIT 30`,

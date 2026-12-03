@@ -24,7 +24,7 @@ INSERT INTO reservation_tables VALUES (1,'Mesa 1',4),(2,'Mesa 2',4);
 INSERT INTO reservation_slots VALUES
  (1,'{start.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")}'),(2,'{start.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")}');
 INSERT INTO reservation_requests(id,outlet_id,start_at,guest_name,party_size,status,created_at)
- SELECT id,outlet,start_at,'qa-booking-hidden-synthetic',4,'pending','2026-11-01T00:00:00Z'
+ SELECT id::uuid,outlet,start_at,'qa-booking-hidden-synthetic',4,'pending','2026-11-01T00:00:00Z'
  FROM reservation_slots JOIN (VALUES
  (1,'{reference}'),(2,'{foreign}')) AS hints(outlet,id) ON outlet_id=outlet;
 INSERT INTO knowledge_articles(id,outlet_id,title,body,search_text,version,created_at,updated_at) VALUES

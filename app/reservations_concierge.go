@@ -107,7 +107,7 @@ func (c reservationConciergeCatalog) Request(ctx context.Context, slug string, i
 	digest := conciergeEventDigest(c.key, outlet, in.EventID)
 	var storedName, startAt string
 	var count int
-	err = tx.QueryRowContext(ctx, `SELECT r.id,r.start_at,r.guest_name,r.party_size
+	err = tx.QueryRowContext(ctx, `SELECT replace(r.id::text,'-',''),r.start_at,r.guest_name,r.party_size
   FROM reservation_concierge_events e JOIN reservation_requests r ON r.id=e.reservation_id AND r.outlet_id=e.outlet_id
   WHERE e.outlet_id=$1 AND e.fingerprint=$2`, outlet, digest).Scan(&out.Reference, &startAt, &storedName, &count)
 	switch {
