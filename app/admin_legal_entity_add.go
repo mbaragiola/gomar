@@ -72,8 +72,9 @@ func (a *app) addAdminLegalEntity(w http.ResponseWriter, r *http.Request, actor 
 		return true
 	}
 	if err == nil {
-		_, err = tx.ExecContext(ctx, "INSERT INTO admin_legal_entity_history(entity_id,actor_id,occurred_at) VALUES($1,$2,$3)",
-			id, actor, time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z"))
+		now := time.Now().UTC()
+		_, err = tx.ExecContext(ctx, "INSERT INTO admin_legal_entity_history(id,entity_id,actor_id,occurred_at) VALUES($1,$2,$3,$4)",
+			newRecordUUIDv7(now), id, actor, now.Format("2006-01-02T15:04:05.000000000Z"))
 	}
 	if err == nil {
 		err = tx.Commit()
