@@ -215,9 +215,8 @@ type mcpStockPage struct {
 
 // The source is the same projection as native stock. Apply the alert
 // predicate before the lookahead limit, not after fetching a page.
-const filteredOutletStock = `SELECT product_id,name,enabled,minimum,balance FROM (` +
-	currentOutletStock + ` AND t.product_id>$2 AND t.enabled
-	AND ($5::text = '' OR strpos(lower(v.name), lower($5)) > 0)
+var filteredOutletStock = `SELECT product_id,name,enabled,minimum,balance FROM (` +
+	currentOutletStock + ` AND t.product_id>$2 AND t.enabled` + stockNamePredicate("$5") + `
 	) AS stock_page(product_id,name,enabled,minimum,balance)
 	WHERE CASE $4::text
 		WHEN 'negative' THEN balance < 0
@@ -248,7 +247,7 @@ func (a *app) mcpStock(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error
 	}
 	var rows *sql.Rows
 	if alert == "" {
-		rows, err = tx.QueryContext(r.Context(), currentOutletStock+` AND t.product_id>$2 AND ($4::text = '' OR strpos(lower(v.name), lower($4)) > 0) ORDER BY t.product_id LIMIT $3`, outlet, after, mcpPageSize+1, name)
+		rows, err = tx.QueryContext(r.Context(), currentOutletStock+` AND t.product_id>$2`+stockNamePredicate("$4")+` ORDER BY t.product_id LIMIT $3`, outlet, after, mcpPageSize+1, name)
 	} else {
 		rows, err = tx.QueryContext(r.Context(), filteredOutletStock, outlet, after, mcpPageSize+1, alert, name)
 	}

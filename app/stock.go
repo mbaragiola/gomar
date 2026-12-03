@@ -90,6 +90,19 @@ const outletStockStateColumns = `t.enabled,t.minimum,
 const outletStockRows = ` FROM stock_products t JOIN pos_products p ON p.record_id=t.product_record_id AND p.outlet_id=t.outlet_id
         JOIN pos_product_versions v ON v.product_record_id=p.record_id AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
         WHERE t.outlet_id=$1`
+
+// PostgreSQL's C locale lowercases ASCII only. Fold the remaining Spanish
+// uppercase letters explicitly so the lookup works in C and localized clusters.
+const stockNameFoldFrom = "ÁÉÍÓÚÜÑ"
+const stockNameFoldTo = "áéíóúüñ"
+
+func stockNamePredicate(parameter string) string {
+	return ` AND (` + parameter + `::text = '' OR strpos(
+		translate(lower(v.name), '` + stockNameFoldFrom + `', '` + stockNameFoldTo + `'),
+		translate(lower(` + parameter + `), '` + stockNameFoldFrom + `', '` + stockNameFoldTo + `')
+	) > 0)`
+}
+
 const currentOutletStock = `SELECT t.product_id,v.name,` + outletStockStateColumns + outletStockRows
 
 func stockAlert(outletEnabled, productEnabled bool, balance, minimum int64) string {
@@ -138,7 +151,7 @@ func (a *app) listStock(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.QueryContext(ctx, currentOutletStock+` AND ($3::text = '' OR strpos(lower(v.name), lower($3)) > 0) ORDER BY t.product_id LIMIT $2`, outlet, posCatalogMax, name)
+	rows, err := tx.QueryContext(ctx, currentOutletStock+stockNamePredicate("$3")+` ORDER BY t.product_id LIMIT $2`, outlet, posCatalogMax, name)
 	if err != nil {
 		return 0, nil, err
 	}

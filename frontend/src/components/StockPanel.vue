@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, request } from '../api'
 
 interface ProductStock {
@@ -22,6 +22,15 @@ const pending = ref(false)
 const error = ref('')
 const name = ref('')
 const appliedName = ref('')
+const nameTooLong = computed(() => Array.from(name.value.trim()).length > 120)
+const nameCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const product of current.value?.productos ?? []) {
+    const key = product.nombre.toLocaleLowerCase('es-AR')
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
+})
 let task: AbortController | null = null
 const format = new Intl.NumberFormat('es-AR')
 
@@ -54,6 +63,7 @@ async function readStock() {
 }
 
 function searchStock() {
+  if (nameTooLong.value) return
   appliedName.value = name.value.trim()
   void readStock()
 }
@@ -78,8 +88,9 @@ onBeforeUnmount(() => {
     <p class="muted">El saldo es estimado. Puede no incluir ventas de caja que todavía no se sincronizaron.</p>
     <form role="search" @submit.prevent="searchStock">
       <label for="stock-product-name">Nombre del producto</label>
-      <input id="stock-product-name" v-model="name" type="search" maxlength="120" />
-      <button type="submit">Buscar</button>
+      <input id="stock-product-name" v-model="name" type="search" :aria-invalid="nameTooLong" :aria-describedby="nameTooLong ? 'stock-name-length' : undefined" />
+      <button type="submit" :disabled="nameTooLong">Buscar</button>
+      <p v-if="nameTooLong" id="stock-name-length" role="alert">Escribí hasta 120 caracteres.</p>
     </form>
     <p v-if="pending" role="status">Cargando stock…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
@@ -88,7 +99,7 @@ onBeforeUnmount(() => {
     <ul v-else-if="current" class="gomar-feature-list">
       <li v-for="item in current.productos" :key="item.producto_id" class="gomar-feature-article">
         <div class="section-heading">
-          <h3>{{ item.nombre }}</h3>
+          <h3>{{ item.nombre }}<small v-if="(nameCounts.get(item.nombre.toLocaleLowerCase('es-AR')) ?? 0) > 1"> · Producto {{ item.producto_id }}</small></h3>
           <span v-if="!item.activo">Inactivo</span>
         </div>
         <p>Saldo estimado: {{ format.format(item.saldo) }} · Mínimo: {{ format.format(item.minimo) }}</p>

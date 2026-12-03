@@ -41,6 +41,25 @@ describe('stock estimado del local', () => {
     panel.unmount()
   })
 
+  it('distingue nombres idénticos y cuenta puntos de código para el límite', async () => {
+    const fetch = vi.fn(() => reply({ activo: true, productos: [product, { ...product, producto_id: 3 }] }))
+    vi.stubGlobal('fetch', fetch)
+    const panel = mount(StockPanel, { props: { entity: 1, outlet: 2 } })
+    await flushPromises()
+    expect(panel.text()).toContain('Producto 1')
+    expect(panel.text()).toContain('Producto 3')
+    await panel.get('input[type=search]').setValue('x'.repeat(119) + '🍋')
+    expect(panel.get('button[type=submit]').attributes('disabled')).toBeUndefined()
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await panel.get('input[type=search]').setValue('x'.repeat(120) + '🍋')
+    expect(panel.get('button[type=submit]').attributes('disabled')).toBeDefined()
+    await panel.get('form').trigger('submit')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    panel.unmount()
+  })
+
   it('distingue un local desactivado de un local vacío y descarta respuestas demoradas', async () => {
     let resolve!: (value: Response) => void
     const deferred = new Promise<Response>((done) => { resolve = done })
