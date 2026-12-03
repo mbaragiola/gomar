@@ -40,8 +40,8 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 	}
 	var backfilled int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pos_table_check_slots s JOIN pos_table_checks c
- ON c.id=s.check_id AND c.outlet_id=s.outlet_id AND c.table_number=s.table_number
- JOIN pos_table_check_items i ON i.check_id=c.id JOIN pos_products p ON p.record_id=i.product_record_id
+ ON c.record_id=s.check_record_id AND c.outlet_id=s.outlet_id AND c.table_number=s.table_number
+ JOIN pos_table_check_items i ON i.check_record_id=c.record_id JOIN pos_products p ON p.record_id=i.product_record_id
  WHERE s.outlet_id=51 AND s.table_number=8 AND i.quantity=1 AND c.total_minor=1250
  AND p.id=51 AND p.record_id=gomar.legacy_record_uuid('pos_products',51)`).Scan(&backfilled); err != nil || backfilled != 1 {
 		t.Fatalf("upgrade lost the existing open check: count=%d err=%v", backfilled, err)

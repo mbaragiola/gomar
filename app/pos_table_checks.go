@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/mbaragiola/gomar/app/internal/postender"
 	"github.com/mbaragiola/gomar/app/internal/tablecheck"
@@ -224,9 +225,9 @@ func (a *app) savePOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembership,
 		return reject(tableSaveCatalog, posChangedCatalog)
 	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO pos_table_checks(outlet_id,table_number,actor_id,request_id,request_fingerprint,total_minor)
- VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-		outlet, i.Table(), m.userID, i.ID(), fp[:], total).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO pos_table_checks(outlet_id,table_number,actor_id,request_id,request_fingerprint,total_minor,record_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		outlet, i.Table(), m.userID, i.ID(), fp[:], total, newRecordUUIDv7(time.Now())).Scan(&id)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -282,7 +283,7 @@ func (a *app) mcpPOSTableCheck(r *http.Request, tx *sql.Tx, s mcpTokenScope) (an
 	}
 	var total, check int64
 	var hasTender bool
-	err = tx.QueryRowContext(r.Context(), `SELECT c.total_minor,c.id, EXISTS (SELECT 1 FROM pos_table_tender_events e WHERE e.outlet_id=s.outlet_id AND e.check_id=s.check_id) FROM pos_table_check_slots s JOIN pos_table_checks c ON c.id=s.check_id WHERE s.outlet_id=$1 AND s.table_number=$2`,
+	err = tx.QueryRowContext(r.Context(), `SELECT c.total_minor,c.id, EXISTS (SELECT 1 FROM pos_table_tender_events e WHERE e.outlet_id=s.outlet_id AND e.check_record_id=s.check_record_id) FROM pos_table_check_slots s JOIN pos_table_checks c ON c.record_id=s.check_record_id WHERE s.outlet_id=$1 AND s.table_number=$2`,
 		outlet, number).Scan(&total, &check, &hasTender)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, posTableCheckMissing

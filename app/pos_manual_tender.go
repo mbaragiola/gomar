@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/mbaragiola/gomar/app/internal/postender"
 	"github.com/mbaragiola/gomar/app/internal/tablecheck"
@@ -84,7 +85,7 @@ func loadPOSTenderTarget(r *http.Request, tx *sql.Tx, m entityMembership, write 
 	}
 	t.scope.EntityID, t.scope.OutletID = m.ID, outlet
 	query := `SELECT s.check_id,c.total_minor FROM pos_table_check_slots s
-		JOIN pos_table_checks c ON c.id=s.check_id AND c.outlet_id=s.outlet_id
+		JOIN pos_table_checks c ON c.record_id=s.check_record_id AND c.outlet_id=s.outlet_id
 		WHERE s.outlet_id=$1 AND s.table_number=$2`
 	if write {
 		query += " FOR UPDATE OF s"
@@ -261,9 +262,9 @@ func (a *app) writePOSTender(r *http.Request, tx *sql.Tx, m entityMembership, ra
 	default:
 		return 0, nil, posTableTenderConflict
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO pos_table_tender_events(outlet_id,check_id,actor_id,request_id,kind,amount_minor,method,target_id,reason)
-	VALUES($1,$2,$3,$4,$5,NULLIF($6,0),NULLIF($7,''),NULLIF($8,0),NULLIF($9,'')) RETURNING id`,
-		t.scope.OutletID, t.scope.CheckID, m.userID, c.ID, c.Kind, amount, method, target, reason).Scan(&savedID)
+	err = tx.QueryRowContext(ctx, `INSERT INTO pos_table_tender_events(outlet_id,check_id,actor_id,request_id,kind,amount_minor,method,target_id,reason,record_id)
+	VALUES($1,$2,$3,$4,$5,NULLIF($6,0),NULLIF($7,''),NULLIF($8,0),NULLIF($9,''),$10) RETURNING id`,
+		t.scope.OutletID, t.scope.CheckID, m.userID, c.ID, c.Kind, amount, method, target, reason, newRecordUUIDv7(time.Now())).Scan(&savedID)
 	if isUnique(err) {
 		return 0, nil, posTableTenderConflict
 	}

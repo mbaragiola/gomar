@@ -39,7 +39,7 @@ func (a *app) retirePOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembershi
 	var hasActiveTender bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 	SELECT 1 FROM pos_table_check_slots s JOIN pos_table_checks c
-	ON c.id=s.check_id AND c.outlet_id=s.outlet_id
+	ON c.record_id=s.check_record_id AND c.outlet_id=s.outlet_id
 	WHERE s.outlet_id=$1 AND s.table_number=$2 AND s.check_id=$3 AND `+posActiveTender+`)`, outlet, number, id).Scan(&hasActiveTender); err != nil {
 		return 0, nil, err
 	}

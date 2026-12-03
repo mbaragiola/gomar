@@ -43,7 +43,7 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 	// Only an exact replay from a currently authorized clerk may inspect
 	// a historical result. It must not load or clear the replacement slot.
 	err = tx.QueryRowContext(ctx, `SELECT s.id,s.actor_id,s.total_minor,f.check_id,f.table_number,f.tender_revision
- FROM pos_sales s JOIN pos_table_finalizations f ON f.sale_id=s.id AND f.outlet_id=s.outlet_id
+ FROM pos_sales s JOIN pos_table_finalizations f ON f.sale_record_id=s.record_id AND f.outlet_id=s.outlet_id
  WHERE s.request_id=$1 AND s.outlet_id=$2`, in.Request, outlet).
 		Scan(&savedID, &savedActor, &receipt.Total, &savedCheck, &savedTable, &savedRevision)
 	if err == nil {
