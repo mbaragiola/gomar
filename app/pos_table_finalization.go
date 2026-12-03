@@ -116,8 +116,9 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 	if err != nil {
 		return 0, nil, err
 	}
-	if n, err := lines.RowsAffected(); err != nil || n == 0 {
-		return 0, nil, fmt.Errorf("could not copy saved check items: %d %v", n, err)
+	lineCount, err := lines.RowsAffected()
+	if err != nil || lineCount == 0 {
+		return 0, nil, fmt.Errorf("could not copy saved check items: %d %v", lineCount, err)
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO pos_table_finalizations(check_id,outlet_id,table_number,sale_id,tender_revision)
  VALUES($1,$2,$3,$4,$5)`, check, outlet, number, sale, revision); err != nil {
@@ -131,7 +132,7 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
 		}
 	}
 	if a.enableStock {
-		if err = recordPOSStockSale(ctx, tx, outlet, sale); err != nil {
+		if err = recordPOSStockSale(ctx, tx, outlet, sale, int(lineCount), registered); err != nil {
 			return 0, nil, err
 		}
 	}

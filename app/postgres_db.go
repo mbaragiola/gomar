@@ -87,6 +87,7 @@ var postgresMigrationNames = []string{
 	"063_mcp_session_uuids.sql",
 	"064_sale_record_uuids.sql",
 	"065_pos_table_record_uuids.sql",
+	"066_stock_movement_uuids.sql",
 }
 
 func postgresConfig(dsn string) (*pgx.ConnConfig, error) {

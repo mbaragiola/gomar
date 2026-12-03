@@ -349,7 +349,7 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 		}
 	}
 	if stockEnabled {
-		if err := recordPOSStockSale(ctx, tx, outlet, sale.ID); err != nil {
+		if err := recordPOSStockSale(ctx, tx, outlet, sale.ID, len(sale.Items), registered); err != nil {
 			return 0, nil, err
 		}
 	}

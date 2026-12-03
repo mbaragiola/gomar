@@ -310,22 +310,28 @@ func recordStockMovement(ctx context.Context, tx *sql.Tx, outlet, id, actor int6
 		}
 		x.Delta = qty - balance
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO stock_movements(outlet_id,product_id,actor_id,kind,quantity,delta,recorded_at,request_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, outlet, id, actor, x.Kind, x.Quantity, x.Delta, x.RecordedAt, input.RequestID).Scan(&x.ID)
+	err = tx.QueryRowContext(ctx, `INSERT INTO stock_movements(outlet_id,product_id,actor_id,kind,quantity,delta,recorded_at,request_id,record_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		outlet, id, actor, x.Kind, x.Quantity, x.Delta, x.RecordedAt, input.RequestID, newRecordUUIDv7(now)).Scan(&x.ID)
 	return 201, x, err
 }
 
 // Called only once per new POS sale, after writing immutable items and before
 // committing. Negative estimates are valid: stock never rejects a sale for lack
 // of units, including an older offline cart queued before reconnection.
-func recordPOSStockSale(ctx context.Context, tx *sql.Tx, outletID, saleID int64) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO stock_movements(outlet_id,product_id,actor_id,kind,quantity,delta,recorded_at,sale_id)
-        SELECT i.outlet_id,i.product_id,s.actor_id,'venta',i.quantity,-i.quantity,s.recorded_at,s.id
+func recordPOSStockSale(ctx context.Context, tx *sql.Tx, outletID, saleID int64, itemCount int, recorded time.Time) error {
+	recordIDs := make([]string, itemCount)
+	for i := range recordIDs {
+		recordIDs[i] = newRecordUUIDv7(recorded)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO stock_movements(outlet_id,product_id,actor_id,kind,quantity,delta,recorded_at,sale_id,record_id)
+        SELECT i.outlet_id,i.product_id,s.actor_id,'venta',i.quantity,-i.quantity,s.recorded_at,s.id,
+            (($3::text[])[row_number() OVER (ORDER BY i.product_record_id)])::uuid
         FROM pos_sale_items i
         JOIN pos_sales s ON s.record_id=i.sale_record_id AND s.outlet_id=i.outlet_id
         JOIN stock_products t ON t.product_record_id=i.product_record_id AND t.outlet_id=i.outlet_id AND t.enabled=TRUE
         JOIN stock_outlets o ON o.outlet_id=i.outlet_id AND o.enabled=TRUE
         WHERE i.sale_id=$1 AND i.outlet_id=$2
-        ON CONFLICT(sale_id,product_id) DO NOTHING`, saleID, outletID)
+        ON CONFLICT(sale_id,product_id) DO NOTHING`, saleID, outletID, recordIDs)
 	return err
 }
