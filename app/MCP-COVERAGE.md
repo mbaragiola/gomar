@@ -427,6 +427,10 @@ business-wide keys, proposal keys, other operators, or bearer material.
 Each **Revocar acceso** button uses the existing owner-only browser action;
 opening the panel does not revoke anything. MCP can use an authorized read
 key but cannot list, recover, or revoke credentials.
+**Comandos para este local** gives the operator the current origin and a
+branch-specific key file for the local MCP client. The command contains no
+key. The browser issues the key for the current operator, and the packaged
+client uses it to read that operator's branch.
 
 ### Manual recorder for payments handled elsewhere
 

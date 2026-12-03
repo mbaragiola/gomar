@@ -93,6 +93,8 @@ async function journey(browser, device, denied, useUUID) {
     } else {
       const caja = page.getByRole('link',{ name:'Caja', exact:true })
       await caja.waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Instalar app', exact: true }).count(), 0)
+      assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'), '/static/pwa/gomar.webmanifest')
       assert.equal(await caja.getAttribute('href'), pos)
       await page.getByRole('list',{ name:'Razones sociales' }).getByRole('button',{name:other.nombre}).waitFor()
       await page.getByRole('list',{ name:'Locales comerciales' })

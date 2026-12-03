@@ -224,6 +224,11 @@ also invalidates the associated access. Configure Codex or Claude Code to run
 `bin/gomar-mcp` over stdio with `--origin` set to the HTTPS app origin (or an
 exact numeric loopback test origin) and `--token-file` set to the absolute path
 of a private mode-0600 file containing the credential.
+To get the commands for your selected outlet, open **Chat y propuestas**,
+choose **Conectar Claude o Codex** and expand **Comandos para este local**.
+The commands install the public client on Linux or macOS, store the key in a
+private file, and register the connection in Codex or Claude Code. When the key
+expires, issue a new one, update the file, and reopen the client session.
 
 **Proposals.** A read credential cannot propose or approve a change. If the
 app and your role allow a specific action, obtain a separate proposal
