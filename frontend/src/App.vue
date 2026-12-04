@@ -98,11 +98,13 @@ const payments = ref<Payment[]>([])
 const treasuryListsState = ref<'loading' | 'ready' | 'error'>('loading')
 let treasuryListsGeneration = 0
 const selectedPaymentId = ref<number | null>(null)
-const activePayment = ref<Payment | null>(null)
+const activePaymentDetail = ref<Payment | null>(null)
+const confirmedReversalLabels = reactive(new Map<number, string>())
+const activePayment = computed(() => activePaymentDetail.value && withConfirmedReversal(activePaymentDetail.value))
 const openingPayment = ref(false)
 const paymentWriteState = reactive(new Map<number, 'pending' | 'detailRequired'>())
 const historyPayments = computed(() => payments.value.map(payment =>
-  activePayment.value?.id === payment.id ? activePayment.value : payment))
+  activePayment.value?.id === payment.id ? activePayment.value : withConfirmedReversal(payment)))
 const archivedPayable = ref<Payable | null>(null)
 const archivedPayment = ref<Payment | null>(null)
 let treasuryHistoryGeneration = 0
@@ -319,7 +321,7 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
   if (staffView.value === 'documents') clearPurchaseCreation()
   if (staffView.value === 'payables') {
     paymentDetailGeneration += 1
-    activePayment.value = null
+    activePaymentDetail.value = null
     openingPayment.value = false
     paymentReceipt.value = null
   }
@@ -1663,6 +1665,18 @@ async function downloadAttachment(id: number, name: string) {
   }
 }
 
+function rememberPaymentReversal(payment: Payment) {
+  if (payment.estado === 'reversed') confirmedReversalLabels.set(payment.id, payment.estado_nombre)
+}
+
+function withConfirmedReversal(payment: Payment): Payment {
+  // A confirmed reversal is terminal across history and detail reads in this workspace.
+  const label = confirmedReversalLabels.get(payment.id)
+  return label !== undefined && payment.estado !== 'reversed'
+    ? { ...payment, estado: 'reversed', estado_nombre: label }
+    : payment
+}
+
 async function loadAccountsPayable(sessionToken = sessionGeneration, contextToken = contextGeneration) {
   if (!selectedEntityId.value || !canRecordPayments.value) return
   const entityId = selectedEntityId.value
@@ -1678,6 +1692,7 @@ async function loadAccountsPayable(sessionToken = sessionGeneration, contextToke
     ])
     if (!current()) return
     payables.value = nextPayables
+    nextPayments.forEach(rememberPaymentReversal)
     payments.value = nextPayments
     if (showAccountsPayable.value) treasuryListsState.value = 'ready'
   } catch (value) {
@@ -1732,7 +1747,8 @@ async function openTreasuryHistory(collection: 'payables' | 'payments', id: numb
     } else {
       const detail = await request<Payment>(path)
       if (!current() || detail.id !== id) return
-      if (detail.archivado) archivedPayment.value = detail
+      rememberPaymentReversal(detail)
+      if (detail.archivado) archivedPayment.value = withConfirmedReversal(detail)
       else await loadAccountsPayable(session, context)
     }
   } catch (value) {
@@ -1775,7 +1791,7 @@ async function createPaymentDraft() {
     })
     if (current() && created.outlet.id === outletId && !created.archivado) {
       selectedPaymentId.value = created.id
-      activePayment.value = created
+      activePaymentDetail.value = created
     }
     await scope.refreshHistory()
   } catch (value) {
@@ -1794,7 +1810,7 @@ async function loadSelectedPayment(id: number) {
   const scope = paymentWorkspace()
   if (!scope) return
   selectedPaymentId.value = id
-  activePayment.value = null
+  activePaymentDetail.value = null
   openingPayment.value = true
   const paymentDetailToken = ++paymentDetailGeneration
   const current = () => scope.visitIsCurrent() && paymentDetailToken === paymentDetailGeneration
@@ -1805,7 +1821,8 @@ async function loadSelectedPayment(id: number) {
       clearPaymentDraft()
       return
     }
-    activePayment.value = detail
+    rememberPaymentReversal(detail)
+    activePaymentDetail.value = detail
     if (detail.tiene_comprobante) paymentReceipt.value = null
     detail.aplicaciones?.forEach((item) => { allocationAmounts[item.payable_id] = item.importe })
   } catch (value) {
@@ -1822,7 +1839,7 @@ function clearPaymentDraft() {
   paymentDetailGeneration += 1
   openingPayment.value = false
   selectedPaymentId.value = null
-  activePayment.value = null
+  activePaymentDetail.value = null
   paymentReceipt.value = null
   Object.keys(allocationAmounts).forEach((key) => delete allocationAmounts[Number(key)])
   Object.assign(paymentForm, {
@@ -1836,6 +1853,7 @@ function clearPaymentContext() {
   archivedPayment.value = null
   clearPaymentDraft()
   paymentWriteState.clear()
+  confirmedReversalLabels.clear()
   payables.value = []
   payments.value = []
   showAccountsPayable.value = false
@@ -1913,7 +1931,7 @@ async function writePayment(id: number, action: 'post' | 'reverse' | 'receipt', 
   const useResult = action === 'post' && current() && activePayment.value?.id === id &&
     result.id === id && result.outlet.id === scope.outletId && !result.archivado
   if (useResult) {
-    activePayment.value = result
+    activePaymentDetail.value = result
     if (result.tiene_comprobante) paymentReceipt.value = null
   }
   await Promise.allSettled([

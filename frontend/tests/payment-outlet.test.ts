@@ -295,13 +295,61 @@ describe('local del borrador de tesorería', () => {
     wrapper.unmount()
   })
 
-  it.each(['history first', 'detail first'])('conserva el detalle más nuevo cuando responde %s', async (order) => {
+  it('conserva la reversión que confirma el historial tras guardar otro pago', async () => {
+    const pendingCreate = deferredResponse()
+    const pendingHistory = deferredResponse()
+    const posted = { ...draft, referencia: 'PAGO REGISTRADO CENTRO', estado: 'posted', estado_nombre: 'Registrado' }
+    const reversed = { ...posted, estado: 'reversed', estado_nombre: 'Revertido' }
+    let paymentReads = 0
+    const { workspace, wrapper, button, history, open, show } = await treasury((url, method) => {
+      if (url.endsWith('/entities')) return Promise.resolve(json([
+        { id: 1, nombre: 'Empresa', capacidades: ['record_supplier_payments', 'reverse_supplier_payments'] },
+      ]))
+      if (url.endsWith('/payments')) {
+        if (method === 'POST') return pendingCreate.promise
+        switch (++paymentReads) {
+          case 1: return Promise.resolve(json([posted]))
+          case 2: return pendingHistory.promise
+          default: return Promise.resolve(json([newerCentroDraft]))
+        }
+      }
+      if (url.endsWith('/payments/55')) return Promise.resolve(json(posted))
+    })
+    await workspace().get('input[placeholder="0,00"]').setValue('30,00')
+    await workspace().get('form.stack').trigger('submit')
+    await open(posted.referencia)
+    const reverse = '[aria-label^="Revertir pago #55"]'
+    expect(workspace().text()).toContain('Pago registrado')
+    expect(wrapper.find(reverse).exists()).toBe(true)
+
+    pendingCreate.resolve(json(newerCentroDraft, 201))
+    await flushPromises()
+    pendingHistory.resolve(json([reversed, newerCentroDraft]))
+    await flushPromises()
+
+    expect(workspace().text()).toContain('Pago revertido')
+    expect(history(posted.referencia).text()).toContain('Revertido')
+    expect(wrapper.find(reverse).exists()).toBe(false)
+    await button('Preparar otro pago').trigger('click')
+    expect(history(posted.referencia).text()).toContain('Revertido')
+    await open(posted.referencia)
+    expect(workspace().text()).toContain('Pago revertido')
+    expect(wrapper.find(reverse).exists()).toBe(false)
+
+    await button('Preparar otro pago').trigger('click')
+    await wrapper.get('.staff-home').trigger('click')
+    await show()
+    expect(history(posted.referencia)).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it.each(['history first', 'detail first'])('conserva la reversión que confirma el detalle cuando responde %s', async (order) => {
     const pendingHistory = deferredResponse()
     const pendingDetail = deferredResponse()
     const posted = { ...draft, estado: 'posted', estado_nombre: 'Registrado' }
     const reversed = { ...posted, estado: 'reversed', estado_nombre: 'Revertido', tiene_comprobante: true }
     let paymentReads = 0
-    const { workspace, wrapper, history, open } = await treasury((url, method) => {
+    const { workspace, wrapper, button, history, open } = await treasury((url, method) => {
       if (url.endsWith('/entities')) return Promise.resolve(json([
         { id: 1, nombre: 'Empresa', capacidades: ['record_supplier_payments', 'reverse_supplier_payments'] },
       ]))
@@ -327,6 +375,10 @@ describe('local del borrador de tesorería', () => {
     expect(workspace().text()).toContain('Pago revertido')
     expect(workspace().text()).toContain('Descargar comprobante')
     expect(workspace().text()).not.toMatch(/Pago registrado|Adjuntar comprobante/)
+    expect(history(posted.referencia).text()).toContain('Revertido')
+    expect(wrapper.find('[aria-label^="Revertir pago #55"]').exists()).toBe(false)
+
+    await button('Preparar otro pago').trigger('click')
     expect(history(posted.referencia).text()).toContain('Revertido')
     expect(wrapper.find('[aria-label^="Revertir pago #55"]').exists()).toBe(false)
     wrapper.unmount()
