@@ -15,7 +15,7 @@ function cookie(name: string): string {
   return value ? decodeURIComponent(value.split('=').slice(1).join('=')) : ''
 }
 
-export async function request<T>(path: string, options: RequestInit = {}, captureError?: (body: unknown) => void): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}, captureError?: (body: unknown) => void, captureHeaders?: (headers: Headers) => void): Promise<T> {
   const rejected = captureSessionRejection?.()
   const headers = new Headers(options.headers)
   if (!(options.body instanceof FormData) && options.body && !headers.has('Content-Type')) {
@@ -37,6 +37,7 @@ export async function request<T>(path: string, options: RequestInit = {}, captur
     }
     throw new ApiError(response.status, message)
   }
+  captureHeaders?.(response.headers)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }

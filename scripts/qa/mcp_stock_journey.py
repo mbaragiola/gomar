@@ -279,10 +279,44 @@ SELECT
 """)
 
 
+def check_mcp_clock_skew(owner, peer):
+    owner.evaluate("window.__gomarQANow = Date.now; Date.now = () => window.__gomarQANow() + 3600000")
+    peer.evaluate("window.__gomarQANow = Date.now; Date.now = () => window.__gomarQANow() - 3600000")
+    for page in (owner, peer):
+        page.get_by_role("button", name="Integraciones", exact=True).click()
+        page.get_by_role("button", name="Conectar Claude o Codex", exact=True).click()
+    with owner.expect_response(lambda res: res.url.endswith("/api/v1/auth/mcp-token") and res.request.method == "POST") as created:
+        owner.get_by_role("button", name="Crear acceso", exact=True).click()
+    reply = created.value
+    assert reply.status == 201
+    credential = reply.json()
+    owner.get_by_role("button", name="Mostrar una vez", exact=True).wait_for()
+    path = root / "clock-skew-read"
+    with path.open("x") as keyfile:
+        keyfile.write(credential["token"] + "\n")
+    with connection(path) as call:
+        call("gomar_list_stock", scope)
+        call("gomar_list_stock", {**scope, "outlet_id": 2}, denied=True)
+        peer.get_by_role("button", name="Cerrar accesos", exact=True).click()
+        peer.get_by_role("button", name="Conectar Claude o Codex", exact=True).click()
+        peer.get_by_role("button", name=f"Revocar acceso {credential['id']}", exact=True).click()
+        peer.get_by_text("Acceso revocado.", exact=True).wait_for()
+        call("gomar_list_stock", scope, denied=True)
+    peer.get_by_role("button", name="Crear acceso", exact=True).click()
+    peer.get_by_role("button", name="Mostrar una vez", exact=True).wait_for()
+    peer.get_by_role("button", name="Revocar acceso", exact=True).click()
+    peer.get_by_text("Acceso revocado.", exact=True).wait_for()
+    for page in (owner, peer):
+        page.get_by_role("button", name="Cerrar accesos", exact=True).click()
+        page.evaluate("Date.now = window.__gomarQANow; delete window.__gomarQANow")
+        page.get_by_role("button", name="Integraciones", exact=True).click()
+
+
 def journey(chromium):
     owner = login(chromium, "qa-admin")
     peer = login(chromium, "qa-admin", mobile=True)
     reader = login(chromium, "qa-reader")
+    check_mcp_clock_skew(owner, peer)
     read, _ = issue(owner, "read")
     rename, rename_session = issue(owner, "rename", "pos_product_rename")
     minimum, min_session = issue(owner, "minimum", "stock_minimum_change")
