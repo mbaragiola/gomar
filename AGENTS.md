@@ -1,5 +1,12 @@
 # Gomar agent instructions
 
+## Release checks run locally
+
+Run release checks on Fedora. Keep the GitHub Actions workflow disabled.
+Before merging, record the actual results on the exact pull request head as
+the required **Fedora local release checks** status. See the
+[local release checks](app/README.md#local-release-checks).
+
 ## MCP coverage is required
 
 - When you add or change an app endpoint or view, ship the corresponding
