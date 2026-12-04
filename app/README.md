@@ -221,10 +221,12 @@ and approve access to the selected branch. The hosted connection uses
 Streamable HTTP and the client handles OAuth. A user needs the chosen client
 on their computer. Gomar's hosted app runs the MCP server.
 
-Hosted reads keep the branch scope and the 15-minute expiry of the local
-connection. Use **Administrar accesos** in the same workspace to revoke a
-connection. To sign in again with Claude Code, run `claude mcp login turnate`.
-In Codex, rerun the displayed registration command.
+Hosted access tokens expire after 15 minutes. Clients can renew them without
+another browser approval while the branch grant remains valid. Turnate rotates
+refresh tokens and expires connections after 90 days without renewal. Use
+**Administrar accesos** in the same workspace to revoke the whole connection.
+To sign in again with Claude Code, run `claude mcp login turnate`. In Codex,
+rerun the displayed registration command.
 
 For Antigravity Desktop, choose **Antigravity** and copy the configuration
 shown in Turnate into the desktop app's MCP settings. Choose **Authenticate**,

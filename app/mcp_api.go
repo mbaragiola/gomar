@@ -115,6 +115,10 @@ type readCredential struct {
 }
 
 func (a *app) createReadCredential(ctx context.Context, u user, entity int64, outlet *int64, token string) (readCredential, error) {
+	return a.createReadCredentialWithRenewal(ctx, u, entity, outlet, token, nil)
+}
+
+func (a *app) createReadCredentialWithRenewal(ctx context.Context, u user, entity int64, outlet *int64, token string, renewal *remoteReadRenewal) (readCredential, error) {
 	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return readCredential{}, err
@@ -143,6 +147,11 @@ func (a *app) createReadCredential(ctx context.Context, u user, entity int64, ou
 		return readCredential{}, err
 	}
 	expiry := now.Add(mcpTokenLifetime)
+	var accessExpiry, client any
+	if renewal != nil {
+		accessExpiry, client = expiry.Unix(), renewal.client
+		expiry = now.Add(remoteRefreshIdleLifetime)
+	}
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
 		return readCredential{}, err
@@ -150,9 +159,16 @@ func (a *app) createReadCredential(ctx context.Context, u user, entity int64, ou
 	sum := sha256.Sum256(raw)
 	password := sha256.Sum256([]byte(u.password))
 	var id int64
-	if err := tx.QueryRowContext(ctx, `INSERT INTO mcp_read_tokens(user_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,record_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, u.id, entity, outlet, sum[:], password[:], now.Unix(), expiry.Unix(), newRecordUUIDv7(now)).Scan(&id); err != nil {
+	recordID := newRecordUUIDv7(now)
+	if err := tx.QueryRowContext(ctx, `INSERT INTO mcp_read_tokens(user_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,record_id,
+		remote_access_expires_at,remote_client) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+		u.id, entity, outlet, sum[:], password[:], now.Unix(), expiry.Unix(), recordID, accessExpiry, client).Scan(&id); err != nil {
 		return readCredential{}, err
+	}
+	if renewal != nil {
+		if err := insertRemoteRefresh(ctx, tx, recordID, renewal.hash[:], expiry.Unix()); err != nil {
+			return readCredential{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return readCredential{}, err
@@ -197,7 +213,9 @@ func loadMCPToken(ctx context.Context, tx *sql.Tx, hash []byte, now time.Time) (
 	var password string
 	err := tx.QueryRowContext(ctx, `SELECT t.user_id,t.entity_id,t.outlet_id,t.password_digest,u.username,u.password
 		FROM mcp_read_tokens t JOIN users u ON u.id=t.user_id AND u.active=TRUE
-		WHERE t.token_hash=$1 AND t.issued_at<=$2 AND t.expires_at>$2`, hash, now.Unix()).
+		WHERE t.token_hash=$1 AND t.issued_at<=$2 AND t.expires_at>$2
+			AND ((t.remote_client IS NULL AND NOT $3::boolean) OR (t.remote_access_expires_at>$2 AND $3::boolean))`,
+		hash, now.Unix(), ctx.Value(remoteReadContextKey{}) == true).
 		Scan(&userID, &entityID, &s.outlet, &digest, &s.username, &password)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, unauthenticated

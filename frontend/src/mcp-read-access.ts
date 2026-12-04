@@ -1,4 +1,4 @@
-export type ReadAccess = { id: string; issued: number; expires: number }
+export type ReadAccess = { id: string; issued: number; expires: number; client?: string }
 
 function accessID(value: unknown): value is string {
   return typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) &&
@@ -36,13 +36,14 @@ export function ownReadAccessPage(value: unknown, before = '') {
 
   let last = before
   const access = page.access.map(row => {
-    if (!row || typeof row !== 'object' || Object.keys(row).length !== 3 ||
+    if (!row || typeof row !== 'object' || Object.keys(row).length !== (row.client === undefined ? 3 : 4) ||
+      (row.client !== undefined && (typeof row.client !== 'string' || !row.client || row.client.length > 64)) ||
       !accessID(row.id) || last && !earlierID(row.id, last)) throw bad()
     const issued = accessInstant(row.issued_at)
     const expires = accessInstant(row.expires_at)
     if (!Number.isFinite(issued) || !Number.isFinite(expires) || expires <= issued) throw bad()
     last = row.id
-    return { id: row.id, issued, expires }
+    return { id: row.id, issued, expires, ...(typeof row.client === 'string' ? { client: row.client } : {}) }
   })
   if (page.before_id !== undefined && (page.before_id !== last || access.length !== 20)) throw bad()
   return { access, cursor: typeof page.before_id === 'string' ? page.before_id : '' }

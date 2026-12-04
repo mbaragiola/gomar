@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -75,7 +76,7 @@ func (g *remoteMCP) authorizationMetadata(w http.ResponseWriter, _ *http.Request
 	jsonResponse(w, 200, map[string]any{
 		"issuer": g.origin, "authorization_endpoint": g.origin + remoteAuthorizePath,
 		"token_endpoint":           g.origin + remoteTokenPath,
-		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code"},
+		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
 		"code_challenge_methods_supported":      []string{"S256"}, "scopes_supported": []string{remoteMCPScope},
 		"client_id_metadata_document_supported": true,
@@ -275,11 +276,20 @@ func (g *remoteMCP) exchange(w http.ResponseWriter, r *http.Request) {
 	t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err != nil || t != "application/x-www-form-urlencoded" || r.URL.RawQuery != "" || r.ParseForm() != nil ||
-		!singleOAuthValues(r.PostForm) || r.PostForm.Get("grant_type") != "authorization_code" || !g.validResource(r.PostForm.Get("resource")) {
+		!singleOAuthValues(r.PostForm) || !g.validResource(r.PostForm.Get("resource")) {
 		remoteOAuthError(w, 400, "invalid_request")
 		return
 	}
 	form := r.PostForm
+	switch form.Get("grant_type") {
+	case "refresh_token":
+		g.refresh(w, r)
+		return
+	case "authorization_code":
+	default:
+		remoteOAuthError(w, 400, "unsupported_grant_type")
+		return
+	}
 	verifier := form.Get("code_verifier")
 	if len(verifier) < 43 || len(verifier) > 128 || strings.ContainsFunc(verifier, func(c rune) bool {
 		return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~", c)
@@ -315,8 +325,9 @@ func (g *remoteMCP) exchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := newProviderRandom()
-	if _, err = g.app.createReadCredential(r.Context(), u, grant.entity, &grant.outlet, g.internalToken(token)); err != nil {
+	token, refresh := newProviderRandom(), newProviderRandom()
+	renewal := remoteReadRenewal{client: grant.client, hash: sha256.Sum256([]byte(refresh))}
+	if _, err = g.app.createReadCredentialWithRenewal(r.Context(), u, grant.entity, &grant.outlet, remoteInternalToken(token), &renewal); err != nil {
 		var issue problem
 		if errors.As(err, &issue) {
 			remoteOAuthError(w, 400, "invalid_grant")
@@ -325,16 +336,16 @@ func (g *remoteMCP) exchange(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	jsonResponse(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": int(mcpTokenLifetime.Seconds()), "scope": remoteMCPScope})
+	writeRemoteTokens(w, token, refresh)
 }
 
-// A bearer issued for /mcp is unusable on the legacy read API and vice versa.
-func (g *remoteMCP) internalToken(token string) string {
-	mac := hmac.New(sha256.New, []byte(g.key))
-	mac.Write([]byte("gomar-remote-mcp/v1:" + token))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-
+// The remote token namespace and the internal request marker separate hosted access from manual keys.
+func remoteInternalToken(token string) string {
+	sum := remoteAccessHash(token)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
+
+type remoteReadContextKey struct{}
 
 func (g *remoteMCP) serveMCP(w http.ResponseWriter, r *http.Request, api http.Handler) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -354,9 +365,9 @@ func (g *remoteMCP) serveMCP(w http.ResponseWriter, r *http.Request, api http.Ha
 
 	// Validate the current grant again for each request and for every tool read.
 	// The internal client dispatches only the fixed read routes, without cookies.
-	token := g.internalToken(bearer)
+	token := remoteInternalToken(bearer)
 	client, err := mcpclient.NewLocal(g.origin, token, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.ServeHTTP(w, g.app.requestAuthPolicy(r))
+		api.ServeHTTP(w, g.app.requestAuthPolicy(r.WithContext(context.WithValue(r.Context(), remoteReadContextKey{}, true))))
 	}))
 	if err != nil {
 		failure(w, err)

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -46,7 +47,12 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 	}
 
 	const origin = "https://example.com"
-	router := (&app{db: db, host: "example.com", enableMCP: true, enableMCPRemote: true, enablePOS: true}).routes()
+	now := time.Now().UTC().Truncate(time.Second)
+	newRouter := func() http.Handler {
+		return (&app{db: db, host: "example.com", enableMCP: true, enableMCPRemote: true, enablePOS: true,
+			mcpClock: func() time.Time { return now }}).routes()
+	}
+	router := newRouter()
 	cookies := postgresTestCookies(t, router, "mcp-owner", password)
 	call := func(method, path, body, contentType, bearer string, browser []*http.Cookie, csrf bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -147,13 +153,18 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			exchange := call("POST", remoteTokenPath, form.Encode(), media, "", nil, false, 200)
 			call("POST", remoteTokenPath, form.Encode(), media, "", nil, false, 400)
 			var credentials struct {
-				Token string `json:"access_token"`
+				Token   string `json:"access_token"`
+				Refresh string `json:"refresh_token"`
+				Expires int    `json:"expires_in"`
 			}
-			if err := json.Unmarshal(exchange.Body.Bytes(), &credentials); err != nil || !providerRandom(credentials.Token) {
+			if err := json.Unmarshal(exchange.Body.Bytes(), &credentials); err != nil || !providerRandom(credentials.Token) ||
+				!providerRandom(credentials.Refresh) || credentials.Expires != 900 {
 				t.Fatal("unexpected token result")
 			}
 
 			call("GET", "/api/v1/mcp/me", "", "", credentials.Token, nil, false, 401)
+			call("GET", "/api/v1/mcp/me", "", "", remoteInternalToken(credentials.Token), nil, false, 401)
+			call("POST", "/mcp", "", "", credentials.Refresh, nil, false, 401)
 			legacy := call("POST", "/api/v1/auth/mcp-token", `{"entity_id":1,"outlet_id":1}`, "application/json", "", cookies, true, 201)
 			var key readCredential
 			if err = json.Unmarshal(legacy.Body.Bytes(), &key); err != nil {
@@ -192,8 +203,81 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			if err := db.QueryRowContext(ctx, `SELECT max(id) FROM mcp_read_tokens WHERE id<>$1`, key.ID).Scan(&id); err != nil {
 				t.Fatal(err)
 			}
+
+			refreshForm := url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID},
+				"refresh_token": {credentials.Refresh}, "resource": {origin + "/mcp"}}
+			refreshForm.Set("client_id", "wrong-client")
+			call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 400)
+			refreshForm.Set("client_id", clientID)
+			refreshForm.Set("resource", "https://elsewhere.invalid/mcp")
+			call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 400)
+			refreshForm.Set("resource", origin+"/mcp")
+			refreshForm.Set("scope", "gomar:write")
+			call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 400)
+			refreshForm.Del("scope")
+
+			router = newRouter()
+			call("GET", "/mcp", "", "", credentials.Token, nil, false, 405)
+			now = now.Add(mcpTokenLifetime)
+			call("GET", "/mcp", "", "", credentials.Token, nil, false, 401)
+			renewed := credentials
+			if r := call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 200); json.Unmarshal(r.Body.Bytes(), &renewed) != nil ||
+				renewed.Token == credentials.Token || renewed.Refresh == credentials.Refresh || renewed.Expires != 900 {
+				t.Fatal("missing rotated access and refresh tokens")
+			}
+			call("GET", "/mcp", "", "", renewed.Token, nil, false, 405)
+			call("GET", "/mcp", "", "", credentials.Token, nil, false, 401)
+			renewedSession, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+				Endpoint: origin + "/mcp", DisableStandaloneSSE: true,
+				HTTPClient: &http.Client{Transport: remoteTestTransport{router, renewed.Token}},
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			renewedBranch, err := renewedSession.CallTool(ctx, &mcp.CallToolParams{
+				Name: "gomar_list_outlets", Arguments: map[string]any{"entity_id": 1},
+			})
+			renewedSession.Close()
+			if err != nil || renewedBranch.IsError {
+				t.Fatal("renewed connection cannot read its branch", err)
+			}
+			renewedData, _ := json.Marshal(renewedBranch)
+			if !strings.Contains(string(renewedData), "Exact branch") || strings.Contains(string(renewedData), "Second branch") {
+				t.Fatal("renewal changed branch scope")
+			}
+			listed := call("GET", "/api/v1/entities/1/outlets/1/mcp-read-access", "", "", "", cookies, false, 200)
+			if !strings.Contains(listed.Body.String(), remoteClientName(clientID)) {
+				t.Fatal("the hosted connection is missing from the revocation list")
+			}
+			nextForm := url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {renewed.Refresh}}
+
+			switch clientID {
+			case "turnate-claude":
+				if _, err := db.ExecContext(ctx, `UPDATE outlets SET active=FALSE WHERE id=1`); err != nil {
+					t.Fatal(err)
+				}
+				call("POST", remoteTokenPath, nextForm.Encode(), media, "", nil, false, 400)
+				call("GET", "/mcp", "", "", renewed.Token, nil, false, 401)
+				if _, err := db.ExecContext(ctx, `UPDATE outlets SET active=TRUE WHERE id=1`); err != nil {
+					t.Fatal(err)
+				}
+			case "turnate-codex":
+				call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 400)
+				call("POST", remoteTokenPath, nextForm.Encode(), media, "", nil, false, 400)
+				call("GET", "/mcp", "", "", renewed.Token, nil, false, 401)
+			case antigravityClientID:
+				now = now.Add(remoteRefreshIdleLifetime - time.Minute)
+				last := call("POST", remoteTokenPath, nextForm.Encode(), media, "", nil, false, 200)
+				if err := json.Unmarshal(last.Body.Bytes(), &renewed); err != nil {
+					t.Fatal(err)
+				}
+				nextForm.Set("refresh_token", renewed.Refresh)
+				now = now.Add(remoteRefreshIdleLifetime)
+				call("POST", remoteTokenPath, nextForm.Encode(), media, "", nil, false, 400)
+			}
 			call("DELETE", fmt.Sprintf("/api/v1/auth/mcp-token/%d", id), "", "", "", cookies, true, 204)
-			call("POST", "/mcp", "", "", credentials.Token, nil, false, 401)
+			call("POST", "/mcp", "", "", renewed.Token, nil, false, 401)
+			call("POST", remoteTokenPath, nextForm.Encode(), media, "", nil, false, 400)
 		})
 	}
 }
