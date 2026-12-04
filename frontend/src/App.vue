@@ -221,11 +221,14 @@ const canConnectRemote = computed(() => hasCapability('mcp_remote'))
 const mcpClient = ref<'claude' | 'codex' | 'antigravity'>('claude')
 const remoteConsent = ref<{ client: string; request_id: string }>()
 const remoteConsentError = ref('')
+const remoteConsentStale = ref(false)
 const consentBusy = ref(false)
 const activeOutletName = computed(() => outlets.value.find(item => item.id === selectedOutletId.value)?.nombre ?? '')
 
 watch(() => authenticated.value && entities.value.some(entity => entity.capacidades?.includes('mcp_remote')), async (enabled, _, cleanup) => {
   remoteConsent.value = undefined
+  remoteConsentStale.value = false
+  remoteConsentError.value = ''
   if (!enabled) return
   const controller = new AbortController()
   cleanup(() => controller.abort())
@@ -243,7 +246,7 @@ function openConnection(client: 'claude' | 'codex' | 'antigravity', event: Mouse
 }
 
 async function approveRemote() {
-  if (!remoteConsent.value || !canConnectRemote.value || !activeOutletName.value || consentBusy.value) return
+  if (!remoteConsent.value || !canConnectRemote.value || !activeOutletName.value || consentBusy.value || remoteConsentStale.value) return
   consentBusy.value = true
   remoteConsentError.value = ''
   try {
@@ -261,6 +264,7 @@ async function approveRemote() {
     }
     window.location.assign(callback.href)
   } catch (err) {
+    if (err instanceof ApiError && err.status === 409) remoteConsentStale.value = true
     remoteConsentError.value = err instanceof ApiError ? err.message : 'No pudimos autorizar la conexión.'
   } finally {
     consentBusy.value = false
@@ -2093,7 +2097,7 @@ onBeforeUnmount(() => {
           <h2 id="mcp-consent-heading">Autorizar {{ remoteConsent.client }}</h2>
           <p v-if="canConnectRemote && activeOutletName">Concedé acceso de lectura a <strong>{{ activeOutletName }}</strong>. La conexión se renueva con el uso y vence después de 90 días sin renovar. Podés revocarla desde Integraciones o elegir otro local arriba.</p>
           <p v-else>Elegí arriba un local al que tengas acceso.</p>
-          <button type="button" class="primary" :disabled="consentBusy || !canConnectRemote || !activeOutletName" @click="approveRemote">Autorizar lectura</button>
+          <button type="button" class="primary" :disabled="consentBusy || remoteConsentStale || !canConnectRemote || !activeOutletName" @click="approveRemote">Autorizar lectura</button>
           <p v-if="remoteConsentError" class="error" role="alert">{{ remoteConsentError }}</p>
         </section>
 

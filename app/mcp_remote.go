@@ -30,6 +30,7 @@ const (
 	remoteTokenPath        = "/mcp-oauth/token"
 	remoteResourceMetadata = "/.well-known/oauth-protected-resource/mcp"
 	remoteConsentPath      = "/api/v1/auth/mcp-remote-consent"
+	remoteConsentLifetime  = 30 * time.Minute
 )
 
 type remoteGrant struct {
@@ -149,13 +150,13 @@ func (g *remoteMCP) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := g.signRequest(remoteRequest{
 		ID: newProviderRandom(), Client: client, Callback: callback,
-		Challenge: challenge, State: state, Expires: g.app.tokenTime().Add(10 * time.Minute).Unix(),
+		Challenge: challenge, State: state, Expires: g.app.tokenTime().Add(remoteConsentLifetime).Unix(),
 	})
 	if err != nil {
 		failure(w, err)
 		return
 	}
-	setRemoteCookie(w, request, 600)
+	setRemoteCookie(w, request, int(remoteConsentLifetime.Seconds()))
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -223,9 +224,12 @@ func (g *remoteMCP) approve(w http.ResponseWriter, r *http.Request, u user) erro
 	if err := parseJSON(w, r, &input); err != nil {
 		return err
 	}
-	request, ok := g.browserRequest(r)
-	if !ok || input.Entity <= 0 || input.Outlet <= 0 || input.RequestID != request.ID {
+	if input.Entity <= 0 || input.Outlet <= 0 || !providerRandom(input.RequestID) {
 		return badInput
+	}
+	request, ok := g.browserRequest(r)
+	if !ok || input.RequestID != request.ID {
+		return problem{http.StatusConflict, "Esta solicitud venció o fue reemplazada. Volvé al asistente e iniciá una conexión nueva."}
 	}
 	tx, err := g.app.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
