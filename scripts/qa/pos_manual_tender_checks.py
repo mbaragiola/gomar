@@ -2,13 +2,12 @@
 from playwright.sync_api import expect
 
 from pos_prebill_checks import sale_count, use_fixture_connection
-from pos_table_checks import scope, short_snapshot, tool
+from pos_table_checks import assert_table_handoff, scope, short_snapshot, tool
 
 
 def check_manual_tender(browser, login, origin, psql, issue, connection, with_finalization=False):
     table_number = 8
     query = {**scope, "table_number": table_number}
-    handoff = f"/pos#entity=1&outlet=1&table={table_number}"
     endpoint = origin + f"/api/v1/entities/1/outlets/1/pos/table-checks/{table_number}/tender"
     before = short_snapshot(psql).split("|")
     keeper = login(browser, "qa-admin")
@@ -39,7 +38,8 @@ def check_manual_tender(browser, login, origin, psql, issue, connection, with_fi
         tender.get_by_role("button", name="Anotar importe").click()
 
     with connection(owner_key) as mcp:
-        assert mcp(tool, query) == {"table_number": table_number, "total_minor": 1500, "state": "untendered", "handoff_url": handoff}
+        first = mcp(tool, query)
+        ref = assert_table_handoff(first, table_number, 1500, "untendered")
         record("5,50", "efectivo")
         expect(tender.get_by_role("status")).to_contain_text("5,50")
         record("9,50", "debito")
@@ -47,7 +47,8 @@ def check_manual_tender(browser, login, origin, psql, issue, connection, with_fi
         expect(tender.get_by_role("button", name="Anotar importe")).to_have_count(0)
         expect(panel.get_by_role("button", name="Retirar cuenta sin cobro")).to_have_count(0)
         status = mcp(tool, query)
-        assert status == {"table_number": table_number, "total_minor": 1500, "state": "ready_for_review" if with_finalization else "manual_records", "handoff_url": handoff}
+        state = "ready_for_review" if with_finalization else "manual_records"
+        assert assert_table_handoff(status, table_number, 1500, state) == ref
         mcp(tool, {**query, "outlet_id": 2}, denied=True)
         mcp(tool, {**query, "entity_id": 2}, denied=True)
     with connection(reader_key) as mcp:

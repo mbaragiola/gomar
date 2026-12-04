@@ -1,13 +1,14 @@
 """Real desktop and mobile confirmation with scoped MCP readiness."""
+from urllib.parse import urlsplit
+
 from playwright.sync_api import expect
 from pos_prebill_checks import use_fixture_connection
-from pos_table_checks import scope, tool
+from pos_table_checks import assert_table_handoff, scope, tool
 
 
 def check_finalization(browser, login, origin, psql, issue, connection):
     table = 9
     query = {**scope, "table_number": table}
-    handoff = f"/pos#entity=1&outlet=1&table={table}"
 
     def register(mobile=False, dest="/pos"):
         page = login(browser, "qa-pos-limited", mobile=mobile, allow_pos_worker=True)
@@ -61,7 +62,7 @@ def check_finalization(browser, login, origin, psql, issue, connection):
 
     with connection(owner_key) as mcp:
         first = mcp(tool, query)
-        assert first == {"table_number": table, "total_minor": 750, "state": "untendered", "handoff_url": handoff}
+        ref = assert_table_handoff(first, table, 750, "untendered")
     mobile, panel = register(True, first["handoff_url"])
     expect(panel.get_by_label("Número de mesa")).to_have_value(str(table))
     panel.get_by_role("button", name="Consultar mesa").click()
@@ -75,7 +76,7 @@ def check_finalization(browser, login, origin, psql, issue, connection):
             expect(tender.get_by_role("status")).to_contain_text(value if method == "efectivo" else "Registrado: $ 7,50")
         expect(tender.get_by_role("button", name="Revisar y registrar venta")).to_be_enabled()
         status = mcp(tool, query)
-        assert status == {"table_number": table, "total_minor": 750, "state": "ready_for_review", "handoff_url": handoff}
+        assert assert_table_handoff(status, table, 750, "ready_for_review") == ref
         mcp(tool, {**query, "outlet_id": 2}, denied=True)
         mcp(tool, {**query, "entity_id": 2}, denied=True)
     with connection(reader_key) as mcp:
@@ -117,7 +118,20 @@ def check_finalization(browser, login, origin, psql, issue, connection):
     panel.get_by_role("button", name="Guardar cuenta sin cobro").click()
     expect(panel.get_by_role("heading", name="Cuenta guardada: mesa 9")).to_be_visible()
     with connection(owner_key) as mcp:
-        assert mcp(tool, query)["state"] == "untendered"
+        assert assert_table_handoff(mcp(tool, query), table, 750, "untendered") != ref
+    endpoint = f"/pos/table-checks/{table}"
+    consult = panel.get_by_role("button", name="Consultar mesa")
+    with mobile.expect_response(lambda r: urlsplit(r.url).path.endswith(endpoint) and r.request.method == "GET") as stale:
+        consult.click()
+    assert stale.value.status == 404 and urlsplit(stale.value.url).query == f"check={ref}"
+    expect(panel.get_by_role("alert")).to_contain_text("La cuenta de este enlace ya no está disponible.")
+    expect(panel.get_by_role("list", name="Productos de la cuenta guardada")).to_have_count(0)
+    panel.get_by_label("Número de mesa").fill("")
+    panel.get_by_label("Número de mesa").fill(str(table))
+    with mobile.expect_response(lambda r: urlsplit(r.url).path.endswith(endpoint) and r.request.method == "GET") as current:
+        consult.click()
+    assert current.value.status == 200 and not urlsplit(current.value.url).query
+    expect(panel.get_by_role("heading", name="Cuenta guardada: mesa 9")).to_be_visible()
     assert snapshot().split("|") == after
     for page in (desktop, mobile, keeper, reader):
         page.context.close()

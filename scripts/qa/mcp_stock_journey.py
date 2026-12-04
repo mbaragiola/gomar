@@ -611,7 +611,7 @@ def main():
     if with_pos_prebill:
         print("PASS: native POS table checks on desktop and mobile, 80 mm and 58 mm PDF, handoff denials, no sale or payment writes")
     if with_pos_table_checks:
-        print("PASS: saved untendered table check, desktop and mobile handoff, packaged MCP scope denials, no sales/stock/payment writes")
+        print("PASS: scoped packaged MCP and Chrome table handoff, stale link rejected after table reuse, explicit manual recovery, no writes on open")
 
 
 

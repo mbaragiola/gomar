@@ -173,8 +173,13 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 		t.Fatalf("fully corrected check not available for retirement: %+v", check)
 	}
 	mcp := call("mcp", m, 85, 1, "")
+	var ref string
+	if err := db.QueryRowContext(ctx, "SELECT record_id::text FROM pos_table_checks WHERE id=$1", id1).Scan(&ref); err != nil {
+		t.Fatal(err)
+	}
 	projected, err := json.Marshal(mcp.body)
-	if mcp.err != nil || err != nil || string(projected) != `{"table_number":1,"total_minor":1250,"state":"manual_records","handoff_url":"/pos#entity=85\u0026outlet=85\u0026table=1"}` {
+	want := fmt.Sprintf(`{"table_number":1,"total_minor":1250,"state":"manual_records","handoff_url":"/pos#entity=85\u0026outlet=85\u0026table=1","check_ref":%q}`, ref)
+	if mcp.err != nil || err != nil || string(projected) != want {
 		t.Fatalf("unexpected MCP handoff: %s (%v, %v)", projected, mcp.err, err)
 	}
 	fail(call("mcp", reader, 85, 1, ""), forbiddenRole)

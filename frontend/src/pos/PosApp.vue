@@ -16,7 +16,7 @@ import { maxLines, maxQuantity, normalizedProducts, positive, sameContext, saleR
   type Context, type Grant, type PaymentMethod, type Product, type Sale } from './model'
 import { acceptReviewedSale, acknowledgeTableRecovery, arm, beginTableSave, broadcastPOSLock, disarm, enqueue, finishTableSave, forgetLease,
   localLease, lockOfflinePOS, posLockEvent, readGrant, readTableState, recordOutcome, rememberLease, refreshTillTimeCapability, pendingSalesFor, salesPage, type SalesCursor } from './storage'
-import { matchesTableSave, matchesTableSaveRejection, tableSaveRequest, type TableCheck, type TableSave } from './tableSave'
+import { matchesTableSave, matchesTableSaveRejection, tableHandoff, tableSaveRequest, type TableCheck, type TableSave } from './tableSave'
 
 interface Entity { id: number; uuid?: string; nombre: string; rol: string; capacidades: string[] }
 interface Outlet { id: number; uuid?: string; nombre: string }
@@ -73,6 +73,7 @@ const prebillToggle = ref<HTMLButtonElement | null>(null)
 const prebillHeading = ref<HTMLHeadingElement | null>(null)
 let epoch = 0
 let refreshTimer: ReturnType<typeof setInterval> | undefined
+let saleSyncHandoff: string | undefined
 
 const canManageBarcodes = computed(() => entities.value.find((row) => row.id === entity.value)?.capacidades.includes('manage_entity_access') === true)
 const canSell = computed(() => sellingRoles.has(entities.value.find((row) => row.id === entity.value)?.rol ?? ''))
@@ -393,6 +394,7 @@ async function refresh() {
 async function enable() {
   if (scopeBlocked.value || !matchesTarget({ entity: entity.value, outlet: outlet.value })) return
   if (!online.value || !auth.value || !canSell.value || !entity.value || !outlet.value || changing.value || !workerReady.value) return
+  allowSaleSync()
   changing.value = true
   error.value = ''
   const selection = { entity: entity.value, outlet: outlet.value }
@@ -582,6 +584,7 @@ async function complete() {
   const current = grant.value
   const method = payment.value
   if (!current || !isPaymentMethod(method) || !needsConfirm.value || saving.value || verifying.value || loadingHistory.value || reviewingSale.value || tableCartLocked.value || localLease() !== current.lease) return
+  allowSaleSync()
   saving.value = true
   error.value = ''
   notice.value = ''
@@ -654,9 +657,27 @@ async function reviewSale(sale: Sale) {
   }
 }
 
+function allowSaleSync() {
+  saleSyncHandoff = window.location.hash
+}
+
+function resetSaleSyncHandoff() {
+  saleSyncHandoff = undefined
+}
+
+function saleSyncDeferred() {
+  const hash = window.location.hash
+  return saleSyncHandoff !== hash && !!tableHandoff(hash)
+}
+
+function syncPendingSales() {
+  allowSaleSync()
+  void sync()
+}
+
 async function sync() {
   const current = grant.value
-  if (!current || syncing.value || verifying.value || loadingHistory.value || reviewingSale.value || !navigator.onLine || localLease() !== current.lease) return
+  if (saleSyncDeferred() || !current || syncing.value || verifying.value || loadingHistory.value || reviewingSale.value || !navigator.onLine || localLease() !== current.lease) return
   syncing.value = true
   const token = epoch
   try {
@@ -680,7 +701,7 @@ async function sync() {
     if (grant.value?.lease === current.lease) grant.value = { ...grant.value, tillTimeV1: supportsTillTime }
     const sales = await pendingSalesFor(current)
     for (const sale of sales) {
-      if (token !== epoch || !navigator.onLine || localLease() !== current.lease || Date.now() >= current.expires) break
+      if (saleSyncDeferred() || token !== epoch || !navigator.onLine || localLease() !== current.lease || Date.now() >= current.expires) break
       if (sale.status !== 'pending' || !sameContext(current, sale)) continue
       try {
         const accepted = await appRequest<Acknowledgment>(`${endpoint(current)}/sales`, {
@@ -751,6 +772,7 @@ function otherTab(event: StorageEvent) {
 
 onMounted(async () => {
   window.addEventListener('beforeprint', beforePrint)
+  window.addEventListener('hashchange', resetSaleSyncHandoff)
   window.addEventListener('online', connection)
   window.addEventListener('offline', connection)
   window.addEventListener('storage', otherTab)
@@ -773,6 +795,7 @@ onMounted(async () => {
 onUnmounted(() => {
   epoch++ // Stop the old view's work before an isolated handoff can open.
   window.removeEventListener('beforeprint', beforePrint)
+  window.removeEventListener('hashchange', resetSaleSyncHandoff)
   window.removeEventListener('online', connection)
   window.removeEventListener('offline', connection)
   window.removeEventListener('storage', otherTab)
@@ -915,7 +938,7 @@ onUnmounted(() => {
       <PrecloseSummary :key="grant.lease" :scope="grant" :updating="verifying || saving || syncing" />
       <section class="card gomar-feature">
         <div class="section-heading"><h2>Ventas de esta caja</h2>
-          <button type="button" :disabled="!online || syncing || verifying || loadingHistory || !!reviewingSale || !pending" @click="sync">Sincronizar pendientes</button>
+          <button type="button" :disabled="!online || syncing || verifying || loadingHistory || !!reviewingSale || !pending" @click="syncPendingSales">Sincronizar pendientes</button>
         </div>
         <p v-if="syncing" role="status">Sincronizando…</p>
         <ul v-if="recorded.length" class="gomar-feature-list">

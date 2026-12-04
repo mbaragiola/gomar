@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,6 +16,7 @@ import (
 
 var (
 	posTableCheckMissing  = problem{404, "No hay una cuenta guardada para esa mesa."}
+	posLinkedCheckGone    = problem{404, "La cuenta de este enlace ya no está disponible. Volvé a ingresar el número para consultar la cuenta actual."}
 	posTableCheckOccupied = problem{409, "Esta mesa ya tiene una cuenta guardada. Consultala antes de seguir."}
 )
 
@@ -67,18 +67,33 @@ func (a *app) readPOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembership,
 		return 0, nil, err
 	}
 	number, err := pathID(r, "table")
-	if err != nil || number < 1 || number > tablecheck.MaxTable || strconv.FormatInt(number, 10) != r.PathValue("table") || r.URL.RawQuery != "" {
+	if err != nil || number < 1 || number > tablecheck.MaxTable || strconv.FormatInt(number, 10) != r.PathValue("table") {
 		return 0, nil, badInput
 	}
+	var expected sql.NullString
+	if r.URL.RawQuery != "" {
+		ref, err := mcpOptionalQuery(r, "check")
+		if err != nil || !tablecheck.ValidCheckReference(ref) {
+			return 0, nil, badInput
+		}
+		expected = sql.NullString{String: ref, Valid: true}
+	}
 	var id int64
-	err = tx.QueryRowContext(r.Context(), `SELECT check_id FROM pos_table_check_slots WHERE outlet_id=$1 AND table_number=$2`, outlet, number).Scan(&id)
+	err = tx.QueryRowContext(r.Context(), `SELECT check_id FROM pos_table_check_slots
+		WHERE outlet_id=$1 AND table_number=$2 AND ($3::uuid IS NULL OR check_record_id=$3)`, outlet, number, expected).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
+		if expected.Valid {
+			return 0, nil, posLinkedCheckGone
+		}
 		return 0, nil, posTableCheckMissing
 	}
 	if err != nil {
 		return 0, nil, err
 	}
 	row, err := loadPOSTableCheck(r.Context(), tx, outlet, number, id)
+	if err == nil && expected.Valid && (row.State == "retirada" || row.State == "finalizada") {
+		return 0, nil, posLinkedCheckGone
+	}
 	return http.StatusOK, row, err
 }
 
@@ -282,9 +297,10 @@ func (a *app) mcpPOSTableCheck(r *http.Request, tx *sql.Tx, s mcpTokenScope) (an
 		return nil, badInput
 	}
 	var total, check int64
+	var checkRef string
 	var hasTender bool
-	err = tx.QueryRowContext(r.Context(), `SELECT c.total_minor,c.id, EXISTS (SELECT 1 FROM pos_table_tender_events e WHERE e.outlet_id=s.outlet_id AND e.check_record_id=s.check_record_id) FROM pos_table_check_slots s JOIN pos_table_checks c ON c.record_id=s.check_record_id WHERE s.outlet_id=$1 AND s.table_number=$2`,
-		outlet, number).Scan(&total, &check, &hasTender)
+	err = tx.QueryRowContext(r.Context(), `SELECT c.total_minor,c.id,c.record_id::text, EXISTS (SELECT 1 FROM pos_table_tender_events e WHERE e.outlet_id=s.outlet_id AND e.check_record_id=s.check_record_id) FROM pos_table_check_slots s JOIN pos_table_checks c ON c.record_id=s.check_record_id WHERE s.outlet_id=$1 AND s.table_number=$2`,
+		outlet, number).Scan(&total, &check, &checkRef, &hasTender)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, posTableCheckMissing
 	}
@@ -305,9 +321,10 @@ func (a *app) mcpPOSTableCheck(r *http.Request, tx *sql.Tx, s mcpTokenScope) (an
 		}
 	}
 	return struct {
-		Table int64  `json:"table_number"`
-		Total int64  `json:"total_minor"`
-		State string `json:"state"`
-		URL   string `json:"handoff_url"`
-	}{number, total, state, fmt.Sprintf("/pos#entity=%d&outlet=%d&table=%d", s.ID, outlet, number)}, nil
+		Table    int64  `json:"table_number"`
+		Total    int64  `json:"total_minor"`
+		State    string `json:"state"`
+		URL      string `json:"handoff_url"`
+		CheckRef string `json:"check_ref"`
+	}{number, total, state, tablecheck.TableLink(s.ID, outlet, number), checkRef}, nil
 }
