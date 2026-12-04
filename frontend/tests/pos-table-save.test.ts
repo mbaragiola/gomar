@@ -43,6 +43,9 @@ const refusal = (detail: string, rejection = 'mesa_ocupada') =>
 const tableLink = '/pos#entity=1&outlet=2&table=17'
 const checkRef = '00112233-4455-4677-8899-aabbccddeeff'
 const tableRead = '/api/v1/entities/1/outlets/2/pos/table-checks/17'
+const incompleteLink = tableLink + '&check=' + checkRef.slice(0, -1)
+const pinnedTable29 = '/pos#entity=1&outlet=2&table=29&check=' + checkRef
+const table29Read = '/api/v1/entities/1/outlets/2/pos/table-checks/29?check=' + checkRef
 
 async function openSavedTable(link: string, allowed = () => true) {
   window.history.replaceState(null, '', link)
@@ -170,15 +173,32 @@ it.each([
   expect(fetch).not.toHaveBeenCalled()
 })
 
-it('discards an unfinished pinned read when another check link opens for the same table', async () => {
+it('clears the previous manual selection when an incomplete link opens', async () => {
+  const fetch = vi.fn(() => answer(receipt()))
+  vi.stubGlobal('fetch', fetch)
+  await openSavedTable('/pos')
+  await table().setValue('17')
+  window.history.replaceState(null, '', incompleteLink)
+  window.dispatchEvent(new Event('hashchange'))
+  await flushPromises()
+  expect(button('Consultar mesa').attributes()).toHaveProperty('disabled')
+  await button('Consultar mesa').trigger('click')
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it.each([false, true])('discards an unfinished pinned read after navigation (return to original link: %s)', async (returns) => {
   const nextRef = '00112233-4455-4677-8899-aabbccddee00'
+  const finalRef = returns ? checkRef : nextRef
   let finish!: (response: Response) => void
-  const fetch = vi.fn((url: string) => url.endsWith(checkRef) ? new Promise<Response>((resolve) => { finish = resolve }) :
-    answer({ ...receipt(), id_cuenta: '43', items: [{ ...receipt().items[0], nombre: 'Café' }] }))
+  const fetch = vi.fn()
+    .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve }))
+    .mockImplementationOnce(() => answer({ ...receipt(), id_cuenta: '43', items: [{ ...receipt().items[0], nombre: 'Café' }] }))
   vi.stubGlobal('fetch', fetch)
   await openSavedTable(tableLink + '&check=' + checkRef)
   await button('Consultar mesa').trigger('click')
   window.history.replaceState(null, '', tableLink + '&check=' + nextRef)
+  // Both hash changes can finish before the first queued event runs.
+  if (returns) window.history.replaceState(null, '', tableLink + '&check=' + checkRef)
   window.dispatchEvent(new HashChangeEvent('hashchange'))
   await flushPromises()
   expect(fetch).toHaveBeenCalledTimes(1)
@@ -186,22 +206,25 @@ it('discards an unfinished pinned read when another check link opens for the sam
   await flushPromises()
   finish(await answer(receipt()))
   await flushPromises()
-  expect(fetch).toHaveBeenLastCalledWith(tableRead + '?check=' + nextRef, expect.any(Object))
+  expect(fetch).toHaveBeenLastCalledWith(tableRead + '?check=' + finalRef, expect.any(Object))
   expect(app!.get('ul').text()).toContain('Café')
   expect(app!.get('ul').text()).not.toContain('Pan')
 })
 
-it('finishes one submitted retirement and waits for explicit consultation of the latest link', async () => {
+it.each([false, true])('finishes one submitted retirement and waits for consultation (return to original link: %s)', async (returns) => {
   const nextRef = '00112233-4455-4677-8899-aabbccddee00'
+  const finalRef = returns ? checkRef : nextRef
+  let retiring = false
   let finish!: (response: Response) => void
   const fetch = vi.fn((url: string, options: RequestInit) => {
-    if (url === tableRead + '?check=' + checkRef) return answer(receipt())
+    if (!retiring && url === tableRead + '?check=' + checkRef) return answer(receipt())
     if (url === tableRead + '/retire') {
+      retiring = true
       expect(options.method).toBe('POST')
       expect(JSON.parse(options.body as string)).toEqual({ id_cuenta: '42', motivo: 'cancelled' })
       return new Promise<Response>((resolve) => { finish = resolve })
     }
-    if (url === tableRead + '?check=' + nextRef) {
+    if (url === tableRead + '?check=' + finalRef) {
       return answer({ ...receipt(), id_cuenta: '43', items: [{ ...receipt().items[0], nombre: 'Café' }] })
     }
     throw new Error(`Unexpected request: ${url}`)
@@ -213,7 +236,7 @@ it('finishes one submitted retirement and waits for explicit consultation of the
   await button('Retirar cuenta sin cobro').trigger('click')
   await app!.get('fieldset select').setValue('cancelled')
   await button('Confirmar retiro').trigger('click')
-  for (const link of [tableLink, tableLink + '&check=' + nextRef]) {
+  for (const link of [pinnedTable29, tableLink + '&check=' + finalRef]) {
     window.history.replaceState(null, '', link)
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   }
@@ -228,7 +251,7 @@ it('finishes one submitted retirement and waits for explicit consultation of the
   expect(button('Consultar mesa').attributes()).not.toHaveProperty('disabled')
   await button('Consultar mesa').trigger('click')
   await flushPromises()
-  expect(fetch).toHaveBeenLastCalledWith(tableRead + '?check=' + nextRef, expect.any(Object))
+  expect(fetch).toHaveBeenLastCalledWith(tableRead + '?check=' + finalRef, expect.any(Object))
   expect(app!.get('ul').text()).toContain('Café')
   expect(fetch).toHaveBeenCalledTimes(3)
 })
@@ -287,7 +310,12 @@ it('keeps the original link through a refused save and a recovered same-table re
   expect(app!.text()).toContain('Cuenta guardada: mesa 17')
 })
 
-it.each(['/pos', tableLink, tableLink + '&check=' + checkRef])('respects the sale queue on entry to %s', async (link) => {
+it.each([
+  ['/pos', undefined],
+  [tableLink, tableRead],
+  [tableLink + '&check=' + checkRef, tableRead + '?check=' + checkRef],
+  [incompleteLink, undefined],
+])('respects the sale queue on entry to %s', async (link, readURL) => {
   const queued: Sale = {
     actor: 3, entity: 1, outlet: 2, id: '00112233-4455-4677-8899-aabbccddee55', key: originKey,
     status: 'pending', created: Date.now(), lines: receipt().items, total: 750, paymentMethod: 'efectivo',
@@ -318,9 +346,11 @@ it.each(['/pos', tableLink, tableLink + '&check=' + checkRef])('respects the sal
     expect(recordOutcome).not.toHaveBeenCalled()
     expect(app!.text()).toContain('Pendiente de sincronizar')
     expect(tableReads).toEqual([])
-    await button('Consultar mesa').trigger('click')
+    const consult = button('Consultar mesa')
+    if (!readURL) expect(consult.attributes()).toHaveProperty('disabled')
+    await consult.trigger('click')
     await flushPromises()
-    expect(tableReads).toHaveLength(1)
+    expect(tableReads).toEqual(readURL ? [readURL] : [])
     expect(sent).toEqual([])
     await button('Sincronizar pendientes').trigger('click')
     await flushPromises()
@@ -353,14 +383,23 @@ function expectLocked() {
 
 it('locks every cart action before awaiting the save and consumes only the server-confirmed cart', async () => {
   let deliver!: (value: Response) => void
+  const reads: string[] = []
+  const appFetch = globalThis.fetch
+  vi.stubGlobal('fetch', vi.fn((url: string, options: RequestInit) => {
+    if (!/\/table-checks\/\d/.test(url)) return appFetch(url, options)
+    reads.push(url)
+    return answer({ ...receipt(), id_cuenta: '43', mesa: 29 })
+  }))
   replies.push(() => new Promise((resolve) => { deliver = resolve }))
   await start()
   expectLocked()
   // A disabled UI is not the only guard.
   await button('Registrar venta').trigger('click')
   await add('Café').trigger('click')
-  window.history.replaceState(null, '', '/pos#entity=1&outlet=2&table=29')
-  window.dispatchEvent(new Event('hashchange'))
+  for (const link of [tableLink, pinnedTable29]) {
+    window.history.replaceState(null, '', link)
+    window.dispatchEvent(new Event('hashchange'))
+  }
   expect((table().element as HTMLInputElement).value).toBe('17')
   expect(sends).toEqual([{ id_solicitud: transfer()!.id, actor_id: 3, mesa: 17, items: [{ producto_id: 7, revision: 4, cantidad: 1 }] }])
   deliver(await answer(receipt(), 201))
@@ -371,9 +410,72 @@ it('locks every cart action before awaiting the save and consumes only the serve
   expect(button('Registrar venta').attributes()).toHaveProperty('disabled')
   expect(button('Guardar cuenta sin cobro').attributes()).toHaveProperty('disabled')
   expect(transfer()).toBeUndefined()
+  expect(reads).toEqual([])
+  expect((table().element as HTMLInputElement).value).toBe('29')
+  expect(button('Retirar cuenta sin cobro')).toBeUndefined()
+  expect(button('Consultar mesa').attributes()).not.toHaveProperty('disabled')
+  await button('Consultar mesa').trigger('click')
+  await flushPromises()
+  expect(reads).toEqual([table29Read])
+  expect(app!.text()).toContain('Cuenta guardada: mesa 29')
   await add('Café').trigger('click')
   await pay().setValue('efectivo')
   expect(button('Registrar venta').attributes()).not.toHaveProperty('disabled')
+})
+
+it.each(['no navigation', 'return navigation', 'deferred return'])('reconciles a delayed manual save with %s', async (navigation) => {
+  const link = tableLink + '&check=' + checkRef
+  const pinned = tableRead + '?check=' + checkRef
+  const stale = 'La cuenta de este enlace ya no está disponible.'
+  const replacement = { ...receipt(), id_cuenta: '43' }
+  const fetch = vi.fn((url: string) => url === pinned ? answer({ detail: stale }, 404) : answer(replacement))
+  vi.stubGlobal('fetch', fetch)
+  let finish!: (check: typeof replacement) => void
+  await openSavedTable(link)
+  await app!.setProps({ cartReady: true, save: () => new Promise((resolve) => { finish = resolve }) })
+  await table().setValue('17')
+  await button('Guardar cuenta sin cobro').trigger('click')
+  if (navigation !== 'no navigation') {
+    for (const destination of [pinnedTable29, link]) {
+      window.history.replaceState(null, '', destination)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    }
+  }
+  if (navigation === 'deferred return') await app!.setProps({ pendingTable: 29 })
+  finish(replacement)
+  await flushPromises()
+  expect(app!.text()).toContain('Cuenta guardada: mesa 17')
+  expect(fetch).not.toHaveBeenCalled()
+  if (navigation === 'deferred return') {
+    expect((table().element as HTMLInputElement).value).toBe('29')
+    expect(button('Consultar mesa').attributes()).toHaveProperty('disabled')
+    await app!.setProps({ pendingTable: undefined, allowed: () => false })
+    expect(button('Consultar mesa').attributes()).toHaveProperty('disabled')
+    await app!.setProps({ allowed: () => true })
+  }
+  if (navigation !== 'no navigation') expect(button('Retirar cuenta sin cobro')).toBeUndefined()
+  await button('Consultar mesa').trigger('click')
+  await flushPromises()
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(navigation === 'no navigation' ? tableRead : pinned, expect.any(Object))
+  if (navigation !== 'no navigation') expect(app!.get('[role=alert]').text()).toBe(stale)
+})
+
+it('applies the pending link when an online refresh clears a save resolved elsewhere', async () => {
+  const appFetch = globalThis.fetch
+  const fetch = vi.fn((url: string, options: RequestInit) => url === table29Read ? answer({ ...receipt(), mesa: 29 }) : appFetch(url, options))
+  vi.stubGlobal('fetch', fetch)
+  replies.push(() => Promise.reject(new TypeError('lost')))
+  await start()
+  window.history.replaceState(null, '', pinnedTable29)
+  window.dispatchEvent(new Event('hashchange'))
+  expectLocked()
+  pending.delete(originKey)
+  window.dispatchEvent(new Event('online'))
+  await flushPromises()
+  expect(button('Consultar mesa').attributes()).not.toHaveProperty('disabled')
+  await button('Consultar mesa').trigger('click')
+  await flushPromises()
+  expect(fetch).toHaveBeenLastCalledWith(table29Read, expect.any(Object))
 })
 
 it('keeps a first definitively rejected cart and its payment choice available', async () => {

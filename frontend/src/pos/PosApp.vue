@@ -16,7 +16,7 @@ import { maxLines, maxQuantity, normalizedProducts, positive, sameContext, saleR
   type Context, type Grant, type PaymentMethod, type Product, type Sale } from './model'
 import { acceptReviewedSale, acknowledgeTableRecovery, arm, beginTableSave, broadcastPOSLock, disarm, enqueue, finishTableSave, forgetLease,
   localLease, lockOfflinePOS, posLockEvent, readGrant, readTableState, recordOutcome, rememberLease, refreshTillTimeCapability, pendingSalesFor, salesPage, type SalesCursor } from './storage'
-import { matchesTableSave, matchesTableSaveRejection, tableHandoff, tableSaveRequest, type TableCheck, type TableSave } from './tableSave'
+import { hasTableHandoffMarker, matchesTableSave, matchesTableSaveRejection, tableSaveRequest, type TableCheck, type TableSave } from './tableSave'
 
 interface Entity { id: number; uuid?: string; nombre: string; rol: string; capacidades: string[] }
 interface Outlet { id: number; uuid?: string; nombre: string }
@@ -667,7 +667,7 @@ function resetSaleSyncHandoff() {
 
 function saleSyncDeferred() {
   const hash = window.location.hash
-  return saleSyncHandoff !== hash && !!tableHandoff(hash)
+  return saleSyncHandoff !== hash && hasTableHandoffMarker(hash)
 }
 
 function syncPendingSales() {
