@@ -177,6 +177,7 @@ describe('enlace exacto al negocio y local', () => {
     expect(app.text()).not.toContain('Local anterior')
     expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
     await app.get('select[aria-label="Local"]').setValue('42')
+    await flushPromises()
     expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
     app.unmount()
   })
@@ -194,6 +195,7 @@ describe('enlace exacto al negocio y local', () => {
     const app = mount(App, { attachTo: document.body })
     await flushPromises()
     await app.get('select[aria-label="Local"]').setValue('42')
+    await flushPromises()
     expect(link(app).attributes('href')).toBe(workspaceHref(uuid, true))
     // Keep jsdom on this page after the normal click handler records the return destination.
     app.element.addEventListener('click', (event: Event) => event.preventDefault(), { once: true })
@@ -215,22 +217,25 @@ describe('enlace exacto al negocio y local', () => {
     app.unmount()
   })
 
-  it('limpia la sesión y publica el bloqueo local si la sesión restaurada recibe un 401', async () => {
-    window.history.replaceState({ staffWorkspaceReturn: { query: '?entidad=7&local=42', module: 'caja' } }, '', '/')
-    let signedIn = true
+  it.each([false, true])('bloquea Caja tras un 401 al volver (página conservada: %s)', async (persisted) => {
+    window.history.replaceState({ staffWorkspaceReturn: { query: '?entidad=7&local=42', module: 'caja' } }, '', workspaceHref(loc))
+    let signedIn = persisted
     const fetch = dashboard(url => {
       if (url.endsWith('/auth/me') && !signedIn) return Response.json({ detail: 'Sesión vencida' }, { status: 401 })
     })
-    const app = mount(App)
-    await flushPromises()
-    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
+    const restored = persisted ? mount(App) : undefined
+    if (restored) {
+      await flushPromises()
+      expect(link(restored).attributes('href')).toBe('/pos?entidad=7&local=42')
+    }
     rememberLease('synthetic-lease')
     window.localStorage.setItem(posLockEvent, 'previous-lock')
     expect(localLease()).toBe('synthetic-lease')
 
     signedIn = false
     const beforeRestore = fetch.mock.calls.length
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    const app = restored ?? mount(App)
+    if (persisted) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
     await flushPromises()
     expect(app.find('.login-card').exists()).toBe(true)
     expect(app.text()).toContain('Tu sesión venció')
@@ -239,7 +244,95 @@ describe('enlace exacto al negocio y local', () => {
     expect(window.localStorage.getItem(posLockEvent)).not.toBe('previous-lock')
     expect(window.localStorage.getItem(posLockEvent)).toBeTruthy()
     expect(window.history.state?.staffWorkspaceReturn).toBeUndefined()
+    expect(window.location.search).toBe('')
     expect(fetch.mock.calls.slice(beforeRestore).some(([url]) => url.includes('/entities'))).toBe(false)
+    app.unmount()
+  })
+
+  it('conserva el permiso local de Caja cuando falla la red al volver', async () => {
+    const marker = { query: '?entidad=7&local=42', module: 'caja' }
+    window.history.replaceState({ staffWorkspaceReturn: marker }, '', '/')
+    rememberLease('synthetic-lease')
+    window.localStorage.setItem(posLockEvent, 'previous-lock')
+    const fetch = dashboard(url => {
+      if (url.endsWith('/auth/me')) return Promise.reject(new TypeError('Failed to fetch'))
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(app.find('.login-card').exists()).toBe(true)
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(fetch.mock.calls.some(([url]) => url.includes('/entities'))).toBe(false)
+    expect(localLease()).toBe('synthetic-lease')
+    expect(window.localStorage.getItem(posLockEvent)).toBe('previous-lock')
+    expect(window.history.state?.staffWorkspaceReturn).toEqual(marker)
+    app.unmount()
+  })
+
+  it('espera el rol y los locales vigentes y conserva la selección de un local autorizado', async () => {
+    const admin = { ...accounts[1], capacidades: [...accounts[1].capacidades, 'export_financial_reports'] }
+    const demoted = { ...admin, rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] }
+    let finishEntities!: (response: Response) => void
+    let finishOutlets!: (response: Response) => void
+    const pendingEntities = new Promise<Response>(resolve => { finishEntities = resolve })
+    const pendingOutlets = new Promise<Response>(resolve => { finishOutlets = resolve })
+    let selecting = false
+    const fetch = dashboard(url => {
+      if (url.endsWith('/entities')) return selecting ? pendingEntities : Response.json([admin])
+      if (selecting && url.endsWith('/entities/7/outlets')) return pendingOutlets
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    expect(app.get('[data-module="ventas"]').attributes('href')).toBe('/exportaciones/ventas/7/40')
+
+    selecting = true
+    const before = fetch.mock.calls.length
+    await app.get('select[aria-label="Local"]').setValue('42')
+    await flushPromises()
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(app.find('ul[aria-labelledby="staff-outlet-names"]').exists()).toBe(false)
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities'])
+    finishEntities(Response.json([demoted]))
+    await flushPromises()
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities', '/api/v1/entities/7/outlets'])
+    expect(app.find('.staff-modules').exists()).toBe(false)
+
+    finishOutlets(Response.json([{ id: 40, nombre: 'Galería' }, { id: 42, nombre: 'Cocina nueva' }]))
+    await flushPromises()
+    expect(app.get('select[aria-label="Local"] option:checked').text()).toBe('Cocina nueva')
+    expect(app.get('.staff-role').text()).toContain('Consulta')
+    expect(app.findAll('[data-module]').map(tile => tile.attributes('data-module'))).toEqual(['documentos', 'manual'])
+    app.unmount()
+  })
+
+  it.each([true, false])('descarta el local elegido si se revoca el permiso (negocio vigente: %s)', async (membership) => {
+    let selecting = false
+    const fetch = dashboard(url => {
+      if (url.endsWith('/entities')) return Response.json(!selecting || membership ? [accounts[1], accounts[0]] : [accounts[0]])
+      if (selecting && url.endsWith('/entities/7/outlets')) return Response.json([{ id: 40, nombre: 'Galería' }])
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).exists()).toBe(true)
+
+    selecting = true
+    const before = fetch.mock.calls.length
+    await app.get('[aria-labelledby="staff-outlet-names"] li:nth-child(2) button').trigger('click')
+    await flushPromises()
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(membership
+      ? ['/api/v1/entities', '/api/v1/entities/7/outlets'] : ['/api/v1/entities'])
+    expect(app.get('[role="alert"]').text()).toContain('Este local no está disponible.')
+    expect(app.text()).not.toContain('Cocina')
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(link(app).exists()).toBe(false)
+    if (membership) {
+      expect(app.get('select[aria-label="Local"] option:checked').text()).toBe('Elegí un local')
+      await app.get('select[aria-label="Local"]').setValue('40')
+      await flushPromises()
+      expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    } else {
+      expect(app.text()).not.toContain('Comercio Dos')
+    }
     app.unmount()
   })
 

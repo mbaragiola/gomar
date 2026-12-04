@@ -626,7 +626,7 @@ async function initialize(restoring = false) {
   } catch (value) {
     if (!sessionIsCurrent(sessionToken)) return
     if (value instanceof ApiError && value.status === 401) {
-      if (restoring) rejectLocalSession()
+      if (restoring || workspaceReturn) rejectLocalSession()
     } else showError(value)
   } finally {
     if (sessionIsCurrent(sessionToken)) {
@@ -755,13 +755,12 @@ async function openAllWorkspaces() {
 async function selectWorkspace(entity: number) {
   if (!entities.value.some(item => item.id === entity) || entity === selectedEntityId.value) return
   selectedEntityId.value = entity
-  await changeEntity()
+  await changeWorkspace()
 }
 
 async function selectCurrentOutlet(outlet: number) {
   if (!outlets.value.some(item => item.id === outlet) || outlet === selectedOutletId.value) return
-  selectedOutletId.value = outlet
-  await changeOutlet()
+  await changeWorkspace(outlet)
 }
 
 async function loadContext(sessionToken = sessionGeneration, resetBusy = true, preferredOutlet?: WorkspaceReference, refreshEntities = true) {
@@ -782,11 +781,10 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
     const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`, { cache: 'no-store' })
     if (!current()) return false
     const selected = preferredOutlet === undefined ? nextOutlets[0] : nextOutlets.find(outlet => matchesWorkspaceReference(outlet, preferredOutlet))
-    if (preferredOutlet !== undefined && !selected) return false
     outlets.value = nextOutlets
     selectedOutletId.value = selected?.id ?? null
     scopeReady.value = true
-    return true
+    return preferredOutlet === undefined || !!selected
   } finally {
     if (current()) discoveringOutlets.value = false
   }
@@ -927,6 +925,8 @@ async function saveSupplier(supplier: Supplier) {
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
+  const visit = staffViewGeneration
+  const current = () => visit === staffViewGeneration && staffView.value === 'suppliers' && contextIsCurrent(sessionToken, contextToken, entityId)
   try {
     await request(`/entities/${entityId}/suppliers/${supplier.id}`, {
       method: 'PUT', body: JSON.stringify(supplier),
@@ -935,7 +935,6 @@ async function saveSupplier(supplier: Supplier) {
     if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
     return
   }
-  const current = () => contextIsCurrent(sessionToken, contextToken, entityId) && staffView.value === 'suppliers'
   if (!current()) return
   try {
     await loadStaffSuppliers(entityId, current)
@@ -1072,30 +1071,20 @@ async function exitDraftQueue() {
   }
 }
 
-async function changeEntity() {
+async function changeWorkspace(outlet?: number) {
   clearHandoffLocation()
   clearStaffWorkspaceEntry()
   const sessionToken = sessionGeneration
   const entity = selectedEntityId.value
   const context = contextGeneration + 1
   try {
-    await loadContext(sessionToken)
+    const loaded = await loadContext(sessionToken, true, outlet)
+    if (!loaded && outlet !== undefined && entity && contextIsCurrent(sessionToken, context, entity)) {
+      error.value = 'Este local no está disponible.'
+    }
   } catch (value) {
     if (entity && contextIsCurrent(sessionToken, context, entity)) showError(value)
   }
-}
-
-function changeOutlet() {
-  contextGeneration += 1
-  clearStaffWorkspaceEntry()
-  returnModule = undefined
-  returnControl = undefined
-  void selectStaffView('dashboard')
-  management.value = null
-  suppliers.value = []
-  clearDocumentState()
-  clearPaymentContext()
-  error.value = ''
 }
 
 function openReferenceDocument(id: number) {
@@ -1973,13 +1962,14 @@ onBeforeUnmount(() => {
       </details>
       <section v-if="!workspaceDenied && entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
         <label>Razón social
-          <select v-model="selectedEntityId" aria-label="Razón social" @change="changeEntity">
+          <select v-model="selectedEntityId" aria-label="Razón social" @change="changeWorkspace()">
             <option v-for="entity in entities" :key="entity.id" :value="entity.id">{{ entity.nombre }}</option>
           </select>
         </label>
         <label>Local
-          <select v-model="selectedOutletId" aria-label="Local" :disabled="!outlets.length" @change="changeOutlet">
+          <select v-model="selectedOutletId" aria-label="Local" :disabled="!outlets.length" @change="changeWorkspace(selectedOutletId ?? undefined)">
             <option v-if="!outlets.length" :value="null">{{ discoveringOutlets ? 'Cargando locales…' : 'Sin locales asignados' }}</option>
+            <option v-else-if="selectedOutletId === null" :value="null" disabled>Elegí un local</option>
             <option v-for="outlet in outlets" :key="outlet.id" :value="outlet.id">{{ outlet.nombre }}</option>
           </select>
         </label>

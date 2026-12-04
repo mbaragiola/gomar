@@ -204,12 +204,12 @@ async function signedInScope(browser, device) {
     )), expectedTiles)
     assert.equal(await tiles.count(), Object.keys(expectedTiles).length)
   }
-  async function switchWithHeldOutlets(entity, requestPath) {
+  async function selectWithHeldOutlets(picker, id, requestPath) {
     const pending = new Promise(resolve => held.set(requestPath, resolve))
     const [route] = await Promise.all([
       pending,
       page.waitForRequest(product + requestPath),
-      business.selectOption(String(entity.id)),
+      picker.selectOption(String(id)),
     ])
     assert.equal(await tiles.count(), 0)
     return route
@@ -230,13 +230,33 @@ async function signedInScope(browser, device) {
     await denied.waitFor()
     assert.equal(await tiles.count(), 0)
     assert.equal(await page.getByText(north.nombre, { exact: true }).count(), 0)
+    outlets = [south, north]
     await page.getByRole('button', { name: 'Ver mis negocios', exact: true }).click()
     await checkDashboard(admin, south, adminTiles(south, southPos))
+
+    aMember = demoted
+    const demotedOutlets = await selectWithHeldOutlets(branch, north.id, aOutlets)
+    await demotedOutlets.fulfill({ json: outlets })
+    await checkDashboard(demoted, north, readTiles)
+
+    aMember = admin
+    await branch.selectOption(String(south.id))
+    await checkDashboard(admin, south, adminTiles(south, southPos))
+    outlets = [south]
+    const revokedOutlets = await selectWithHeldOutlets(branch, north.id, aOutlets)
+    await revokedOutlets.fulfill({ json: outlets })
+    await page.getByRole('alert').filter({ hasText: 'Este local no está disponible.' }).waitFor()
+    assert.equal(await page.getByRole('region', { name: 'Módulos del local' }).count(), 0)
+    assert.equal(await page.locator('a[data-module]').count(), 0)
+    assert.equal(await branch.locator('option:checked').textContent(), 'Elegí un local')
+    assert.equal(await branch.locator('option').filter({ hasText: north.nombre }).count(), 0)
+    assert.equal(await page.getByText(north.nombre, { exact: true }).count(), 0)
+
     await business.selectOption(String(other.id))
     await checkDashboard(other, west, readTiles)
 
-    const oldA = await switchWithHeldOutlets(admin, aOutlets)
-    const oldB = await switchWithHeldOutlets(other, bOutlets)
+    const oldA = await selectWithHeldOutlets(business, admin.id, aOutlets)
+    const oldB = await selectWithHeldOutlets(business, other.id, bOutlets)
     aMember = demoted
     await business.selectOption(String(demoted.id))
     await checkDashboard(demoted, south, readTiles)
@@ -278,7 +298,7 @@ async function main() {
       await journey(browser,device,true,true)
       process.stdout.write(`PASS: ${device} Chromium legacy and UUID landing links, same-tab synthetic sign-in, exact dashboard/Caja, and unknown business denial\n`)
       await signedInScope(browser, device)
-      process.stdout.write(`PASS: ${device} Chromium exact authorized modules, current outlet links, role refresh, stale outlet responses, and denied navigation\n`)
+      process.stdout.write(`PASS: ${device} Chromium exact authorized modules, outlet selection after demotion and revocation, stale outlet responses, and denied navigation\n`)
     }
   } finally {await browser.close()}
 }

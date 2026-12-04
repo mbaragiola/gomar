@@ -164,6 +164,42 @@ describe('aplicación', () => {
     wrapper.unmount()
   })
 
+  it.each(['PUT', 'GET'])('conserva la edición al reabrir proveedores con un %s de guardado pendiente', async (method) => {
+    const pending = deferred<Response>()
+    let reads = 0
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers/20') && options?.method === 'PUT') {
+        return method === 'PUT' ? pending.promise : response(document.supplier)
+      }
+      if (url.endsWith('/suppliers')) {
+        reads += 1
+        if (reads === 2 && method === 'GET') return pending.promise
+        return response([document.supplier])
+      }
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    await wrapper.get('.supplier-management input').setValue('Nombre guardado')
+    await wrapper.get('.supplier-management button').trigger('click')
+    await flushPromises()
+    expect(fetch.mock.calls.filter(([url, options]) => url.endsWith('/suppliers/20') && options?.method === 'PUT')).toHaveLength(1)
+    expect(reads).toBe(method === 'GET' ? 2 : 1)
+
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'proveedores')
+    const name = wrapper.get<HTMLInputElement>('.supplier-management input')
+    await name.setValue('Edición de la nueva visita')
+    const readsBeforeCompletion = reads
+    const saved = { ...document.supplier, razon_social: 'Nombre guardado' }
+    pending.resolve(await response(method === 'PUT' ? saved : [saved]))
+    await flushPromises()
+    expect(reads).toBe(readsBeforeCompletion)
+    expect(name.element.value).toBe('Edición de la nueva visita')
+    wrapper.unmount()
+  })
+
   it.each([false, true])('muestra y enfoca el adjunto del mismo local tras editar un alta (vuelta al inicio: %s)', async (returnHome) => {
     const fetcher = appFetch(url => {
       if (url.endsWith('/attachment-handoff')) return response({

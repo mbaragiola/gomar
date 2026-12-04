@@ -54,6 +54,13 @@ step assigns access and stays native-only. A read key can discover a
 new active outlet after its owner has the grant. It cannot create outlets,
 assign grants, or discover an outlet outside its existing scope.
 
+The dashboard refreshes business capabilities and outlet grants before showing
+modules for a newly selected business or outlet. If the selected outlet is
+unavailable, choose a currently listed outlet under **Mis negocios y locales**.
+The browser keeps the dashboard selection, Caja lease, and supplier edit form
+in local UI state. MCP discovers the current business and outlet scope for its
+own credential and uses that scope for each workflow.
+
 ## Managed employee accounts
 
 Employee invitation, temporary password display, first sign-in, password

@@ -64,6 +64,7 @@ async function treasury(extra?: (url: string, method: string) => Promise<Respons
   }
   const change = async (outlet: number) => {
     await wrapper.get('select[aria-label="Local"]').setValue(String(outlet))
+    await flushPromises()
     await show()
   }
   const open = async (reference: string) => {
@@ -88,20 +89,30 @@ afterEach(() => {
 })
 
 describe('local del borrador de tesorería', () => {
-  it('abre el historial del negocio con locales cerrados y sin controles de pago', async () => {
+  it.each([false, true])('abre el historial con locales cerrados sin controles de pago (al cambiar de local: %s)', async (switching) => {
     const archivedPayable = { ...payable, archivada: true, movimientos: [
       { tipo_nombre: 'Alta inicial', variacion: '50.00', saldo: '50.00', fecha: payable.registrada, actor: 'Operador de prueba' },
     ] }
     const archivedPayment = { ...draft, archivado: true, estado: 'posted', estado_nombre: 'Registrado',
       referencia: 'PAGO ARCHIVADO', tiene_comprobante: true, aplicaciones: [{ referencia: payable.referencia, importe: '30.00' }] }
+    let closed = !switching
     const { fetcher, wrapper } = await treasury((url, method) => {
       if (method !== 'GET') return
-      if (url.endsWith('/outlets')) return Promise.resolve(json([]))
+      if (closed && url.endsWith('/outlets')) return Promise.resolve(json([]))
       if (url.endsWith('/payables')) return Promise.resolve(json([archivedPayable]))
       if (url.endsWith('/payments')) return Promise.resolve(json([archivedPayment]))
       if (url.endsWith('/payables/91')) return Promise.resolve(json(archivedPayable))
       if (url.endsWith('/payments/55')) return Promise.resolve(json(archivedPayment))
-    }, 'Historial de tesorería')
+    }, switching ? 'Pagos a proveedores' : 'Historial de tesorería')
+    if (switching) {
+      fetcher.mockClear()
+      closed = true
+      await wrapper.get('select[aria-label="Local"]').setValue(String(norte.id))
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('Este local no está disponible.')
+      await wrapper.get('[data-module="pagos"]').trigger('click')
+      await flushPromises()
+    }
     expect(wrapper.get('select[aria-label="Local"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.ap-panel').text()).toContain('PAGO ARCHIVADO')
     expect(wrapper.find('.payment-box').exists()).toBe(false)
