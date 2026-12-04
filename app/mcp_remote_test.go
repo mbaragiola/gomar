@@ -168,6 +168,13 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			form := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code}, "redirect_uri": {callback}, "code_verifier": {newProviderRandom()}, "resource": {origin + "/mcp"}}
 			call("POST", remoteTokenPath, form.Encode(), media, "", nil, false, 400)
 			form.Set("code_verifier", verifier)
+			approvedAt := now
+			now = approvedAt.Add(remoteCodeLifetime)
+			expired := call("POST", remoteTokenPath, form.Encode(), media, "", nil, false, 400)
+			if !strings.Contains(expired.Body.String(), "The authorization code expired.") {
+				t.Fatal("expired authorization code did not explain the failure")
+			}
+			now = approvedAt.Add(2 * time.Minute)
 			exchange := call("POST", remoteTokenPath, form.Encode(), media, "", nil, false, 200)
 			call("POST", remoteTokenPath, form.Encode(), media, "", nil, false, 400)
 			var credentials struct {
