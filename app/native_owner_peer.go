@@ -221,8 +221,10 @@ func newNativeFirstInstallPeer(cfg nativeFirstInstallPeerConfig) (nativeInstallV
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13, RootCAs: cfg.Roots.Clone(), ServerName: cfg.BillingName,
 			Certificates: []tls.Certificate{cfg.ClientIdentity},
+			// This first-party peer must not fall back to classical key exchange.
+			CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
 			VerifyConnection: func(state tls.ConnectionState) error {
-				if len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 ||
+				if state.CurveID != tls.X25519MLKEM768 || len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 ||
 					sha256.Sum256(state.PeerCertificates[0].RawSubjectPublicKeyInfo) != cfg.BillingSPKI {
 					return nativeOwnerConsentUnavailable
 				}

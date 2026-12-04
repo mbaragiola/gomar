@@ -120,7 +120,7 @@ func TestNativeFirstInstallPeerMutualTLS(t *testing.T) {
 			"binding_sha256": nativePeerFixtureDigest, "nonce": nativePeerFixtureNonce,
 			"checked_at": now.UTC().Format(time.RFC3339Nano), "expires_at": now.Add(2 * time.Second).UTC().Format(time.RFC3339Nano)}
 	}
-	testServer := func(c tls.Certificate) *httptest.Server {
+	testServer := func(c tls.Certificate, groups ...tls.CurveID) *httptest.Server {
 		s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/not-billing" {
 				redirects.Add(1)
@@ -131,7 +131,7 @@ func TestNativeFirstInstallPeerMutualTLS(t *testing.T) {
 			d, tlsState := r.Header, r.TLS
 			if r.Method != "POST" || r.Host != nativePeerFixtureBilling || r.URL.Path != nativePeerFixturePath || r.URL.RawQuery != "" ||
 				d.Get("Cookie") != "" || d.Get("Authorization") != "" || d.Get("Content-Type") != "application/json" ||
-				tlsState == nil || len(tlsState.VerifiedChains) == 0 || len(tlsState.PeerCertificates) == 0 ||
+				tlsState == nil || tlsState.CurveID != tls.X25519MLKEM768 || len(tlsState.VerifiedChains) == 0 || len(tlsState.PeerCertificates) == 0 ||
 				sha256.Sum256(tlsState.PeerCertificates[0].RawSubjectPublicKeyInfo) != nativePin {
 				t.Error("request did not stay within pinned fixture, or sent browser credentials")
 				http.Error(w, "unavailable", 404)
@@ -222,7 +222,7 @@ func TestNativeFirstInstallPeerMutualTLS(t *testing.T) {
 		}))
 		s.Config.ErrorLog = log.New(io.Discard, "", 0)
 		s.Config.ReadHeaderTimeout = time.Second
-		s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{c}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: nativeCA.roots}
+		s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{c}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: nativeCA.roots, CurvePreferences: groups}
 		s.StartTLS()
 		t.Cleanup(s.Close)
 		return s
@@ -261,6 +261,17 @@ func TestNativeFirstInstallPeerMutualTLS(t *testing.T) {
 		if v, err := newNativeFirstInstallPeer(bad); v != nil || !errors.Is(err, nativeOwnerConsentUnavailable) {
 			t.Fatal("invalid fixed destination or trust accepted")
 		}
+	}
+	classical := cfg
+	classical.Endpoint = testServer(server, tls.X25519).URL + nativePeerFixturePath
+	verifyClassical, err := newNativeFirstInstallPeer(classical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	countBefore := requests.Load()
+	deny(verifyClassical(context.Background(), accepted))
+	if requests.Load() != countBefore {
+		t.Fatal("classical connection reached the peer handler")
 	}
 	for _, tc := range []struct {
 		leaf tls.Certificate
