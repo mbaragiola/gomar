@@ -198,9 +198,9 @@ func runLive(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 		add  func(*mcp.Server, *mcpclient.ProposalClient)
 	}{
 		{*proposalFile, addWikiProposalTool},
-		{*documentProposalFile, addDocumentProposalTool},
+		{*documentProposalFile, gomarmcp.AddDocumentProposalTool},
 		{*wikiEditProposalFile, addWikiEditProposalTool},
-		{*stockReceiptProposalFile, addStockReceiptProposalTool},
+		{*stockReceiptProposalFile, gomarmcp.AddStockReceiptProposalTool},
 		{*proposalSessionFile, addSessionTool},
 	} {
 		if cfg.file == "" {

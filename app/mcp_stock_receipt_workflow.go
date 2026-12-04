@@ -208,11 +208,13 @@ func (a *app) listStockReceiptProposals(w http.ResponseWriter, r *http.Request, 
 	now := a.tokenTime()
 	rows, err := tx.QueryContext(r.Context(), `SELECT p.id,
 		CASE WHEN p.status='pending' AND p.expires_at<=$4 THEN 'expired'
-		     WHEN p.status='pending' AND (t.revoked_at IS NOT NULL OR t.password_digest<>$5) THEN 'revoked'
+		     WHEN p.status='pending' AND (t.revoked_at IS NOT NULL OR t.password_digest<>$5 OR (t.remote_access_record_id IS NOT NULL AND c.record_id IS NULL)) THEN 'revoked'
 		     ELSE p.status END,p.expires_at,p.movement_id
 		FROM mcp_stock_receipt_proposals p JOIN mcp_wiki_proposal_tokens t ON t.record_id=p.token_record_id
+		LEFT JOIN mcp_read_tokens c ON c.record_id=t.remote_access_record_id AND c.remote_can_propose AND c.expires_at>$4
 		WHERE p.actor_id=$1 AND p.entity_id=$2 AND p.outlet_id=$3 AND p.expires_at>$6
-		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5) DESC,p.created_at DESC,p.id DESC LIMIT 30`,
+		ORDER BY (p.status='pending' AND p.expires_at>$4 AND t.revoked_at IS NULL AND t.password_digest=$5
+			AND (t.remote_access_record_id IS NULL OR c.record_id IS NOT NULL)) DESC,p.created_at DESC,p.id DESC LIMIT 30`,
 		s.actor, s.entity, s.outlet, now.Unix(), password, now.Add(-wikiProposalRetention).Unix())
 	if err != nil {
 		return err

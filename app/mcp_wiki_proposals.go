@@ -445,10 +445,14 @@ func (a *app) acceptWikiProposal(w http.ResponseWriter, r *http.Request) error {
 // Lock the hinted actor and then re-read credentials so revocation and
 // rotation cannot race a successful authorization transaction.
 func (a *app) loadProposalKey(ctx context.Context, tx *sql.Tx, hash []byte, scope *wikiProposalScope, purpose string) (tokenID, expires int64, err error) {
+	if ctx.Value(remoteReadContextKey{}) == true {
+		return a.loadRemoteProposalKey(ctx, tx, hash, scope, purpose)
+	}
 	var password string
 	var entity, outlet int64
 	var tokenPassword []byte
-	err = tx.QueryRowContext(ctx, `SELECT actor_id FROM mcp_wiki_proposal_tokens WHERE token_hash=$1 AND purpose=$2`, hash, purpose).Scan(&scope.actor)
+	err = tx.QueryRowContext(ctx, `SELECT actor_id FROM mcp_wiki_proposal_tokens WHERE token_hash=$1 AND purpose=$2
+		AND remote_access_record_id IS NULL`, hash, purpose).Scan(&scope.actor)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = unauthenticated
 	}
@@ -558,15 +562,28 @@ func lookupWikiProposal(r *http.Request, tx *sql.Tx, s wikiProposalScope) (wikiP
 		WHERE id=$1 AND actor_id=$2 AND entity_id=$3 AND outlet_id=$4 FOR UPDATE`, id, s.actor, s.entity, s.outlet))
 }
 
-func wikiProposalTokenStatus(ctx context.Context, tx *sql.Tx, token int64, password []byte) (bool, error) {
+func (a *app) wikiProposalTokenStatus(ctx context.Context, tx *sql.Tx, token int64, password []byte) (bool, error) {
 	var tokenPassword []byte
 	var revoked sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT password_digest,revoked_at FROM mcp_wiki_proposal_tokens
-		WHERE id=$1 FOR SHARE`, token).Scan(&tokenPassword, &revoked)
+	var remoteID sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT password_digest,revoked_at,remote_access_record_id FROM mcp_wiki_proposal_tokens
+		WHERE id=$1 FOR SHARE`, token).Scan(&tokenPassword, &revoked, &remoteID)
 	if err != nil {
 		return false, err
 	}
-	return !revoked.Valid && subtle.ConstantTimeCompare(password, tokenPassword) == 1, nil
+	if revoked.Valid || subtle.ConstantTimeCompare(password, tokenPassword) != 1 {
+		return false, nil
+	}
+	if remoteID.Valid {
+		var allowed bool
+		err := tx.QueryRowContext(ctx, `SELECT remote_can_propose FROM mcp_read_tokens
+			WHERE record_id=$1 AND expires_at>$2 FOR SHARE`, remoteID.String, a.tokenTime().Unix()).Scan(&allowed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return allowed, err
+	}
+	return true, nil
 }
 
 func (a *app) viewWikiProposal(w http.ResponseWriter, r *http.Request, u user) error {
@@ -583,7 +600,7 @@ func (a *app) viewWikiProposal(w http.ResponseWriter, r *http.Request, u user) e
 		return wikiProposalMissing
 	}
 	if p.Status == "pending" {
-		valid, err := wikiProposalTokenStatus(r.Context(), tx, p.tokenID, password)
+		valid, err := a.wikiProposalTokenStatus(r.Context(), tx, p.tokenID, password)
 		if err != nil {
 			return err
 		}
@@ -654,7 +671,7 @@ func (a *app) decideWikiProposal(w http.ResponseWriter, r *http.Request, u user)
 	if p.Title == nil || p.Body == nil {
 		return wikiProposalConflict
 	}
-	valid, err := wikiProposalTokenStatus(r.Context(), tx, p.tokenID, password)
+	valid, err := a.wikiProposalTokenStatus(r.Context(), tx, p.tokenID, password)
 	if err != nil {
 		return err
 	}

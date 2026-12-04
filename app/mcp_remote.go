@@ -26,6 +26,7 @@ import (
 const (
 	remoteMCPPath          = "/mcp"
 	remoteMCPScope         = "gomar:read"
+	remoteMCPProposalScope = "gomar:propose"
 	remoteMCPCookie        = "__Host-gomar-mcp-request"
 	remoteAuthorizePath    = "/mcp-oauth/authorize"
 	remoteTokenPath        = "/mcp-oauth/token"
@@ -40,6 +41,7 @@ type remoteGrant struct {
 	expires                            time.Time
 	actor, entity, outlet              int64
 	passwordDigest                     [32]byte
+	canPropose                         bool
 }
 
 type remoteMCP struct {
@@ -71,7 +73,7 @@ func (a *app) registerRemoteMCP(handle func(string, http.Handler), add func(stri
 func (g *remoteMCP) resourceMetadata(w http.ResponseWriter, _ *http.Request) {
 	jsonResponse(w, 200, map[string]any{
 		"resource": g.resource, "authorization_servers": []string{g.origin},
-		"bearer_methods_supported": []string{"header"}, "scopes_supported": []string{remoteMCPScope},
+		"bearer_methods_supported": []string{"header"}, "scopes_supported": g.supportedScopes(),
 	})
 }
 
@@ -81,9 +83,27 @@ func (g *remoteMCP) authorizationMetadata(w http.ResponseWriter, _ *http.Request
 		"token_endpoint":           g.origin + remoteTokenPath,
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
-		"code_challenge_methods_supported":      []string{"S256"}, "scopes_supported": []string{remoteMCPScope},
+		"code_challenge_methods_supported":      []string{"S256"}, "scopes_supported": g.supportedScopes(),
 		"client_id_metadata_document_supported": true,
 	})
+}
+
+func (g *remoteMCP) supportedScopes() []string {
+	scopes := []string{remoteMCPScope}
+	if g.app.enableMCPDocumentProposals || g.app.stockReceiptProposalsEnabled() {
+		scopes = append(scopes, remoteMCPProposalScope)
+	}
+	return scopes
+}
+
+func remoteScope(value string) (valid, proposes bool) {
+	switch value {
+	case "", remoteMCPScope:
+		return true, false
+	case remoteMCPScope + " " + remoteMCPProposalScope, remoteMCPProposalScope + " " + remoteMCPScope:
+		return true, true
+	}
+	return false, false
 }
 
 const antigravityClientID = "https://antigravity.google/oauth/client-metadata.json"
@@ -142,17 +162,19 @@ func (g *remoteMCP) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
+	validScope, proposes := remoteScope(q.Get("scope"))
 	client, callback, challenge, state := q.Get("client_id"), q.Get("redirect_uri"), q.Get("code_challenge"), q.Get("state")
 	if err != nil || !singleOAuthValues(q) || remoteClientName(client) == "" || !validRemoteCallback(client, callback) ||
 		q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || !providerRandom(challenge) ||
 		len(state) < 16 || len(state) > 512 || !g.validResource(q.Get("resource")) ||
-		(q.Get("scope") != "" && q.Get("scope") != remoteMCPScope) {
+		!validScope || proposes && len(g.supportedScopes()) == 1 {
 		failure(w, badInput)
 		return
 	}
 	request, err := g.signRequest(remoteRequest{
 		ID: newProviderRandom(), Client: client, Callback: callback,
 		Challenge: challenge, State: state, Expires: g.app.tokenTime().Add(remoteConsentLifetime).Unix(),
+		ProposalsAllowed: len(g.supportedScopes()) > 1 && (proposes || q.Get("scope") == ""),
 	})
 	if err != nil {
 		failure(w, err)
@@ -170,6 +192,7 @@ func setRemoteCookie(w http.ResponseWriter, value string, maxAge int) {
 type remoteRequest struct {
 	ID, Client, Callback, Challenge, State string
 	Expires                                int64
+	ProposalsAllowed                       bool
 }
 
 func (g *remoteMCP) signRequest(request remoteRequest) (string, error) {
@@ -210,7 +233,9 @@ func (g *remoteMCP) consent(w http.ResponseWriter, r *http.Request, u user) erro
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	jsonResponse(w, 200, map[string]string{"client": remoteClientName(request.Client), "request_id": request.ID})
+	jsonResponse(w, 200, map[string]any{
+		"client": remoteClientName(request.Client), "request_id": request.ID, "proposals_allowed": request.ProposalsAllowed,
+	})
 	return nil
 }
 
@@ -219,9 +244,10 @@ func (g *remoteMCP) approve(w http.ResponseWriter, r *http.Request, u user) erro
 		return forbiddenRole
 	}
 	var input struct {
-		RequestID string `json:"request_id"`
-		Entity    int64  `json:"entity_id"`
-		Outlet    int64  `json:"outlet_id"`
+		RequestID  string `json:"request_id"`
+		Entity     int64  `json:"entity_id"`
+		Outlet     int64  `json:"outlet_id"`
+		CanPropose bool   `json:"can_propose"`
 	}
 	if err := parseJSON(w, r, &input); err != nil {
 		return err
@@ -245,11 +271,15 @@ func (g *remoteMCP) approve(w http.ResponseWriter, r *http.Request, u user) erro
 	if err = requireSelectedDocumentOutlet(tx, m, input.Outlet); err != nil {
 		return err
 	}
+	if input.CanPropose && (!request.ProposalsAllowed || !g.app.remoteProposalsAvailable(m)) {
+		return forbiddenRole
+	}
 	now := g.app.tokenTime()
 	grant := remoteGrant{
 		client: request.Client, callback: request.Callback, challenge: request.Challenge, state: request.State,
 		actor: u.id, entity: input.Entity, outlet: input.Outlet, passwordDigest: sha256.Sum256([]byte(u.password)),
-		expires: now.Add(remoteCodeLifetime),
+		expires:    now.Add(remoteCodeLifetime),
+		canPropose: input.CanPropose,
 	}
 	code := newProviderRandom()
 	g.mu.Lock()
@@ -351,7 +381,7 @@ func (g *remoteMCP) exchange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token, refresh := newProviderRandom(), newProviderRandom()
-	renewal := remoteReadRenewal{client: grant.client, hash: sha256.Sum256([]byte(refresh))}
+	renewal := remoteReadRenewal{client: grant.client, hash: sha256.Sum256([]byte(refresh)), canPropose: grant.canPropose}
 	if _, err = g.app.createReadCredentialWithRenewal(r.Context(), u, grant.entity, &grant.outlet, remoteInternalToken(token), &renewal); err != nil {
 		var issue problem
 		if errors.As(err, &issue) {
@@ -361,7 +391,7 @@ func (g *remoteMCP) exchange(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeRemoteTokens(w, token, refresh)
+	writeRemoteTokens(w, token, refresh, grant.canPropose)
 }
 
 // The remote token namespace and the internal request marker separate hosted access from manual keys.
@@ -379,7 +409,7 @@ func (g *remoteMCP) serveMCP(w http.ResponseWriter, r *http.Request, api http.Ha
 		return
 	}
 	challenge := func() {
-		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+g.origin+remoteResourceMetadata+`", scope="`+remoteMCPScope+`"`)
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+g.origin+remoteResourceMetadata+`", scope="`+strings.Join(g.supportedScopes(), " ")+`"`)
 		failure(w, unauthenticated)
 	}
 	bearer, hasBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -408,6 +438,10 @@ func (g *remoteMCP) serveMCP(w http.ResponseWriter, r *http.Request, api http.Ha
 		return
 	}
 	server := gomarmcp.NewReadServer(client)
+	if err := g.addRemoteProposalTools(r.Context(), bearer, client, server); err != nil {
+		failure(w, err)
+		return
+	}
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10,
 	})

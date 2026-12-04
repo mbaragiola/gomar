@@ -451,12 +451,19 @@ branch-specific key file for the local MCP client. The command contains no
 key. The browser issues the key for the current operator, and the packaged
 client uses it to read that operator's branch.
 
-With hosted MCP enabled, the **Claude** and **Codex** shortcuts show the
-registered HTTP connection command. Gomar asks the signed-in user to approve
-one branch before it issues an OAuth access token. Both transports use the
-same read tools and current outlet permissions. The hosted token works only
-on the hosted MCP endpoint. The hosted connection carries no proposal or
-approval credential.
+The **Claude**, **Codex**, and **Antigravity** shortcuts show how to connect
+to the hosted server. The signed-in user authorizes one branch and can opt in
+to proposal tools their role allows. Existing hosted connections keep their
+original read access through refresh. The hosted token works only on the
+hosted MCP endpoint.
+
+With proposal access, the hosted server uses the same stock receipt and
+supplier draft tools as the packaged client. They return a proposal ID.
+The person who made the proposal opens the corresponding stock receipt
+or supplier draft section under **Integraciones** in the same branch,
+reviews the preview, then approves or rejects it. The browser checks the
+current user, branch permissions, and preview before it applies a change.
+Revoking the hosted connection prevents approval of its pending proposals.
 
 ### Manual recorder for payments handled elsewhere
 

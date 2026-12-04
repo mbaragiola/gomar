@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
       <button v-if="accessError" type="button" class="text-button" @click="loadAccesses()">Volver a buscar</button>
       <ul v-if="recoveryRows.length" class="attachment-list">
         <li v-for="row in recoveryRows" :key="row.id">
-          <span v-if="row.client">{{ row.client }}<small>Se renueva con el uso · Vence el {{ dateLabel(row.expires) }} si no se renueva</small></span>
+          <span v-if="row.client">{{ row.client }}<small>{{ row.canPropose ? 'Lectura y propuestas' : 'Lectura' }} · Vence el {{ dateLabel(row.expires) }} si no se renueva</small></span>
           <span v-else>Acceso {{ row.id }}<small>Creado a las {{ timeLabel(row.issued) }} · Vence a las {{ timeLabel(row.expires) }}</small></span>
           <button type="button" class="danger" :aria-label="`Revocar acceso ${row.id}`" :disabled="busy || !!revokeAccessID" @click="revokeRecovered(row.id)">Revocar acceso</button>
         </li>

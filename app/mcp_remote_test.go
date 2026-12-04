@@ -41,8 +41,13 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `
 	  INSERT INTO entities(id,name,cuit,active) VALUES(1,'Business','00000000001',TRUE),(2,'Other','00000000002',TRUE);
 	  INSERT INTO outlets(id,entity_id,name,active) VALUES(1,1,'Exact branch',TRUE),(2,1,'Second branch',TRUE),(3,2,'Private branch',TRUE);
-	  INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(1,1,1,'purchasing',TRUE);
-	  INSERT INTO outlet_grants VALUES(1,1),(1,2)`); err != nil {
+	  INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(1,1,1,'administration',TRUE);
+	  INSERT INTO outlet_grants VALUES(1,1),(1,2);
+	  INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES(1,1,'Synthetic supplier','30711111111',TRUE);
+	  INSERT INTO pos_products(id,outlet_id,current_revision) VALUES(1,1,1);
+	  INSERT INTO pos_product_versions(product_id,outlet_id,revision,name,price_minor,active) VALUES(1,1,1,'Synthetic product',1000,TRUE);
+	  INSERT INTO stock_outlets VALUES(1,TRUE);
+	  INSERT INTO stock_products VALUES(1,1,TRUE,8)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -50,6 +55,7 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	newRouter := func() http.Handler {
 		return (&app{db: db, host: "example.com", enableMCP: true, enableMCPRemote: true, enablePOS: true,
+			enableMCPDocumentProposals: true, enableStock: true, enableMCPStockReceiptProposals: true,
 			mcpClock: func() time.Time { return now }}).routes()
 	}
 	router := newRouter()
@@ -116,6 +122,9 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 				call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 422)
 			}
 			q.Set("redirect_uri", callback)
+			if clientID != antigravityClientID {
+				q.Set("scope", remoteMCPScope)
+			}
 			r := call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 303)
 			pending := r.Result().Cookies()
 			if len(pending) != 1 || !pending[0].Secure || !pending[0].HttpOnly || pending[0].Name != remoteMCPCookie {
@@ -130,7 +139,12 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			if err := json.Unmarshal(pendingResult.Body.Bytes(), &pendingFlow); err != nil || !providerRandom(pendingFlow.RequestID) {
 				t.Fatal("invalid consent metadata")
 			}
-			body := fmt.Sprintf(`{"request_id":%q,"entity_id":1,"outlet_id":1}`, pendingFlow.RequestID)
+			canPropose := clientID == antigravityClientID
+			body := fmt.Sprintf(`{"request_id":%q,"entity_id":1,"outlet_id":1,"can_propose":%t}`, pendingFlow.RequestID, canPropose)
+			if !canPropose {
+				widened := fmt.Sprintf(`{"request_id":%q,"entity_id":1,"outlet_id":1,"can_propose":true}`, pendingFlow.RequestID)
+				call("POST", remoteConsentPath, widened, "application/json", "", browser, true, 403)
+			}
 			if pending[0].MaxAge != int(remoteConsentLifetime.Seconds()) {
 				t.Fatal("pending cookie does not match the consent lifetime")
 			}
@@ -181,10 +195,18 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 				Token   string `json:"access_token"`
 				Refresh string `json:"refresh_token"`
 				Expires int    `json:"expires_in"`
+				Scope   string `json:"scope"`
 			}
 			if err := json.Unmarshal(exchange.Body.Bytes(), &credentials); err != nil || !providerRandom(credentials.Token) ||
 				!providerRandom(credentials.Refresh) || credentials.Expires != 900 {
 				t.Fatal("unexpected token result")
+			}
+			wantScope := remoteMCPScope
+			if canPropose {
+				wantScope += " " + remoteMCPProposalScope
+			}
+			if credentials.Scope != wantScope {
+				t.Fatal("token scope does not match the approved access")
 			}
 
 			call("GET", "/api/v1/mcp/me", "", "", credentials.Token, nil, false, 401)
@@ -206,6 +228,132 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer session.Close()
+			const stockTool = "gomar_propose_stock_receipt"
+			const invoiceTool = "gomar_propose_document_draft"
+			tools, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stockListed, invoiceListed bool
+			for _, tool := range tools.Tools {
+				stockListed = stockListed || tool.Name == stockTool
+				invoiceListed = invoiceListed || tool.Name == invoiceTool
+			}
+			if stockListed != canPropose || invoiceListed != canPropose {
+				t.Fatal("proposal tools do not match the connection consent")
+			}
+			if !canPropose {
+				denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: stockTool, Arguments: map[string]any{
+					"entity_id": 1, "outlet_id": 1, "request_id": "88888888-1111-4333-8444-000000000009",
+					"receipt": map[string]any{"product_id": 1, "quantity": 3},
+				}})
+				if err == nil && !denied.IsError {
+					t.Fatal("read-only connection queued a proposal")
+				}
+			}
+			if canPropose {
+				const requestID = "88888888-1111-4333-8444-000000000001"
+				stock := map[string]any{"entity_id": 1, "outlet_id": 1, "request_id": requestID,
+					"receipt": map[string]any{"product_id": 1, "quantity": 3}}
+				call("POST", "/api/v1/mcp/entities/1/outlets/1/stock-receipt-proposals",
+					fmt.Sprintf(`{"request_id":%q,"receipt":{"product_id":1,"quantity":3}}`, requestID),
+					"application/json", remoteInternalToken(credentials.Token), nil, false, 401)
+				stock["outlet_id"] = 2
+				denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: stockTool, Arguments: stock})
+				if err != nil || !denied.IsError {
+					t.Fatal("hosted grant wrote across outlets", err)
+				}
+				stock["outlet_id"], stock["entity_id"] = 1, 2
+				denied, err = session.CallTool(ctx, &mcp.CallToolParams{Name: stockTool, Arguments: stock})
+				if err != nil || !denied.IsError {
+					t.Fatal("hosted grant wrote across businesses", err)
+				}
+				stock["entity_id"] = 1
+				invoiceRaw := strings.Replace(proposalInvoiceFixture, " a ", "A", 1)
+				invoice := map[string]any{"entity_id": 1, "outlet_id": 1, "request_id": requestID, "draft": json.RawMessage(invoiceRaw)}
+				for _, proposal := range []struct {
+					tool, workflow string
+					input          map[string]any
+				}{
+					{stockTool, "stock-receipt-proposals", stock},
+					{invoiceTool, "document-draft-proposals", invoice},
+				} {
+					result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: proposal.tool, Arguments: proposal.input})
+					if err != nil || result.IsError {
+						t.Fatalf("could not submit %s: %v (%+v)", proposal.tool, err, result)
+					}
+					data, _ := json.Marshal(result.StructuredContent)
+					var receipt struct {
+						ID     int64
+						Status string
+					}
+					if err := json.Unmarshal(data, &receipt); err != nil || receipt.ID <= 0 || receipt.Status != "pending" {
+						t.Fatal("invalid proposal receipt", err)
+					}
+					path := fmt.Sprintf("/api/v1/entities/1/outlets/1/%s/%d", proposal.workflow, receipt.ID)
+					var preview struct{ Digest string }
+					w := call("GET", path, "", "", "", cookies, true, 200)
+					if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.Digest == "" {
+						t.Fatal("missing native preview", err)
+					}
+					decision := fmt.Sprintf(`{"decision":"approve","digest":%q,"confirm":true}`, preview.Digest)
+					call("POST", path+"/decision", decision, "application/json", credentials.Token, nil, false, 403)
+					call("POST", path+"/decision", decision, "application/json", "", cookies, true, 200)
+				}
+				var quantity, drafts int
+				if err := db.QueryRowContext(ctx, `SELECT (SELECT coalesce(sum(delta),0) FROM stock_movements),
+					(SELECT count(*) FROM documents WHERE outlet_id=1)`).Scan(&quantity, &drafts); err != nil || quantity != 3 || drafts != 1 {
+					t.Fatal("approved proposal did not apply", quantity, drafts, err)
+				}
+
+				// Use a second grant so revocation can be checked independently of
+				// the original connection's refresh and idle-expiry tests below.
+				a := &app{db: db, mcpClock: func() time.Time { return now }}
+				var owner user
+				if err := db.QueryRowContext(ctx, `SELECT id,password FROM users WHERE id=1`).Scan(&owner.id, &owner.password); err != nil {
+					t.Fatal(err)
+				}
+				revokeToken := newProviderRandom()
+				outlet := int64(1)
+				revokeGrant, err := a.createReadCredentialWithRenewal(ctx, owner, 1, &outlet, remoteInternalToken(revokeToken), &remoteReadRenewal{
+					client: clientID, hash: sha256.Sum256([]byte(newProviderRandom())), canPropose: true,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				revokeSession, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+					Endpoint: origin + "/mcp", DisableStandaloneSSE: true,
+					HTTPClient: &http.Client{Transport: remoteTestTransport{router, revokeToken}},
+				}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stock["request_id"] = "88888888-1111-4333-8444-000000000002"
+				pending, err := revokeSession.CallTool(ctx, &mcp.CallToolParams{Name: stockTool, Arguments: stock})
+				revokeSession.Close()
+				if err != nil || pending.IsError {
+					t.Fatal("could not prepare the revocation fixture", err)
+				}
+				data, _ := json.Marshal(pending.StructuredContent)
+				var receipt struct{ ID int64 }
+				if err := json.Unmarshal(data, &receipt); err != nil || receipt.ID <= 0 {
+					t.Fatal("invalid pending proposal", err)
+				}
+				const listPath = "/api/v1/entities/1/outlets/1/stock-receipt-proposals"
+				itemPath := fmt.Sprintf("%s/%d", listPath, receipt.ID)
+				var preview struct{ Digest string }
+				w := call("GET", itemPath, "", "", "", cookies, true, 200)
+				if err := json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.Digest == "" {
+					t.Fatal("missing proposal digest to check revocation", err)
+				}
+				call("DELETE", fmt.Sprintf("/api/v1/auth/mcp-token/%d", revokeGrant.ID), "", "", "", cookies, true, 204)
+				w = call("GET", listPath, "", "", "", cookies, true, 200)
+				if !strings.Contains(w.Body.String(), `"status":"revoked"`) {
+					t.Fatal("proposal list did not reflect the revoked connection")
+				}
+				decision := fmt.Sprintf(`{"decision":"approve","digest":%q,"confirm":true}`, preview.Digest)
+				call("POST", itemPath+"/decision", decision, "application/json", "", cookies, true, 410)
+			}
 			branch, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "gomar_list_outlets", Arguments: map[string]any{"entity_id": 1}})
 			if err != nil || branch.IsError {
 				t.Fatal("authorized branch read failed", err)
@@ -239,6 +387,10 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			refreshForm.Set("resource", origin+"/mcp")
 			refreshForm.Set("scope", "gomar:write")
 			call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 400)
+			if !canPropose {
+				refreshForm.Set("scope", remoteMCPScope+" "+remoteMCPProposalScope)
+				call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 400)
+			}
 			refreshForm.Del("scope")
 
 			router = newRouter()
@@ -247,7 +399,7 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			call("GET", "/mcp", "", "", credentials.Token, nil, false, 401)
 			renewed := credentials
 			if r := call("POST", remoteTokenPath, refreshForm.Encode(), media, "", nil, false, 200); json.Unmarshal(r.Body.Bytes(), &renewed) != nil ||
-				renewed.Token == credentials.Token || renewed.Refresh == credentials.Refresh || renewed.Expires != 900 {
+				renewed.Token == credentials.Token || renewed.Refresh == credentials.Refresh || renewed.Expires != 900 || renewed.Scope != wantScope {
 				t.Fatal("missing rotated access and refresh tokens")
 			}
 			call("GET", "/mcp", "", "", renewed.Token, nil, false, 405)

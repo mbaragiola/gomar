@@ -219,7 +219,12 @@ const canReviewWikiProposals = computed(() => hasCapability('mcp_wiki_proposals'
 const canConnectMCP = computed(() => hasCapability('mcp_read'))
 const canConnectRemote = computed(() => hasCapability('mcp_remote'))
 const mcpClient = ref<'claude' | 'codex' | 'antigravity'>('claude')
-const remoteConsent = ref<{ client: string; request_id: string }>()
+type RemoteConsent = { client: string; request_id: string; proposals_allowed?: boolean }
+const remoteConsent = ref<RemoteConsent>()
+const canAuthorizeRemoteProposals = computed(() => remoteConsent.value?.proposals_allowed === true &&
+  (canReviewDocumentProposals.value || canReviewStockReceiptProposals.value))
+const remoteCanPropose = ref(false)
+watch([selectedEntityId, selectedOutletId], () => { remoteCanPropose.value = false })
 const remoteConsentError = ref('')
 const remoteConsentStale = ref(false)
 const consentBusy = ref(false)
@@ -227,13 +232,14 @@ const activeOutletName = computed(() => outlets.value.find(item => item.id === s
 
 watch(() => authenticated.value && entities.value.some(entity => entity.capacidades?.includes('mcp_remote')), async (enabled, _, cleanup) => {
   remoteConsent.value = undefined
+  remoteCanPropose.value = false
   remoteConsentStale.value = false
   remoteConsentError.value = ''
   if (!enabled) return
   const controller = new AbortController()
   cleanup(() => controller.abort())
   try {
-    const flow = await request<{ client: string; request_id: string }>('/auth/mcp-remote-consent', { cache: 'no-store', signal: controller.signal })
+    const flow = await request<RemoteConsent>('/auth/mcp-remote-consent', { cache: 'no-store', signal: controller.signal })
     if (!controller.signal.aborted && flow) remoteConsent.value = flow
   } catch {
     if (!controller.signal.aborted) remoteConsentError.value = 'No pudimos verificar si hay una conexión pendiente.'
@@ -252,7 +258,10 @@ async function approveRemote() {
   try {
     const result = await request<{ redirect: string }>('/auth/mcp-remote-consent', {
       method: 'POST',
-      body: JSON.stringify({ entity_id: selectedEntityId.value, outlet_id: selectedOutletId.value, request_id: remoteConsent.value.request_id }),
+      body: JSON.stringify({
+        entity_id: selectedEntityId.value, outlet_id: selectedOutletId.value, request_id: remoteConsent.value.request_id,
+        can_propose: remoteCanPropose.value && canAuthorizeRemoteProposals.value,
+      }),
     })
     const callback = new URL(result.redirect)
     const allowed = remoteConsent.value?.client === 'Antigravity Desktop'
@@ -2097,7 +2106,14 @@ onBeforeUnmount(() => {
           <h2 id="mcp-consent-heading">Autorizar {{ remoteConsent.client }}</h2>
           <p v-if="canConnectRemote && activeOutletName">Concedé acceso de lectura a <strong>{{ activeOutletName }}</strong>. La conexión se renueva con el uso y vence después de 90 días sin renovar. Podés revocarla desde Integraciones o elegir otro local arriba.</p>
           <p v-else>Elegí arriba un local al que tengas acceso.</p>
-          <button type="button" class="primary" :disabled="consentBusy || remoteConsentStale || !canConnectRemote || !activeOutletName" @click="approveRemote">Autorizar lectura</button>
+          <label v-if="canConnectRemote && activeOutletName && canAuthorizeRemoteProposals">
+            <input v-model="remoteCanPropose" type="checkbox" :disabled="consentBusy" />
+            Permitir que el asistente prepare propuestas para este local
+          </label>
+          <p v-if="canConnectRemote && activeOutletName && remoteCanPropose && canAuthorizeRemoteProposals">
+            Revisá y aprobá las propuestas desde Integraciones para aplicarlas.
+          </p>
+          <button type="button" class="primary" :disabled="consentBusy || remoteConsentStale || !canConnectRemote || !activeOutletName" @click="approveRemote">Autorizar conexión</button>
           <p v-if="remoteConsentError" class="error" role="alert">{{ remoteConsentError }}</p>
         </section>
 

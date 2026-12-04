@@ -31,6 +31,10 @@ func NewProposalClient(origin, token string) (*ProposalClient, error) {
 	return &ProposalClient{transport: transport}, nil
 }
 
+func NewLocalProposalClient(transport *Client) *ProposalClient {
+	return &ProposalClient{transport: transport}
+}
+
 // NewScopedProposalClient pins a local gate in addition to the backend's
 // independent grant and action checks. A local key cannot attest an actor.
 func NewScopedProposalClient(origin, token string, entity, outlet int64) (*ProposalClient, error) {
