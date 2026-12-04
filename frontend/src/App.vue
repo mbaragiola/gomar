@@ -97,14 +97,15 @@ const payables = ref<Payable[]>([])
 const payments = ref<Payment[]>([])
 const treasuryListsState = ref<'loading' | 'ready' | 'error'>('loading')
 let treasuryListsGeneration = 0
-const paymentDraft = ref<Payment | null>(null)
+const selectedPaymentId = ref<number | null>(null)
+const activePayment = ref<Payment | null>(null)
 const openingPayment = ref(false)
-const revalidatingPayment = ref(false)
+const paymentWriteState = reactive(new Map<number, 'pending' | 'detailRequired'>())
+const historyPayments = computed(() => payments.value.map(payment =>
+  activePayment.value?.id === payment.id ? activePayment.value : payment))
 const archivedPayable = ref<Payable | null>(null)
 const archivedPayment = ref<Payment | null>(null)
 let treasuryHistoryGeneration = 0
-const activePayment = computed(() => !openingPayment.value && !paymentDraft.value?.archivado && paymentDraft.value?.outlet.id === selectedOutletId.value
-  ? paymentDraft.value : null)
 const showAccountsPayable = ref(false)
 const showReconciliation = ref(false)
 const paymentReceiptInput = ref<HTMLInputElement | null>(null)
@@ -316,7 +317,12 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
   suppliers.value = []
   supplierOptionsState.value = 'loading'
   if (staffView.value === 'documents') clearPurchaseCreation()
-  if (staffView.value === 'payables' && openingPayment.value) clearPaymentDraft()
+  if (staffView.value === 'payables') {
+    paymentDetailGeneration += 1
+    activePayment.value = null
+    openingPayment.value = false
+    paymentReceipt.value = null
+  }
   const visit = ++staffViewGeneration
   staffView.value = view
   mobileDetail.value = false
@@ -346,10 +352,10 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
       payables.value = []
       payments.value = []
       treasuryListsState.value = 'loading'
-      revalidatingPayment.value = !!paymentDraft.value
       await Promise.allSettled([
         loadAccountsPayable(session, context),
         hasOutlet.value ? loadStaffSuppliers(entity, current) : undefined,
+        selectedPaymentId.value ? loadSelectedPayment(selectedPaymentId.value) : undefined,
       ])
     }
     if (view === 'documents' && hasOutlet.value && canReadBusiness.value) {
@@ -483,9 +489,11 @@ const canDownloadVisibleAttachment = computed(() => shownHandoff.value?.can_down
 const canUploadVisibleAttachment = computed(() => shownHandoff.value?.can_upload ?? canManageSelectedDocument.value)
 const paymentForm = reactive({ supplier_id: 0, moneda: 'ARS', total: '', metodo: 'bank_transfer', referencia: '' })
 const allocationAmounts = reactive<Record<number, string>>({})
-const eligiblePayables = computed(() => payables.value.filter((item) => (
-  !item.archivada && item.supplier.id === paymentForm.supplier_id && item.moneda === paymentForm.moneda && item.estado !== 'settled'
-)))
+const eligiblePayables = computed(() => {
+  const payment = activePayment.value
+  return payment ? payables.value.filter(item => !item.archivada && item.supplier.id === payment.supplier.id &&
+    item.moneda === payment.moneda && item.estado !== 'settled') : []
+})
 const allocatedTotal = computed(() => eligiblePayables.value.reduce((sum, item) => {
   const parsed = Number((allocationAmounts[item.id] || '0').replace(',', '.'))
   return sum + (Number.isFinite(parsed) ? parsed : 0)
@@ -1662,6 +1670,7 @@ async function loadAccountsPayable(sessionToken = sessionGeneration, contextToke
   const run = ++treasuryListsGeneration
   const current = () => run === treasuryListsGeneration && visit === staffViewGeneration &&
     contextIsCurrent(sessionToken, contextToken, entityId) && canRecordPayments.value
+  if (showAccountsPayable.value) treasuryListsState.value = 'loading'
   try {
     const [nextPayables, nextPayments] = await Promise.all([
       request<Payable[]>(`/entities/${entityId}/payables`),
@@ -1670,24 +1679,14 @@ async function loadAccountsPayable(sessionToken = sessionGeneration, contextToke
     if (!current()) return
     payables.value = nextPayables
     payments.value = nextPayments
-    if (showAccountsPayable.value) {
-      const selected = paymentDraft.value
-      if (selected) {
-        const latest = currentPaymentInHistory(selected.id)
-        if (latest) {
-          // History has current status and receipt flags. Keep detail-only allocations.
-          paymentDraft.value = { ...selected, ...latest }
-          if (latest.tiene_comprobante) paymentReceipt.value = null
-        } else {
-          clearPaymentDraft()
-        }
-      }
-      revalidatingPayment.value = false
-      treasuryListsState.value = 'ready'
-    }
+    if (showAccountsPayable.value) treasuryListsState.value = 'ready'
   } catch (value) {
     if (!current()) return
-    if (showAccountsPayable.value && treasuryListsState.value !== 'ready') treasuryListsState.value = 'error'
+    if (showAccountsPayable.value) {
+      payables.value = payables.value.filter(item => item.archivada)
+      payments.value = payments.value.filter(payment => payment.archivado)
+      treasuryListsState.value = 'error'
+    }
     throw value
   }
 }
@@ -1717,8 +1716,10 @@ async function openTreasuryHistory(collection: 'payables' | 'payments', id: numb
   if (!entityId || !canRecordPayments.value) return
   const session = sessionGeneration
   const context = contextGeneration
+  const visit = staffViewGeneration
   const run = ++treasuryHistoryGeneration
-  const current = () => run === treasuryHistoryGeneration && contextIsCurrent(session, context, entityId) && showAccountsPayable.value
+  const current = () => run === treasuryHistoryGeneration && visit === staffViewGeneration &&
+    contextIsCurrent(session, context, entityId) && showAccountsPayable.value && canRecordPayments.value
   archivedPayable.value = null
   archivedPayment.value = null
   try {
@@ -1746,24 +1747,22 @@ function paymentWorkspace() {
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const visit = staffViewGeneration
-  const current = () => contextIsCurrent(sessionToken, contextToken, entityId) && selectedOutletId.value === outletId &&
-    canRecordPayments.value && hasOutlet.value && showAccountsPayable.value
+  const contextIsCurrentForPayment = () => contextIsCurrent(sessionToken, contextToken, entityId) &&
+    selectedOutletId.value === outletId && canRecordPayments.value && hasOutlet.value
+  const panelIsCurrent = () => contextIsCurrentForPayment() && showAccountsPayable.value
   return {
     entityId,
     outletId,
-    visitIsCurrent: () => current() && visit === staffViewGeneration,
-    // A completed write can refresh a later visit to the same workspace.
-    refresh: async () => { if (current()) await loadAccountsPayable(sessionToken, contextToken) },
+    contextIsCurrent: contextIsCurrentForPayment,
+    panelIsCurrent,
+    visitIsCurrent: () => panelIsCurrent() && visit === staffViewGeneration,
+    refreshHistory: () => panelIsCurrent() ? loadAccountsPayable(sessionToken, contextToken) : undefined,
   }
-}
-
-function currentPaymentInHistory(id: number) {
-  return payments.value.find(item => item.id === id && !item.archivado && item.outlet.id === selectedOutletId.value)
 }
 
 async function createPaymentDraft() {
   const scope = paymentWorkspace()
-  if (!scope || !canWritePayment.value || openingPayment.value || activePayment.value ||
+  if (!scope || !canWritePayment.value || selectedPaymentId.value !== null ||
       !suppliers.value.some(item => item.id === paymentForm.supplier_id)) return
   const { entityId, outletId } = scope
   const paymentDetailToken = ++paymentDetailGeneration
@@ -1774,39 +1773,46 @@ async function createPaymentDraft() {
       method: 'POST',
       body: JSON.stringify({ ...paymentForm, outlet_id: outletId }),
     })
-    if (current() && created.outlet.id === outletId && !created.archivado) paymentDraft.value = created
-    await scope.refresh()
+    if (current() && created.outlet.id === outletId && !created.archivado) {
+      selectedPaymentId.value = created.id
+      activePayment.value = created
+    }
+    await scope.refreshHistory()
   } catch (value) {
     if (current()) showError(value)
   }
 }
 
-async function openPayment(payment: Payment) {
-  const scope = paymentWorkspace()
-  if (!scope || payment.archivado || payment.outlet.id !== scope.outletId) return
+function openPayment(payment: Payment) {
+  if (payment.archivado || payment.outlet.id !== selectedOutletId.value) return
   clearPaymentDraft()
-  openingPayment.value = true
   error.value = ''
-  const history = payments.value
-  const paymentDetailToken = paymentDetailGeneration
+  return loadSelectedPayment(payment.id)
+}
+
+async function loadSelectedPayment(id: number) {
+  const scope = paymentWorkspace()
+  if (!scope) return
+  selectedPaymentId.value = id
+  activePayment.value = null
+  openingPayment.value = true
+  const paymentDetailToken = ++paymentDetailGeneration
   const current = () => scope.visitIsCurrent() && paymentDetailToken === paymentDetailGeneration
   try {
-    const detail = await request<Payment>(`/entities/${scope.entityId}/payments/${payment.id}`)
-    if (!current() || detail.id !== payment.id || detail.archivado || detail.outlet.id !== scope.outletId) return
-    // A newer list may have arrived while the detail was loading.
-    const latest = history === payments.value ? detail : currentPaymentInHistory(detail.id)
-    if (!latest) return
-    paymentDraft.value = { ...detail, ...latest }
-    Object.assign(paymentForm, {
-      supplier_id: detail.supplier.id,
-      moneda: detail.moneda,
-      total: detail.total,
-      metodo: detail.metodo,
-      referencia: detail.referencia,
-    })
+    const detail = await request<Payment>(`/entities/${scope.entityId}/payments/${id}`)
+    if (!current()) return
+    if (detail.id !== id || detail.archivado || detail.outlet.id !== scope.outletId) {
+      clearPaymentDraft()
+      return
+    }
+    activePayment.value = detail
+    if (detail.tiene_comprobante) paymentReceipt.value = null
     detail.aplicaciones?.forEach((item) => { allocationAmounts[item.payable_id] = item.importe })
   } catch (value) {
-    if (current()) showError(value)
+    if (current()) {
+      clearPaymentDraft()
+      showError(value)
+    }
   } finally {
     if (current()) openingPayment.value = false
   }
@@ -1815,8 +1821,8 @@ async function openPayment(payment: Payment) {
 function clearPaymentDraft() {
   paymentDetailGeneration += 1
   openingPayment.value = false
-  revalidatingPayment.value = false
-  paymentDraft.value = null
+  selectedPaymentId.value = null
+  activePayment.value = null
   paymentReceipt.value = null
   Object.keys(allocationAmounts).forEach((key) => delete allocationAmounts[Number(key)])
   Object.assign(paymentForm, {
@@ -1829,50 +1835,36 @@ function clearPaymentContext() {
   archivedPayable.value = null
   archivedPayment.value = null
   clearPaymentDraft()
+  paymentWriteState.clear()
   payables.value = []
   payments.value = []
   showAccountsPayable.value = false
 }
 
 async function postCurrentPayment() {
-  const scope = paymentWorkspace()
   const draft = activePayment.value
-  if (!scope || !canWritePayment.value || treasuryListsState.value !== 'ready' || draft?.estado !== 'draft') return
-  const { entityId } = scope
-  const paymentDetailToken = paymentDetailGeneration
-  const isCurrent = () => scope.visitIsCurrent() && paymentDetailToken === paymentDetailGeneration && activePayment.value?.id === draft.id
+  if (!canWritePayment.value || treasuryListsState.value !== 'ready' || draft?.estado !== 'draft' ||
+      paymentWriteState.get(draft.id) === 'pending') return
   const aplicaciones = eligiblePayables.value
     .filter((item) => allocationAmounts[item.id]?.trim())
     .map((item) => ({ payable_id: item.id, importe: allocationAmounts[item.id] }))
   if (!window.confirm(`¿Querés registrar este pago de ${draft.outlet.nombre}? Una vez registrado solo se corrige con una reversión.`)) return
-  try {
-    const posted = await request<Payment>(
-      `/entities/${entityId}/payments/${draft.id}/post`,
-      { method: 'POST', body: JSON.stringify({ idempotency_key: draft.idempotency_key, aplicaciones }) },
-    )
-    const selected = activePayment.value
-    if (isCurrent() && selected?.estado === 'draft' && posted.id === draft.id && posted.outlet.id === scope.outletId && !posted.archivado) {
-      paymentDraft.value = { ...posted, tiene_comprobante: posted.tiene_comprobante || selected.tiene_comprobante }
-    }
-    await scope.refresh()
-  } catch (value) {
-    if (isCurrent()) showError(value)
-  }
+  await writePayment(draft.id, 'post', JSON.stringify({ idempotency_key: draft.idempotency_key, aplicaciones }))
+}
+
+function canReversePayment(payment: Payment) {
+  if (!canWritePayment.value || !canReversePayments.value || payment.archivado ||
+      payment.estado !== 'posted' || payment.tipo !== 'payment') return false
+  const state = paymentWriteState.get(payment.id)
+  if (selectedPaymentId.value === payment.id) return activePayment.value === payment && state !== 'pending'
+  return treasuryListsState.value === 'ready' && !state
 }
 
 async function reverseSupplierPayment(payment: Payment) {
-  const scope = paymentWorkspace()
-  if (!scope || !canWritePayment.value || !canReversePayments.value || payment.archivado) return
+  if (!canReversePayment(payment)) return
   const motivo = window.prompt('Motivo de la reversión:')?.trim()
   if (!motivo) return
-  try {
-    await request(`/entities/${scope.entityId}/payments/${payment.id}/reverse`, {
-      method: 'POST', body: JSON.stringify({ motivo }),
-    })
-    await scope.refresh()
-  } catch (value) {
-    if (scope.visitIsCurrent()) showError(value)
-  }
+  await writePayment(payment.id, 'reverse', JSON.stringify({ motivo }))
 }
 
 function selectPaymentReceipt(event: Event) {
@@ -1885,36 +1877,60 @@ function selectPaymentReceipt(event: Event) {
 }
 
 async function uploadPaymentReceipt(event: Event) {
-  const scope = paymentWorkspace()
   const payment = activePayment.value
   const receipt = activePaymentReceipt.value
-  if (!scope || !canWritePayment.value || !payment || !receipt || payment.tiene_comprobante || event.target !== paymentReceiptInput.value?.form) return
-  const paymentDetailToken = paymentDetailGeneration
-  const current = () => scope.visitIsCurrent() && paymentDetailToken === paymentDetailGeneration && activePayment.value?.id === payment.id
+  if (!canWritePayment.value || !payment || !receipt || payment.tiene_comprobante ||
+      paymentWriteState.get(payment.id) === 'pending' || event.target !== paymentReceiptInput.value?.form) return
   const form = new FormData()
   form.append('archivo', receipt.file)
+  await writePayment(payment.id, 'receipt', form)
+}
+
+async function writePayment(id: number, action: 'post' | 'reverse' | 'receipt', body: string | FormData) {
+  const scope = paymentWorkspace()
+  const previous = paymentWriteState.get(id)
+  if (!scope || previous === 'pending') return
+  const paymentDetailToken = paymentDetailGeneration
+  const current = () => scope.visitIsCurrent() && paymentDetailToken === paymentDetailGeneration
+  paymentWriteState.set(id, 'pending')
+  let result: Payment
   try {
-    await request(`/entities/${scope.entityId}/payments/${payment.id}/receipt`, {
-      method: 'POST', body: form,
+    result = await request<Payment>(`/entities/${scope.entityId}/payments/${id}/${action}`, {
+      method: 'POST', body,
     })
-    const updated = activePayment.value
-    if (current() && updated) {
-      updated.tiene_comprobante = true
-      paymentReceipt.value = null
-    }
-    await scope.refresh()
   } catch (value) {
+    if (scope.contextIsCurrent()) {
+      if (previous) paymentWriteState.set(id, previous)
+      else paymentWriteState.delete(id)
+    }
     if (current()) showError(value)
+    return
   }
+  if (!scope.contextIsCurrent()) return
+  // A history row can still carry the old state after a write.
+  paymentWriteState.set(id, 'detailRequired')
+  const refreshDetail = scope.panelIsCurrent() && selectedPaymentId.value === id
+  const useResult = action === 'post' && current() && activePayment.value?.id === id &&
+    result.id === id && result.outlet.id === scope.outletId && !result.archivado
+  if (useResult) {
+    activePayment.value = result
+    if (result.tiene_comprobante) paymentReceipt.value = null
+  }
+  await Promise.allSettled([
+    refreshDetail && !useResult ? loadSelectedPayment(id) : undefined,
+    scope.refreshHistory(),
+  ])
 }
 
 async function downloadPaymentReceipt(payment: Payment) {
   if (payment.archivado || !selectedEntityId.value) return
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
+  const visit = staffViewGeneration
   const entityId = selectedEntityId.value
   const paymentId = payment.id
-  const isCurrent = () => contextIsCurrent(sessionToken, contextToken, entityId)
+  const isCurrent = () => visit === staffViewGeneration && contextIsCurrent(sessionToken, contextToken, entityId) &&
+    showAccountsPayable.value && canRecordPayments.value
   try {
     await download(
       `/entities/${entityId}/payments/${paymentId}/receipt`,
@@ -2283,7 +2299,7 @@ onBeforeUnmount(() => {
               <p v-if="supplierOptionsState === 'loading'" class="muted" role="status">Cargando proveedores para el pago…</p>
               <p v-else-if="supplierOptionsState === 'error'" class="error" role="alert">No se pudieron cargar los proveedores. Volvé al inicio y abrí Pagos a proveedores para reintentar.</p>
               <p v-if="openingPayment" class="muted" role="status">Cargando pago…</p>
-              <form v-else-if="canWritePayment && !activePayment && suppliers.length" class="stack" @submit.prevent="createPaymentDraft">
+              <form v-else-if="canWritePayment && selectedPaymentId === null && suppliers.length" class="stack" @submit.prevent="createPaymentDraft">
                 <label>Proveedor<select v-model="paymentForm.supplier_id" required><option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">{{ supplier.razon_social }}</option></select></label>
                 <label>Moneda<select v-model="paymentForm.moneda"><option value="ARS">ARS</option><option value="USD">USD</option></select></label>
                 <label>Total<input v-model="paymentForm.total" inputmode="decimal" placeholder="0,00" required /></label>
@@ -2291,30 +2307,30 @@ onBeforeUnmount(() => {
                 <label>Referencia manual<input v-model="paymentForm.referencia" maxlength="200" /></label>
                 <button class="primary">Crear borrador</button>
               </form>
-              <div v-else-if="activePayment && !revalidatingPayment" class="stack">
+              <div v-else-if="activePayment" class="stack">
                 <p><strong>Borrador #{{ activePayment.id }}</strong> · {{ money(activePayment.total, activePayment.moneda) }} · {{ activePayment.metodo_nombre }}</p>
                 <template v-if="activePayment.estado === 'draft' && canWritePayment && treasuryListsState === 'ready'">
                   <label v-for="item in eligiblePayables" :key="item.id">{{ item.referencia }} · {{ item.outlet.nombre }} · saldo {{ money(item.saldo, item.moneda) }}
                     <input v-model="allocationAmounts[item.id]" inputmode="decimal" placeholder="Importe a aplicar" />
                   </label>
                   <p><strong>Aplicado:</strong> {{ money(allocatedTotal.toFixed(2), activePayment.moneda) }} / {{ money(activePayment.total, activePayment.moneda) }}</p>
-                  <button class="primary" @click="postCurrentPayment">Registrar pago</button>
+                  <button class="primary" :disabled="paymentWriteState.get(activePayment.id) === 'pending'" @click="postCurrentPayment">Registrar pago</button>
                 </template>
                 <p v-else-if="activePayment.estado === 'posted'" class="ocr-status">Pago registrado. Para corregirlo, registrá una reversión.</p>
                 <p v-else-if="activePayment.estado === 'reversed'" class="ocr-status">Pago revertido.</p>
                 <form v-if="canWritePayment && !activePayment.tiene_comprobante" :key="activePayment.id" class="upload" @submit.prevent="uploadPaymentReceipt">
                   <label class="file-picker">{{ activePaymentReceipt?.file.name ?? 'Adjuntar comprobante privado' }}<input ref="paymentReceiptInput" aria-describedby="payment-receipt-format-help" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required @change="selectPaymentReceipt" /></label>
-                  <button class="secondary" :disabled="!activePaymentReceipt">Adjuntar</button>
+                  <button class="secondary" :disabled="!activePaymentReceipt || paymentWriteState.get(activePayment.id) === 'pending'">Adjuntar</button>
                   <small id="payment-receipt-format-help">Un comprobante en PNG o JPEG. Máximo 10 MiB y 40 megapíxeles por imagen.</small>
                 </form>
                 <button v-else-if="activePayment.tiene_comprobante" class="secondary" @click="downloadPaymentReceipt(activePayment)">Descargar comprobante</button>
-                <button class="text-button" @click="clearPaymentDraft">Preparar otro pago</button>
               </div>
-              <p v-else-if="!activePayment && supplierOptionsState === 'ready'" class="empty">No hay proveedores disponibles para preparar un pago.</p>
+              <p v-else-if="supplierOptionsState === 'ready'" class="empty">No hay proveedores disponibles para preparar un pago.</p>
+              <button v-if="selectedPaymentId !== null" class="text-button" @click="clearPaymentDraft">Preparar otro pago</button>
             </div>
           </div>
           <div class="subsection"><h3>Historial de pagos</h3>
-            <div v-for="payment in payments" :key="payment.id" class="ap-row">
+            <div v-for="payment in historyPayments" :key="payment.id" class="ap-row">
               <span><strong>#{{ payment.id }} · {{ payment.supplier.razon_social }}</strong><small>{{ payment.outlet.nombre }} · {{ payment.metodo_nombre }} · {{ payment.referencia || 'Sin referencia' }}</small></span>
               <span><strong>{{ money(payment.total, payment.moneda) }}</strong><small>{{ payment.tipo === 'reversal' ? `Reversión de #${payment.reversion_de}` : payment.estado_nombre }}</small></span>
               <span class="row-actions">
@@ -2322,7 +2338,7 @@ onBeforeUnmount(() => {
                 <button v-else-if="hasOutlet && payment.outlet.id === selectedOutletId" class="text-button" :aria-label="`Abrir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="openPayment(payment)">Abrir</button>
                 <small v-else-if="hasOutlet">Seleccioná {{ payment.outlet.nombre }} para abrir</small>
                 <button v-if="hasOutlet && !payment.archivado && payment.tiene_comprobante" class="text-button" :aria-label="`Comprobante del pago #${payment.id} de ${payment.supplier.razon_social}`" @click="downloadPaymentReceipt(payment)">Comprobante</button>
-                <button v-if="canWritePayment && !payment.archivado && canReversePayments && payment.estado === 'posted' && payment.tipo === 'payment'" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
+                <button v-if="canReversePayment(payment)" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
               </span>
             </div>
             <p v-if="treasuryListsState === 'ready' && !payments.length" class="empty">Todavía no hay pagos.</p>
