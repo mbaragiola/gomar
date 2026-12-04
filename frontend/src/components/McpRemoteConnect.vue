@@ -30,7 +30,8 @@ async function copy() {
   <section class="subsection mcp-connect" aria-labelledby="mcp-remote-heading">
     <h2 id="mcp-remote-heading">Conectar {{ label }}</h2>
     <ol v-if="client === 'antigravity'">
-      <li>En Antigravity Desktop, abrí <strong>Settings → Customizations → MCP Servers</strong> y agregá esta configuración.</li>
+      <li>En Antigravity Desktop, abrí <strong>Plugins → Installed → MCP Servers</strong>. Elegí <strong>Copy Config File Path</strong> para ubicar el archivo <code>mcp_config.json</code>.</li>
+      <li>Si el archivo está vacío, pegá esta configuración completa. Si ya lo usás, agregá la entrada <code>turnate</code> dentro de <code>mcpServers</code>. Volvé a abrir Antigravity.</li>
       <li>Elegí <strong>Authenticate</strong> junto a Turnate y autorizá la lectura de <strong>{{ outletName }}</strong> en el navegador.</li>
       <li>Copiá el código que muestra Google, pegalo en Antigravity y elegí <strong>Submit</strong>.</li>
     </ol>
