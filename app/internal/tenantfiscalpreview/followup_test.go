@@ -38,6 +38,46 @@ func assertFollowup(t *testing.T, f Followup, want FollowupView) {
 	}
 }
 
+func TestFollowupKeepsPendingEvidenceInBothEventOrders(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second FollowupKind
+	}{
+		{"service completes before tender", ServiceCompletedWitness, ActualTenderWitness},
+		{"partial tender witness before service completes", ActualTenderWitness, ServiceCompletedWitness},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFollowup(t)
+			assertFollowup(t, f, FollowupView{Status: NoWitness})
+
+			// The partial tender example records only a fictional staff witness.
+			events := []FollowupEvent{event(1, tc.first), event(2, tc.second)}
+			pending := FollowupView{Status: ReviewPending}
+			for i, e := range events {
+				f = record(t, f, e)
+				assertFollowup(t, f, pending)
+				want := Followup{scope: followupScope, events: events[:i+1], view: pending}
+				if replay := record(t, f, e); !reflect.DeepEqual(replay, want) || !reflect.DeepEqual(f, want) {
+					t.Fatalf("replay of event %d changed the snapshot: history %+v, replay %+v", e.ID, f, replay)
+				}
+			}
+
+			conflict := events[0]
+			conflict.Kind = tc.second
+			want := Followup{scope: followupScope, events: events, view: pending}
+			after, err := f.Record(conflict)
+			if !errors.Is(err, ErrFollowupConflict) || !reflect.DeepEqual(after, want) || !reflect.DeepEqual(f, want) {
+				t.Fatalf("conflicting event %d: history %+v, returned %+v, error %v", conflict.ID, f, after, err)
+			}
+
+			sale := event(3, SaleLink)
+			sale.SaleID = 10
+			linked := record(t, f, sale)
+			assertFollowup(t, linked, FollowupView{Status: ReviewPending, SaleID: 10})
+		})
+	}
+}
+
 func TestFollowupKeepsEarlyWitnessThroughCorrectionAndSale(t *testing.T) {
 	blank := newFollowup(t)
 	witness := event(2, ActualTenderWitness)
