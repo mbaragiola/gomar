@@ -131,6 +131,24 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 				t.Fatal("invalid consent metadata")
 			}
 			body := fmt.Sprintf(`{"request_id":%q,"entity_id":1,"outlet_id":1}`, pendingFlow.RequestID)
+			if pending[0].MaxAge != int(remoteConsentLifetime.Seconds()) {
+				t.Fatal("pending cookie does not match the consent lifetime")
+			}
+			const staleDetail = "Esta solicitud venció o fue reemplazada."
+			for _, stale := range [][]*http.Cookie{
+				cookies,
+				append(append([]*http.Cookie(nil), cookies...), call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 303).Result().Cookies()...),
+			} {
+				if response := call("POST", remoteConsentPath, body, "application/json", "", stale, true, 409); !strings.Contains(response.Body.String(), staleDetail) {
+					t.Fatal("lost or replaced request did not explain how to restart")
+				}
+			}
+			originalTime := now
+			now = now.Add(remoteConsentLifetime)
+			if response := call("POST", remoteConsentPath, body, "application/json", "", browser, true, 409); !strings.Contains(response.Body.String(), staleDetail) {
+				t.Fatal("expired request did not explain how to restart")
+			}
+			now = originalTime
 			call("POST", remoteConsentPath, body, "application/json", "", browser, false, 403)
 			badBranch := fmt.Sprintf(`{"request_id":%q,"entity_id":2,"outlet_id":3}`, pendingFlow.RequestID)
 			call("POST", remoteConsentPath, badBranch, "application/json", "", browser, true, 404)

@@ -294,6 +294,47 @@ async function signedInScope(browser, device) {
   }
 }
 
+async function stalledConsent(browser, device) {
+  const context = await staffContext(browser, device)
+  const requestID = 'synthetic-consent-request'
+  const stale = 'Esta solicitud venció o fue reemplazada. Volvé al asistente e iniciá una conexión nueva.'
+  let approvals = 0
+  await context.route('**/*', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.origin !== product) return route.abort()
+    const asset = staffAsset(route, url.pathname)
+    if (asset) return asset
+    if (url.pathname === '/api/v1/auth/me') return route.fulfill({ json: { usuario: 'fixture' } })
+    if (url.pathname === '/api/v1/entities') return route.fulfill({ json: [chosen] })
+    if (url.pathname === '/api/v1/entities/7/outlets') {
+      return route.fulfill({ json: [{ id: 42, uuid: branchUUID, nombre: 'Cocina de prueba' }] })
+    }
+    if (url.pathname === '/api/v1/auth/mcp-remote-consent') {
+      if (request.method() === 'GET') {
+        return route.fulfill({ json: { client: 'Antigravity Desktop', request_id: requestID } })
+      }
+      assert.deepEqual(request.postDataJSON(), { entity_id: 7, outlet_id: 42, request_id: requestID })
+      approvals++
+      return route.fulfill({ status: 409, json: { detail: stale } })
+    }
+    return route.fulfill({ json: {} })
+  })
+  try {
+    const page = await context.newPage()
+    await page.goto(product + '/?' + uuidQuery)
+    await page.getByRole('heading', { name: 'Autorizar Antigravity Desktop' }).waitFor()
+    const approve = page.getByRole('button', { name: 'Autorizar lectura' })
+    await approve.click()
+    await page.getByRole('alert').filter({ hasText: stale }).waitFor()
+    assert.ok(await approve.isDisabled())
+    assert.equal(approvals, 1)
+    assert.equal(new URL(page.url()).origin, product)
+  } finally {
+    await context.close()
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.GOMAR_DASHBOARD_CHROME, headless:true, args:['--no-sandbox'] })
   try {
@@ -303,6 +344,7 @@ async function main() {
       await journey(browser,device,true,true)
       process.stdout.write(`PASS: ${device} Chromium legacy and UUID landing links, same-tab synthetic sign-in, exact dashboard/Caja, and unknown business denial\n`)
       await signedInScope(browser, device)
+      await stalledConsent(browser, device)
       process.stdout.write(`PASS: ${device} Chromium exact authorized modules, outlet selection after demotion and revocation, stale outlet responses, and denied navigation\n`)
     }
   } finally {await browser.close()}
