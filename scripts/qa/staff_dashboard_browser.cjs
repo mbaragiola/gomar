@@ -312,9 +312,9 @@ async function stalledConsent(browser, device) {
     }
     if (url.pathname === '/api/v1/auth/mcp-remote-consent') {
       if (request.method() === 'GET') {
-        return route.fulfill({ json: { client: 'Antigravity Desktop', request_id: requestID } })
+        return route.fulfill({ json: { client: 'Antigravity Desktop', request_id: requestID, proposals_allowed: false } })
       }
-      assert.deepEqual(request.postDataJSON(), { entity_id: 7, outlet_id: 42, request_id: requestID })
+      assert.deepEqual(request.postDataJSON(), { entity_id: 7, outlet_id: 42, request_id: requestID, can_propose: false })
       approvals++
       return route.fulfill({ status: 409, json: { detail: stale } })
     }
@@ -324,7 +324,7 @@ async function stalledConsent(browser, device) {
     const page = await context.newPage()
     await page.goto(product + '/?' + uuidQuery)
     await page.getByRole('heading', { name: 'Autorizar Antigravity Desktop' }).waitFor()
-    const approve = page.getByRole('button', { name: 'Autorizar lectura' })
+    const approve = page.getByRole('button', { name: 'Autorizar conexión' })
     await approve.click()
     await page.getByRole('alert').filter({ hasText: stale }).waitFor()
     assert.ok(await approve.isDisabled())
