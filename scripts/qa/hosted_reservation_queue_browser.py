@@ -73,11 +73,11 @@ def packaged(rpc, scope, allowed=True):
 
 def open_reservations(page, authority, scope):
     assert page.goto(authority + "/").ok
-    page.get_by_role("combobox", name="Entidad", exact=True).select_option(str(scope[0]))
+    page.get_by_role("combobox", name="Razón social", exact=True).select_option(str(scope[0]))
     local = page.get_by_role("combobox", name="Local", exact=True)
     expect(local.locator(f"option[value='{scope[1]}']")).to_have_count(1)
     local.select_option(str(scope[1]))
-    page.get_by_role("button", name="Ver reservas del local", exact=True).click()
+    page.get_by_role("button", name="Reservas", exact=True).click()
     panel = page.get_by_role("region", name="Reservas del local", exact=True)
     field = panel.get_by_label("Fecha", exact=True)
     expect(field).to_be_enabled()

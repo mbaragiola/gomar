@@ -53,13 +53,13 @@ def path(scope):
 
 def open_inbox(page, authority, scope):
     assert page.goto(authority + "/").ok
-    page.get_by_role("combobox", name="Entidad", exact=True).select_option(str(scope[0]))
+    page.get_by_role("combobox", name="Razón social", exact=True).select_option(str(scope[0]))
     outlet = page.get_by_role("combobox", name="Local", exact=True)
     expect(outlet.locator(f"option[value='{scope[1]}']")).to_have_count(1)
     outlet.select_option(str(scope[1]))
     with page.expect_response(lambda reply: reply.url == authority + path(scope)
                               and reply.request.method == "GET", timeout=6000) as hit:
-        page.get_by_role("button", name="Abrir bandeja de delivery", exact=True).click()
+        page.locator('[data-module="delivery"]').and_(page.get_by_role("button", name="Delivery", exact=True)).click()
     panel = page.get_by_role("region", name="Bandeja de delivery", exact=True)
     wire = hit.value
     assert wire.status == 200 and wire.headers["cache-control"] == "no-store"

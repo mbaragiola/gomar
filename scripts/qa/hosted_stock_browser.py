@@ -92,13 +92,13 @@ def packaged(rpc, scope, allowed=True):
 def open_stock(page, authority, scope):
     entity, outlet, _ = scope
     assert page.goto(authority + "/").ok
-    page.get_by_role("combobox", name="Entidad", exact=True).select_option(str(entity))
+    page.get_by_role("combobox", name="Razón social", exact=True).select_option(str(entity))
     local = page.get_by_role("combobox", name="Local", exact=True)
     expect(local.locator(f"option[value='{outlet}']")).to_have_count(1)
     local.select_option(str(outlet))
     with page.expect_response(lambda r: r.url == authority + stock_url(scope) and r.request.method == "GET",
                               timeout=6000) as hit:
-        page.get_by_role("button", name="Ver stock del local", exact=True).click()
+        page.locator('[data-module="stock"]').and_(page.get_by_role("button", name="Stock", exact=True)).click()
     assert hit.value.status == 200 and hit.value.headers["cache-control"] == "no-store"
     panel = page.get_by_role("region", name="Stock del local", exact=True)
     if scope == EMPTY:

@@ -90,13 +90,13 @@ describe('bandeja de delivery', () => {
     await flushPromises()
     const opened = () => fetch.mock.calls.filter(([url]) => url.endsWith('/delivery/orders')).length
     expect(opened()).toBe(0)
-    const button = app.findAll('button').find((candidate) => candidate.text() === 'Abrir bandeja de delivery')
+    const button = app.findAll('button').find((candidate) => candidate.text() === 'Delivery')
     expect(Boolean(button)).toBe(enabled)
     if (button) {
       await button.trigger('click')
       await flushPromises()
       expect(opened()).toBe(1)
-      await app.findAll('button').find((candidate) => candidate.text() === 'Cerrar bandeja de delivery')?.trigger('click')
+      await app.findAll('button').find((candidate) => candidate.text() === 'Volver al inicio')?.trigger('click')
       expect(app.find('[aria-label="Bandeja de delivery"]').exists()).toBe(false)
       expect(opened()).toBe(1)
     }

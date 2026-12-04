@@ -54,6 +54,13 @@ step assigns access and stays native-only. A read key can discover a
 new active outlet after its owner has the grant. It cannot create outlets,
 assign grants, or discover an outlet outside its existing scope.
 
+The dashboard refreshes business capabilities and outlet grants before showing
+modules for a newly selected business or outlet. If the selected outlet is
+unavailable, choose a currently listed outlet under **Mis negocios y locales**.
+The browser keeps the dashboard selection, Caja lease, and supplier edit form
+in local UI state. MCP discovers the current business and outlet scope for its
+own credential and uses that scope for each workflow.
+
 ## Managed employee accounts
 
 Employee invitation, temporary password display, first sign-in, password
@@ -753,9 +760,15 @@ browser login. Gomar's current role and outlet grants still apply.
 
 ### Standard workspace links
 
-The web dashboard shows the regular authenticated entity and outlet
-discovery, then offers Caja only for an active granted outlet and a current
-selling role when POS is enabled. The optional `/?entidad=<id>&local=<id>`
+In Gomar, choose the business and branch, then select a module from
+**Módulos del local**. The dashboard uses current discovery and the
+business capabilities to show the modules for that branch. Caja appears
+first when POS is enabled and the current role can sell at the granted
+branch. **Volver al inicio** returns to the module grid.
+For MCP, pick the scope with `gomar_list_entities` and `gomar_list_outlets`,
+then call the existing workflow for the module.
+
+The optional `/?entidad=<id>&local=<id>`
 and `/pos?entidad=<id>&local=<id>` pairs are navigation hints, not
 credentials or authority. The browser verifies both against current
 discovery; a missing pair never silently opens another business or shift.

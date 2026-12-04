@@ -77,7 +77,9 @@ def treasury_checks(page, origin):
         post = panel.get_by_role("button", name="Registrar pago", exact=True)
 
         def show():
-            page.get_by_role("button", name="Cuentas a pagar", exact=True).click()
+            page.locator('[data-module="pagos"]').and_(
+                page.get_by_role("button", name="Pagos a proveedores", exact=True)
+            ).click()
 
         show()
         centre.get_by_role("button", name="Abrir pago #55 de qa-private-supplier-11", exact=True).click()
@@ -104,6 +106,7 @@ def treasury_checks(page, origin):
         expect(receipt).to_have_value("")
         expect(post).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        page.get_by_role("button", name="Volver al inicio", exact=True).click()
         assert not writes
     finally:
         page.unroute(pattern, read_only)

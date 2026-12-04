@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
 import { pendingSignOut, syncPendingSignOut } from '../src/session-revocation'
+import type { Payment } from '../src/types'
 
 function response(value: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(value), {
@@ -14,6 +15,11 @@ function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => { resolve = done })
   return { promise, resolve }
+}
+
+async function enterModule(wrapper: ReturnType<typeof mount>, id: string) {
+  await wrapper.get(`[data-module="${id}"]`).trigger('click')
+  await flushPromises()
 }
 
 describe('aplicación', () => {
@@ -84,48 +90,390 @@ describe('aplicación', () => {
     expect(wrapper.find('button').text()).toBe('Ingresar')
   })
 
-  it('moves between branch tasks, preserves feature gates, and returns to purchases on branch change', async () => {
-    vi.stubGlobal('fetch', appFetch((url) => {
+  it('opens branch modules, returns focus, and shows the grid on branch change', async () => {
+    const fetch = appFetch((url) => {
       if (url.endsWith('/entities')) return response([{ id: 1, nombre: 'Entidad Uno SA', cuit: '30111111118',
         rol: 'administration', rol_nombre: 'Administración', capacidades: [...administrationCapabilities, 'mcp_read'] }])
       if (url.endsWith('/outlets')) return response([{ id: 10, nombre: 'Centro' }, { id: 11, nombre: 'Norte' }])
-    }))
+    })
+    vi.stubGlobal('fetch', fetch)
     const wrapper = mount(App, { attachTo: window.document.body })
     await flushPromises()
-    const navigation = wrapper.get('nav[aria-label="Tareas del local"]')
-    const task = (name: string) => navigation.findAll('button').find(button => button.text() === name)!
-    expect(task('Comprobantes').attributes('aria-current')).toBe('page')
-    expect(navigation.get('details').element.open).toBe(false)
-    expect(task('Ver stock del local')).toBeUndefined()
+    expect(wrapper.get('.staff-modules').text()).toContain('Centro')
+    expect(wrapper.find('[data-module="stock"]').exists()).toBe(false)
+    expect(wrapper.find('[data-module="caja"]').exists()).toBe(false)
     expect(wrapper.find('.staff-chat').exists()).toBe(false)
-    await task('Integraciones').trigger('click')
+    expect(fetch.mock.calls.some(([url]) => /\/(documents|totals|suppliers)([?]|$)/.test(url))).toBe(false)
+    await enterModule(wrapper, 'documentos')
+    expect(window.document.activeElement).toBe(wrapper.get('h1').element)
+    expect(wrapper.get('.content-grid').isVisible()).toBe(true)
+    await wrapper.get('.staff-home').trigger('click')
+    expect(window.document.activeElement).toBe(wrapper.get('[data-module="documentos"]').element)
+    await wrapper.get('.staff-integrations button').trigger('click')
     expect(wrapper.get('h1').text()).toBe('Integraciones')
     expect(window.document.activeElement).toBe(wrapper.get('h1').element)
     expect(wrapper.get('.staff-chat').text()).toContain('Conectar Claude o Codex')
-    expect(wrapper.get('.content-grid').isVisible()).toBe(false)
-    expect(wrapper.findAll('button').find(button => button.text() === 'Nuevo comprobante')).toBeUndefined()
+    expect(wrapper.find('.content-grid').exists()).toBe(false)
+    expect(wrapper.find('.new-button').exists()).toBe(false)
     await wrapper.get('.staff-context label:nth-child(2) select').setValue('11')
     await flushPromises()
     expect(wrapper.find('.staff-chat').exists()).toBe(false)
-    expect(task('Comprobantes').attributes('aria-current')).toBe('page')
-    expect(wrapper.get('.content-grid').isVisible()).toBe(true)
+    expect(wrapper.get('.staff-modules').text()).toContain('Norte')
+    expect(wrapper.find('.content-grid').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('keeps a selected document ready on resize and lets the active purchases task return to the list', async () => {
+  it('keeps a selected document ready on resize and returns to the purchase list', async () => {
     vi.stubGlobal('fetch', appFetch((url) => {
       if (url.endsWith('/documents/1')) return response(document)
       if (url.includes('/documents')) return response([document])
     }))
     const wrapper = mount(App, { attachTo: window.document.body })
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.get('.document-row').trigger('click')
     await flushPromises()
     expect(wrapper.get('.content-grid').classes()).toContain('staff-has-document')
-    await wrapper.get('nav button[aria-current="page"]').trigger('click')
+    await wrapper.get('.staff-back').trigger('click')
     expect(wrapper.get('.content-grid').classes()).not.toContain('staff-has-document')
     expect(window.document.activeElement).toBe(wrapper.get('h1').element)
     wrapper.unmount()
+  })
+
+  it.each([200, 403])('descarta los proveedores de la visita anterior al reabrir el panel (respuesta %s)', async (status) => {
+    const pending = deferred<Response>()
+    let reads = 0
+    vi.stubGlobal('fetch', appFetch(url => {
+      if (!url.endsWith('/suppliers')) return
+      reads += 1
+      return reads === 1 ? response([document.supplier]) : pending.promise
+    }))
+    const wrapper = mount(App)
+    try {
+      await flushPromises()
+      await enterModule(wrapper, 'proveedores')
+      const panel = '.supplier-management'
+      expect(wrapper.get<HTMLInputElement>(`${panel} input`).element.value).toBe(document.supplier.razon_social)
+      await wrapper.get('.staff-home').trigger('click')
+      await enterModule(wrapper, 'proveedores')
+      expect(reads).toBe(2)
+      expect(wrapper.get(panel).findAll('input, button')).toHaveLength(0)
+
+      const currentSupplier = { ...document.supplier, razon_social: 'Proveedor vigente', cuit: '30722222220' }
+      const denial = 'No tenés permiso para consultar proveedores.'
+      pending.resolve(await response(status === 200 ? [currentSupplier] : { detail: denial }, status))
+      await flushPromises()
+      if (status === 200) {
+        const inputs = wrapper.get(panel).findAll<HTMLInputElement>('input')
+        expect(inputs.map(input => input.element.value)).toEqual([currentSupplier.razon_social, currentSupplier.cuit])
+        await inputs[0].setValue('Edición vigente')
+        expect(wrapper.get(`${panel} button`).attributes('aria-label')).toContain('Edición vigente')
+      } else {
+        expect(wrapper.get(panel).findAll('input, button')).toHaveLength(0)
+        expect(wrapper.get('.error.banner').text()).toContain(denial)
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('conserva la edición de proveedores al llegar una respuesta de la visita anterior', async () => {
+    const stale = deferred<Response>()
+    let visits = 0
+    vi.stubGlobal('fetch', appFetch(url => {
+      if (!url.endsWith('/suppliers')) return
+      visits += 1
+      if (visits === 1) return stale.promise
+      return response([{ ...document.supplier, razon_social: 'Proveedor vigente' }])
+    }))
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'proveedores')
+    const name = wrapper.get<HTMLInputElement>('.supplier-management input')
+    expect(visits).toBe(2)
+    expect(name.element.value).toBe('Proveedor vigente')
+    await name.setValue('Edición en curso')
+    stale.resolve(await response([document.supplier]))
+    await flushPromises()
+    expect(name.element.value).toBe('Edición en curso')
+    expect(wrapper.get('.supplier-management button').attributes('aria-label')).toContain('Edición en curso')
+    wrapper.unmount()
+  })
+
+  it('aplica la respuesta del guardado sin perder ediciones hechas durante la misma visita', async () => {
+    const pending = deferred<Response>()
+    const otherSupplier = { id: 21, razon_social: 'Otro proveedor', cuit: '00000000021' }
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers/20') && options?.method === 'PUT') return pending.promise
+      if (url.endsWith('/suppliers')) return response([document.supplier, otherSupplier])
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    const [first, second] = wrapper.findAll('.supplier-management .management-row')
+    const [name, cuit] = first.findAll<HTMLInputElement>('input')
+    const otherName = second.get<HTMLInputElement>('input')
+    await name.setValue('  Nombre guardado  ')
+    const save = first.get('button')
+    await save.trigger('click')
+    expect(save.attributes('disabled')).toBeDefined()
+    expect(second.get('button').attributes('disabled')).toBeUndefined()
+    await cuit.setValue('00000000120')
+    await otherName.setValue('Otro proveedor en edición')
+
+    pending.resolve(await response({ ...document.supplier, razon_social: 'Nombre guardado' }))
+    await flushPromises()
+    expect(name.element.value).toBe('Nombre guardado')
+    expect(cuit.element.value).toBe('00000000120')
+    expect(otherName.element.value).toBe('Otro proveedor en edición')
+    expect(save.attributes('disabled')).toBeUndefined()
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/suppliers'))).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('conserva la edición al reabrir proveedores con un guardado pendiente', async () => {
+    const pending = deferred<Response>()
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers/20') && options?.method === 'PUT') return pending.promise
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    await wrapper.get('.supplier-management input').setValue('Nombre guardado')
+    await wrapper.get('.supplier-management button').trigger('click')
+    await flushPromises()
+    expect(fetch.mock.calls.filter(([url, options]) => url.endsWith('/suppliers/20') && options?.method === 'PUT')).toHaveLength(1)
+
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'proveedores')
+    const name = wrapper.get<HTMLInputElement>('.supplier-management input')
+    await name.setValue('Edición de la nueva visita')
+    pending.resolve(await response({ ...document.supplier, razon_social: 'Nombre guardado' }))
+    await flushPromises()
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/suppliers'))).toHaveLength(2)
+    expect(name.element.value).toBe('Edición de la nueva visita')
+    wrapper.unmount()
+  })
+
+  it('espera los proveedores de pagos y oculta el selector si la consulta es denegada', async () => {
+    const pending = deferred<Response>()
+    let visits = 0
+    const fetch = appFetch(url => {
+      if (url.endsWith('/suppliers')) return ++visits === 1 ? response([document.supplier]) : pending.promise
+      if (url.endsWith('/payables') || url.endsWith('/payments')) return response([])
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    expect(wrapper.get<HTMLInputElement>('.supplier-management input').element.value).toBe(document.supplier.razon_social)
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
+    expect(visits).toBe(2)
+    const payment = wrapper.get('.payment-box')
+    expect(payment.get('[role="status"]').text()).toContain('Cargando proveedores')
+    expect(payment.find('select').exists()).toBe(false)
+    expect(payment.text()).not.toContain('Crear borrador')
+
+    const denial = 'No tenés permiso para consultar proveedores.'
+    pending.resolve(await response({ detail: denial }, 403))
+    await flushPromises()
+    expect(payment.find('select').exists()).toBe(false)
+    expect(payment.text()).not.toContain('Crear borrador')
+    expect(payment.get('[role="alert"]').text()).toContain('No se pudieron cargar los proveedores')
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('revalida el proveedor seleccionado para un pago e ignora la consulta de una visita anterior', async () => {
+    const stale = deferred<Response>()
+    const previousSupplier = { id: 21, razon_social: 'Proveedor anterior', cuit: '00000000021' }
+    const currentSupplier = { id: 22, razon_social: 'Proveedor vigente', cuit: '00000000022' }
+    let visits = 0
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers')) {
+        visits += 1
+        if (visits === 1) return response([document.supplier, previousSupplier])
+        if (visits === 2) return stale.promise
+        return response([currentSupplier])
+      }
+      if (url.endsWith('/payments') && options?.method === 'POST') return response({ detail: 'Solicitud capturada' }, 422)
+      if (url.endsWith('/payables') || url.endsWith('/payments')) return response([])
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'pagos')
+    await wrapper.get('.payment-box select').setValue(String(previousSupplier.id))
+    await wrapper.get('.payment-box input[placeholder="0,00"]').setValue('12,50')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
+    expect(visits).toBe(3)
+
+    stale.resolve(await response([previousSupplier]))
+    await flushPromises()
+    const select = wrapper.get<HTMLSelectElement>('.payment-box select')
+    expect([...select.element.options].map(option => option.text)).toEqual([currentSupplier.razon_social])
+    expect(select.element.value).toBe(String(currentSupplier.id))
+    await wrapper.get('.payment-box form').trigger('submit')
+    const submitted = fetch.mock.calls.find(([url, options]) => url.endsWith('/payments') && options?.method === 'POST')
+    expect(JSON.parse(String(submitted?.[1]?.body))).toMatchObject({ supplier_id: currentSupplier.id, total: '12,50' })
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('espera la lista vigente antes de crear y usar un proveedor en el alta (lista vacía: %s)', async (empty) => {
+    const pending = deferred<Response>()
+    const config = deferred<Response>()
+    const currentSupplier = { id: 22, razon_social: 'Proveedor vigente', cuit: '00000000022' }
+    const newSupplier = { id: 23, razon_social: 'Proveedor nuevo', cuit: '00000000023' }
+    let visits = 0
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers')) {
+        if (options?.method === 'POST') return response(newSupplier, 201)
+        return ++visits === 1 ? response([document.supplier]) : pending.promise
+      }
+      if (url.endsWith('/ocr/config')) return config.promise
+      if (url.endsWith('/documents') && options?.method === 'POST') return response({ ...document, supplier: newSupplier }, 201)
+      if (url.endsWith('/documents/1')) return response({ ...document, supplier: newSupplier })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    await wrapper.get('.supplier-management input').setValue('Edición sin guardar')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'documentos')
+    const create = wrapper.get<HTMLButtonElement>('.new-button')
+    expect(create.element.disabled).toBe(true)
+    expect(wrapper.get('[role="status"]').text()).toContain('Cargando proveedores para el alta')
+    await create.trigger('click')
+    expect(wrapper.find('.form-card').exists()).toBe(false)
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
+
+    pending.resolve(await response(empty ? [] : [currentSupplier]))
+    await flushPromises()
+    expect(create.element.disabled).toBe(false)
+    await create.trigger('click')
+    const form = wrapper.get('.form-card .form-grid')
+    const select = form.get<HTMLSelectElement>('select')
+    const issuer = () => form.get<HTMLInputElement>('input[maxlength="14"]')
+    expect([...select.element.options].map(option => option.value)).toEqual(empty ? ['0'] : ['0', String(currentSupplier.id)])
+    expect(select.element.value).toBe(empty ? '0' : String(currentSupplier.id))
+    expect(issuer().element.value).toBe(empty ? '' : currentSupplier.cuit)
+    if (empty) {
+      expect(wrapper.get('.form-card .empty').text()).toContain('Creá un proveedor')
+      expect(form.get<HTMLButtonElement>('.form-actions .primary').element.disabled).toBe(true)
+      await form.trigger('submit')
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
+    }
+
+    await form.get('button.secondary').trigger('click')
+    const [name, cuit] = form.findAll('input').slice(0, 2)
+    await name.setValue(newSupplier.razon_social)
+    await cuit.setValue(newSupplier.cuit)
+    await form.findAll('button').find(button => button.text() === 'Guardar proveedor')!.trigger('click')
+    await flushPromises()
+    expect(select.element.value).toBe(String(newSupplier.id))
+    expect(select.element.selectedOptions[0]?.text).toContain(newSupplier.razon_social)
+    expect(issuer().element.value).toBe(newSupplier.cuit)
+    await form.get('input[placeholder="0,00"]').setValue('121,12')
+    expect(form.get<HTMLButtonElement>('.form-actions .primary').element.disabled).toBe(false)
+    await form.trigger('submit')
+    await flushPromises()
+    const writes = fetch.mock.calls.filter(([, options]) => options?.method === 'POST')
+    expect(writes.map(([url]) => url)).toEqual(['/api/v1/entities/1/suppliers', '/api/v1/entities/1/documents'])
+    expect(JSON.parse(String(writes[1]?.[1]?.body))).toMatchObject({ supplier_id: newSupplier.id, issuer_cuit: newSupplier.cuit, outlet_id: 10, total: '121,12' })
+    expect(wrapper.get('.detail-card').text()).toContain(newSupplier.razon_social)
+    expect(visits).toBe(2)
+    config.resolve(await response({}, 503))
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('mantiene abierto el retorno de adjuntos mientras falla la consulta de proveedores de esta visita', async () => {
+    const pending = deferred<Response>()
+    const fetch = appFetch(url => {
+      if (url.endsWith('/suppliers')) return pending.promise
+      if (url.endsWith('/attachment-handoff')) return response({
+        entity_id: 1, outlet_id: 10, document_id: 1, can_upload: true, can_download: true,
+        adjuntos: [{ id: 7, nombre: 'adjunto-de-prueba.pdf', tamano: 24 }],
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App, { attachTo: window.document.body })
+    try {
+      await flushPromises()
+      window.history.replaceState(null, '', '/#comprobante=1:10:1')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await flushPromises()
+      const heading = wrapper.get('.detail-card h3[tabindex="-1"]')
+      expect(window.document.activeElement).toBe(heading.element)
+      expect(wrapper.get('[role="status"]').text()).toContain('Cargando proveedores para el alta')
+
+      pending.resolve(await response({ detail: 'No tenés permiso para consultar proveedores.' }, 403))
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('No se pudieron cargar los proveedores para el alta')
+      const create = wrapper.get<HTMLButtonElement>('.new-button')
+      expect(create.element.disabled).toBe(true)
+      await create.trigger('click')
+      expect(wrapper.find('.form-card').exists()).toBe(false)
+      expect(wrapper.get('.detail-card').text()).toContain('adjunto-de-prueba.pdf')
+      expect(wrapper.find('.detail-card input[type="file"]').exists()).toBe(true)
+      expect(window.document.activeElement).toBe(heading.element)
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
+    } finally {
+      wrapper.unmount()
+      window.history.replaceState(null, '', '/')
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each([false, true])('muestra y enfoca el adjunto del mismo local tras editar un alta (vuelta al inicio: %s)', async (returnHome) => {
+    const fetcher = appFetch(url => {
+      if (url.endsWith('/attachment-handoff')) return response({
+        entity_id: 1, outlet_id: 10, document_id: 1, can_upload: true, can_download: true,
+        adjuntos: [{ id: 7, nombre: 'adjunto-de-prueba.pdf', tamano: 24 }],
+      })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const wrapper = mount(App, { attachTo: window.document.body })
+    try {
+      await flushPromises()
+      await enterModule(wrapper, 'documentos')
+      await wrapper.get('.new-button').trigger('click')
+      await wrapper.get('.form-card textarea').setValue('Alta sin guardar')
+      if (returnHome) {
+        await wrapper.get('.staff-home').trigger('click')
+        await enterModule(wrapper, 'documentos')
+        expect(wrapper.find('.form-card').exists()).toBe(false)
+        await wrapper.get('.new-button').trigger('click')
+        expect(wrapper.get<HTMLTextAreaElement>('.form-card textarea').element.value).toBe('')
+        await wrapper.get('.form-card textarea').setValue('Segunda alta sin guardar')
+        await wrapper.get('.staff-home').trigger('click')
+      }
+
+      window.history.replaceState(null, '', '/#comprobante=1:10:1')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await flushPromises()
+      expect(wrapper.find('.form-card').exists()).toBe(false)
+      expect(wrapper.get('.detail-card').text()).toContain('adjunto-de-prueba.pdf')
+      const heading = wrapper.get('.detail-card h3[tabindex="-1"]')
+      expect(heading.text()).toBe('Adjuntos privados')
+      expect(window.document.activeElement).toBe(heading.element)
+      await wrapper.get('.new-button').trigger('click')
+      expect(wrapper.get<HTMLTextAreaElement>('.form-card textarea').element.value).toBe('')
+      expect(fetcher.mock.calls.some(([, options]) => !!options?.method && options.method !== 'GET')).toBe(false)
+    } finally {
+      wrapper.unmount()
+      window.history.replaceState(null, '', '/')
+      vi.unstubAllGlobals()
+    }
   })
 
   it('muestra sólo el contexto y los totales asignados', async () => {
@@ -134,6 +482,7 @@ describe('aplicación', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Entidad Uno SA')
     expect(wrapper.text()).toContain('Centro')
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain('Nuevo comprobante')
     expect(wrapper.text()).toContain('Todavía no hay comprobantes')
   })
@@ -143,19 +492,19 @@ describe('aplicación', () => {
       role: 'read_only',
       capabilities: ['read_business_data'],
       visible: [] as string[],
-      hidden: ['Nuevo comprobante', 'Gestionar proveedores', 'Gestionar accesos', 'Descargar', 'Marcar revisado', 'Dar de baja'],
+      hidden: ['Nuevo comprobante', 'Proveedores', 'Accesos y locales', 'Descargar', 'Marcar revisado', 'Dar de baja'],
     },
     {
       role: 'purchasing',
       capabilities: ['read_business_data', 'download_attachments', 'manage_suppliers', 'manage_draft_documents'],
-      visible: ['Nuevo comprobante', 'Gestionar proveedores', 'Descargar', 'Dar de baja'],
-      hidden: ['Gestionar accesos', 'Marcar revisado'],
+      visible: ['Nuevo comprobante', 'Proveedores', 'Descargar', 'Dar de baja'],
+      hidden: ['Accesos y locales', 'Marcar revisado'],
     },
     {
       role: 'accounting',
       capabilities: ['read_business_data', 'download_attachments', 'review_documents'],
       visible: ['Descargar', 'Marcar revisado'],
-      hidden: ['Nuevo comprobante', 'Gestionar proveedores', 'Gestionar accesos', 'Dar de baja'],
+      hidden: ['Nuevo comprobante', 'Proveedores', 'Accesos y locales', 'Dar de baja'],
     },
   ])('muestra sólo las acciones permitidas para $role', async ({ role, capabilities, visible, hidden }) => {
     const detail = {
@@ -178,9 +527,13 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    for (const label of ['Proveedores', 'Accesos y locales']) {
+      expect(wrapper.get('.staff-modules').text().includes(label)).toBe(visible.includes(label))
+    }
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
-    for (const label of visible) expect(wrapper.text()).toContain(label)
+    for (const label of visible.filter(label => label !== 'Proveedores')) expect(wrapper.text()).toContain(label)
     for (const label of hidden) expect(wrapper.text()).not.toContain(label)
   })
 
@@ -208,7 +561,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     const cards = wrapper.findAll('.membership-card').filter((card) => card.find('strong').exists())
     const outside = cards.find((card) => card.text().includes('fuera-de-alcance'))!
@@ -221,6 +574,40 @@ describe('aplicación', () => {
     expect(editable.get('button').attributes('aria-label')).toBe('Guardar acceso de editable')
     expect(wrapper.get('[aria-label="Guardar local Centro"]').text()).toBe('Guardar')
     expect(wrapper.get('[aria-label="Guardar local Norte"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('enfoca Empleados y limita los locales a los activos y autorizados', async () => {
+    const management = deferred<Response>()
+    const fetch = appFetch((url) => {
+      if (url.endsWith('/entities')) return response([{
+        id: 1, nombre: 'Entidad Uno SA', capacidades: [...administrationCapabilities, 'manage_organization_employees'],
+      }])
+      if (url.endsWith('/management')) return management.promise
+      if (url.endsWith('/employees')) return response({ employees: [] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App, { attachTo: window.document.body })
+    await flushPromises()
+    await wrapper.get('[data-module="empleados"]').trigger('click')
+    expect(window.document.activeElement).toBe(wrapper.get('h1').element)
+    management.resolve(await response({
+      entidad: { id: 1, nombre: 'Entidad Uno SA', cuit: '30111111118' },
+      roles: [],
+      locales: [
+        { id: 10, nombre: 'Centro', activa: true, autorizado: true },
+        { id: 11, nombre: 'Inactivo', activa: false, autorizado: true },
+        { id: 12, nombre: 'No autorizado', activa: true, autorizado: false },
+      ],
+      membresias: [],
+    }))
+    await flushPromises()
+    const employees = wrapper.get('[aria-label="Empleados de la organización"]')
+    expect(window.document.activeElement).toBe(employees.get('h3').element)
+    expect(employees.findAll<HTMLInputElement>('fieldset input').map(outlet => outlet.element.value)).toEqual(['10'])
+    expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+    await wrapper.get('.staff-home').trigger('click')
+    expect(window.document.activeElement).toBe(wrapper.get('[data-module="empleados"]').element)
+    wrapper.unmount()
   })
 
   it('distingue los botones repetidos de proveedores, pagos y adjuntos', async () => {
@@ -240,6 +627,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.get('.document-row').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.attachment-list button').map(button => [button.text(), button.attributes('aria-label')])).toEqual([
@@ -247,17 +635,15 @@ describe('aplicación', () => {
       ['Descargar', 'Descargar factura.pdf (adjunto 8)'],
     ])
 
-    const openTask = async (label: string) => {
-      await wrapper.findAll('nav button').find(button => button.text() === label)!.trigger('click')
-      await flushPromises()
-    }
-    await openTask('Gestionar proveedores')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'proveedores')
     expect(wrapper.findAll('.supplier-management .management-row button').map(button => [button.text(), button.attributes('aria-label')])).toEqual([
       ['Guardar', 'Guardar proveedor Proveedor Uno, CUIT 30711111119'],
       ['Guardar', 'Guardar proveedor Proveedor Uno, CUIT 30722222220'],
     ])
 
-    await openTask('Cuentas a pagar')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
     expect(wrapper.findAll('.ap-panel .row-actions button').map(button => [button.text(), button.attributes('aria-label')])).toEqual(
       payments.flatMap(({ id }) => [
         ['Abrir', `Abrir pago #${id} de Proveedor Uno`],
@@ -295,7 +681,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     const outletForm = wrapper.find('.management-section form.management-row')
     const membershipForm = wrapper.find('form.membership-card')
@@ -309,7 +695,7 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:first-child select').setValue(2)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     const currentOutletInput = wrapper.find('.management-section form.management-row input:not([type="checkbox"])')
     const currentOutletActive = wrapper.find('.management-section form.management-row input[type="checkbox"]')
@@ -355,10 +741,10 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await wrapper.find('.context label:first-child select').setValue(2)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     expect((wrapper.find('.management-card input').element as HTMLInputElement).value).toBe('Entidad 2 vigente')
 
@@ -384,6 +770,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     const form = wrapper.find('.form-card form')
     const inputs = form.findAll('input')
@@ -417,6 +804,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     const reviewButton = wrapper.findAll('button').find((button) => button.text() === 'Marcar revisado')
@@ -445,6 +833,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Dar de baja')?.trigger('click')
@@ -469,6 +858,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetch)
     let wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain(document.referencia)
     online = false
     await wrapper.findAll('button').find(button => button.text() === 'Cerrar sesión')!.trigger('click')
@@ -502,6 +892,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain(document.referencia)
     const key = 'gomar-session-revocation'
     const previousLock = localStorage.getItem('gomar-pos-lock')
@@ -524,6 +915,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain(document.referencia)
     await wrapper.get('.document-row').trigger('click')
     await flushPromises()
@@ -577,6 +969,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('BORRADOR PRIVADO A')
@@ -603,6 +996,8 @@ describe('aplicación', () => {
     await wrapper.find('.login-card form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Entidad B')
+    await enterModule(wrapper, 'documentos')
+    await wrapper.get('.new-button').trigger('click')
     expect(wrapper.text()).toContain('Proveedor B')
     expect(wrapper.text()).not.toContain('BORRADOR PRIVADO A')
   })
@@ -631,9 +1026,8 @@ describe('aplicación', () => {
         ])
       }
       if (url.includes('/entities/1/outlets')) return response([{ id: 10, nombre: 'Local A' }])
-      if (url.includes('/entities/1/suppliers')) return response([{ id: 10, razon_social: 'Proveedor A', cuit: '30711111119' }])
+      if (url.includes('/entities/1/suppliers')) return delayedSuppliers.promise
       if (url.includes('/entities/2/outlets')) return delayedOutlets.promise
-      if (url.includes('/entities/2/suppliers')) return delayedSuppliers.promise
       if (url.includes('/entities/3/outlets')) return response([{ id: 30, nombre: 'Local B seguro' }])
       if (url.includes('/entities/3/suppliers')) return response([{ id: 30, razon_social: 'Proveedor B seguro', cuit: '30733333339' }])
       if (url.includes('/entities/3/documents')) return response([])
@@ -645,6 +1039,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.context label:first-child select').setValue(2)
     await wrapper.findAll('button').find((button) => button.text() === 'Cerrar sesión')?.trigger('click')
     await flushPromises()
@@ -687,6 +1082,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Descargar')?.trigger('click')
@@ -720,12 +1116,14 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     await wrapper.find('.form-card form').trigger('submit')
     expect(wrapper.find('.form-actions button').text()).toBe('Guardando…')
 
     await wrapper.find('.context label:nth-child(2) select').setValue(11)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     expect(wrapper.find('.form-actions button').text()).toBe('Guardar comprobante')
 
@@ -735,6 +1133,7 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:nth-child(2) select').setValue(10)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     await wrapper.find('.form-card form').trigger('submit')
     expect(wrapper.find('.form-actions button').text()).toBe('Guardando…')
@@ -767,6 +1166,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
 
@@ -787,6 +1187,7 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:nth-child(2) select').setValue(11)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     await chooseFile('segundo.png')
@@ -816,6 +1217,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     expect(wrapper.text()).toContain('OCR no está habilitado, aprobado o configurado')
     expect(wrapper.text()).toContain('Cargá los datos a mano')
@@ -855,6 +1257,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     const input = wrapper.find('input[aria-label="Archivo para OCR"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['sintético'], 'factura.pdf', { type: 'application/pdf' })] })
@@ -926,6 +1329,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
 
     await wrapper.find('.new-button').trigger('click')
     let input = wrapper.find('input[aria-label="Archivo para OCR"]')
@@ -937,9 +1341,11 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:first-child select').setValue(2)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(configCalls).toBe(2)
     await wrapper.find('.context label:first-child select').setValue(1)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
 
     await wrapper.find('.new-button').trigger('click')
     input = wrapper.find('input[aria-label="Archivo para OCR"]')
@@ -993,6 +1399,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     const input = wrapper.find('input[aria-label="Archivo para OCR"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['foto'], 'foto.png', { type: 'image/png' })] })
@@ -1027,56 +1434,34 @@ describe('aplicación', () => {
       vencida: false,
       registrada: '2026-10-10T00:00:00Z',
     }
+    const draft = {
+      id: 55, outlet: payable.outlet, supplier: payable.supplier,
+      moneda: 'ARS', total: '121.12', metodo: 'bank_transfer', metodo_nombre: 'Transferencia bancaria',
+      referencia: 'OP manual', estado: 'draft', estado_nombre: 'Borrador', tipo: 'payment',
+      reversion_de: null, motivo_reversion: '', creado: '2026-10-10T00:00:00Z', registrado: null,
+      tiene_comprobante: false, idempotency_key: 'server-stable-key',
+    }
+    let payment: Payment | undefined
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.stubGlobal('fetch', appFetch((url, options) => {
       if (url.endsWith('/payables')) return response([payable])
-      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response([])
-      if (url.endsWith('/payments') && options?.method === 'POST') return response({
-        id: 55,
-        outlet: { id: 10, nombre: 'Centro' },
-        supplier: payable.supplier,
-        moneda: 'ARS',
-        total: '121.12',
-        metodo: 'bank_transfer',
-        metodo_nombre: 'Transferencia bancaria',
-        referencia: 'OP manual',
-        estado: 'draft',
-        estado_nombre: 'Borrador',
-        tipo: 'payment',
-        reversion_de: null,
-        motivo_reversion: '',
-        creado: '2026-10-10T00:00:00Z',
-        registrado: null,
-        tiene_comprobante: false,
-        idempotency_key: 'server-stable-key',
-      }, 201)
+      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response(payment ? [payment] : [])
+      if (url.endsWith('/payments') && options?.method === 'POST') {
+        payment = draft
+        return response({ ...payment, aplicaciones: [] }, 201)
+      }
       if (url.endsWith('/payments/55/post')) {
         postedBodies.push(JSON.parse(options?.body as string))
+        payment = { ...draft, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' }
         return response({
-          id: 55,
-          outlet: { id: 10, nombre: 'Centro' },
-          supplier: payable.supplier,
-          moneda: 'ARS',
-          total: '121.12',
-          metodo: 'bank_transfer',
-          metodo_nombre: 'Transferencia bancaria',
-          referencia: 'OP manual',
-          estado: 'posted',
-          estado_nombre: 'Registrado',
-          tipo: 'payment',
-          reversion_de: null,
-          motivo_reversion: '',
-          creado: '2026-10-10T00:00:00Z',
-          registrado: '2026-10-10T00:01:00Z',
-          tiene_comprobante: false,
-          idempotency_key: 'server-stable-key',
+          ...payment, aplicaciones: [{ payable_id: payable.id, referencia: payable.referencia, importe: '121.12' }],
         })
       }
       return undefined
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     const form = wrapper.find('.payment-box form.stack')
     await form.find('input[placeholder="0,00"]').setValue('121,12')
@@ -1109,22 +1494,24 @@ describe('aplicación', () => {
       moneda: 'ARS', total: '121.12', metodo: 'bank_transfer', metodo_nombre: 'Transferencia bancaria',
       referencia: 'OP guardada', estado: 'draft', estado_nombre: 'Borrador', tipo: 'payment',
       reversion_de: null, motivo_reversion: '', creado: '2026-10-10T00:00:00Z', registrado: null,
-      tiene_comprobante: false, idempotency_key: 'stable-after-refresh', aplicaciones: [],
+      tiene_comprobante: false, idempotency_key: 'stable-after-refresh',
     }
+    let payment: Payment = draft
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.stubGlobal('fetch', appFetch((url, options) => {
       if (url.endsWith('/payables')) return response([payable])
-      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response([draft])
-      if (url.endsWith('/payments/55') && (!options?.method || options.method === 'GET')) return response(draft)
+      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response([payment])
+      if (url.endsWith('/payments/55') && (!options?.method || options.method === 'GET')) return response({ ...payment, aplicaciones: [] })
       if (url.endsWith('/payments/55/post')) {
         postedBodies.push(JSON.parse(options?.body as string))
-        return response({ ...draft, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' })
+        payment = { ...draft, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' }
+        return response({ ...payment, aplicaciones: [{ payable_id: payable.id, referencia: payable.referencia, importe: '121.12' }] })
       }
       return undefined
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Abrir')?.trigger('click')
     await flushPromises()
@@ -1156,7 +1543,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Abrir')?.trigger('click')
     await wrapper.findAll('button').find((button) => button.text() === 'Cerrar sesión')?.trigger('click')
@@ -1193,7 +1580,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     const rowFor = (reference: string) => wrapper.findAll('.ap-row').find((row) => row.text().includes(reference))!
     await rowFor('PAGO PRIMERO').find('button').trigger('click')

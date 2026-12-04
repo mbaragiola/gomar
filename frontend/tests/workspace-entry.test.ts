@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
+import { localLease, posLockEvent, rememberLease } from '../src/pos/storage'
 import { carryWorkspaceEntry, initialWorkspaceEntry, workspaceHref, workspaceQuery } from '../src/workspace-selection'
 
 const accounts = [
@@ -9,7 +10,7 @@ const accounts = [
     capacidades: ['read_business_data', 'sell_pos', 'record_supplier_payments', 'reconcile_financial_data'] },
 ]
 const loc = { entity: 7, outlet: 42 }
-function dashboard(extra?: (url: string) => Response | undefined) {
+function dashboard(extra?: (url: string) => Response | Promise<Response> | undefined) {
   const fetch = vi.fn(async (url: string) => {
     const changed = extra?.(url)
     if (changed) return changed
@@ -24,11 +25,12 @@ function dashboard(extra?: (url: string) => Response | undefined) {
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
-const link = (wrapper: ReturnType<typeof mount>) => wrapper.find('nav a[href^="/pos?"]')
+const link = (wrapper: ReturnType<typeof mount>) => wrapper.find('a[data-module="caja"]')
 
 afterEach(() => {
   window.history.replaceState(null, '', '/')
   window.sessionStorage.clear()
+  window.localStorage.removeItem(posLockEvent)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -80,8 +82,8 @@ describe('enlace exacto al negocio y local', () => {
     await flushPromises()
     expect(app.get('ul[aria-labelledby="staff-outlet-names"]').text()).toContain('Cocina')
     expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
-    expect(app.get('nav').text()).toContain('Cuentas a pagar')
-    expect(app.get('nav').text()).toContain('Conciliación financiera')
+    expect(app.get('.staff-modules').text()).toContain('Pagos a proveedores')
+    expect(app.get('.staff-modules').text()).toContain('Conciliación financiera')
     app.unmount()
   })
 
@@ -138,6 +140,236 @@ describe('enlace exacto al negocio y local', () => {
     await app.get('main button').trigger('click')
     await flushPromises()
     expect(app.get('ul[aria-labelledby="staff-legal-names"]').text()).toContain('Comercio Uno')
+    app.unmount()
+  })
+
+  it.each([200, 500])('ignora descubrimiento anterior al volver al mismo negocio (%s)', async (status) => {
+    let finishOldA!: (response: Response) => void
+    let finishOldB!: (response: Response) => void
+    const oldA = new Promise<Response>(resolve => { finishOldA = resolve })
+    const oldB = new Promise<Response>(resolve => { finishOldB = resolve })
+    let aVisits = 0
+    let bVisits = 0
+    dashboard(url => {
+      if (url.endsWith('/entities/7/outlets') && ++aVisits === 1) return oldA
+      if (url.endsWith('/entities/1/outlets') && ++bVisits === 2) return oldB
+    })
+    const app = mount(App)
+    await flushPromises()
+    const business = app.get('select[aria-label="Razón social"]')
+    expect(app.get('.staff-modules').text()).toContain('Primera sucursal')
+    await business.setValue('7')
+    await flushPromises()
+    expect(aVisits).toBe(1)
+    expect(app.get('[role="status"]').text()).toBe('Cargando locales…')
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    await business.setValue('1')
+    await flushPromises()
+    expect(bVisits).toBe(2)
+    await business.setValue('7')
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    expect(app.get('.staff-modules').text()).toContain('Galería')
+    finishOldB(Response.json(status === 200 ? [{ id: 88, nombre: 'Local anterior B' }] : { detail: 'Error anterior B' }, { status }))
+    finishOldA(Response.json([{ id: 99, nombre: 'Local anterior A' }]))
+    await flushPromises()
+    expect(app.find('[role="alert"]').exists()).toBe(false)
+    expect(app.text()).not.toContain('Local anterior')
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    await app.get('select[aria-label="Local"]').setValue('42')
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
+    app.unmount()
+  })
+
+  it('vuelve de Caja al mismo local, recupera el foco y vuelve a verificar el permiso', async () => {
+    const uuid = { entity: '11111111-1111-7111-8111-111111111111', outlet: '22222222-2222-8222-8222-222222222222' }
+    let allowed = true
+    dashboard(url => {
+      if (url.endsWith('/entities')) return Response.json([{ ...accounts[1], uuid: uuid.entity }, accounts[0]])
+      if (url.endsWith('/entities/7/outlets')) return Response.json([
+        { id: 40, nombre: 'Galería' },
+        ...(allowed ? [{ id: 42, uuid: uuid.outlet, nombre: 'Cocina' }] : []),
+      ])
+    })
+    const app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('select[aria-label="Local"]').setValue('42')
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe(workspaceHref(uuid, true))
+    // Keep jsdom on this page after the normal click handler records the return destination.
+    app.element.addEventListener('click', (event: Event) => event.preventDefault(), { once: true })
+    await link(app).trigger('click')
+    const restore = () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    restore()
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe(workspaceHref(uuid, true))
+    expect(document.activeElement).toBe(link(app).element)
+    expect(window.location.search).toBe('')
+
+    allowed = false
+    restore()
+    await flushPromises()
+    expect(app.get('h1').text()).toBe('Este local no está disponible')
+    expect(link(app).exists()).toBe(false)
+    expect(app.text()).not.toContain('Cocina')
+    expect(app.text()).not.toContain('Galería')
+    app.unmount()
+  })
+
+  it.each([false, true])('bloquea Caja tras un 401 al volver (página conservada: %s)', async (persisted) => {
+    window.history.replaceState({ staffWorkspaceReturn: { query: '?entidad=7&local=42', module: 'caja' } }, '', workspaceHref(loc))
+    let signedIn = persisted
+    const fetch = dashboard(url => {
+      if (url.endsWith('/auth/me') && !signedIn) return Response.json({ detail: 'Sesión vencida' }, { status: 401 })
+    })
+    const restored = persisted ? mount(App) : undefined
+    if (restored) {
+      await flushPromises()
+      expect(link(restored).attributes('href')).toBe('/pos?entidad=7&local=42')
+    }
+    rememberLease('synthetic-lease')
+    window.localStorage.setItem(posLockEvent, 'previous-lock')
+    expect(localLease()).toBe('synthetic-lease')
+
+    signedIn = false
+    const beforeRestore = fetch.mock.calls.length
+    const app = restored ?? mount(App)
+    if (persisted) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await flushPromises()
+    expect(app.find('.login-card').exists()).toBe(true)
+    expect(app.text()).toContain('Tu sesión venció')
+    expect(app.text()).not.toContain('Comercio Dos')
+    expect(localLease()).toBe('')
+    expect(window.localStorage.getItem(posLockEvent)).not.toBe('previous-lock')
+    expect(window.localStorage.getItem(posLockEvent)).toBeTruthy()
+    expect(window.history.state?.staffWorkspaceReturn).toBeUndefined()
+    expect(window.location.search).toBe('')
+    expect(fetch.mock.calls.slice(beforeRestore).some(([url]) => url.includes('/entities'))).toBe(false)
+    app.unmount()
+  })
+
+  it('conserva el permiso local de Caja cuando falla la red al volver', async () => {
+    const marker = { query: '?entidad=7&local=42', module: 'caja' }
+    window.history.replaceState({ staffWorkspaceReturn: marker }, '', '/')
+    rememberLease('synthetic-lease')
+    window.localStorage.setItem(posLockEvent, 'previous-lock')
+    const fetch = dashboard(url => {
+      if (url.endsWith('/auth/me')) return Promise.reject(new TypeError('Failed to fetch'))
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(app.find('.login-card').exists()).toBe(true)
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(fetch.mock.calls.some(([url]) => url.includes('/entities'))).toBe(false)
+    expect(localLease()).toBe('synthetic-lease')
+    expect(window.localStorage.getItem(posLockEvent)).toBe('previous-lock')
+    expect(window.history.state?.staffWorkspaceReturn).toEqual(marker)
+    app.unmount()
+  })
+
+  it('espera el rol y los locales vigentes y conserva la selección de un local autorizado', async () => {
+    const admin = { ...accounts[1], capacidades: [...accounts[1].capacidades, 'export_financial_reports'] }
+    const demoted = { ...admin, rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] }
+    let finishEntities!: (response: Response) => void
+    let finishOutlets!: (response: Response) => void
+    const pendingEntities = new Promise<Response>(resolve => { finishEntities = resolve })
+    const pendingOutlets = new Promise<Response>(resolve => { finishOutlets = resolve })
+    let selecting = false
+    const fetch = dashboard(url => {
+      if (url.endsWith('/entities')) return selecting ? pendingEntities : Response.json([admin])
+      if (selecting && url.endsWith('/entities/7/outlets')) return pendingOutlets
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    expect(app.get('[data-module="ventas"]').attributes('href')).toBe('/exportaciones/ventas/7/40')
+
+    selecting = true
+    const before = fetch.mock.calls.length
+    await app.get('select[aria-label="Local"]').setValue('42')
+    await flushPromises()
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(app.find('ul[aria-labelledby="staff-outlet-names"]').exists()).toBe(false)
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities'])
+    finishEntities(Response.json([demoted]))
+    await flushPromises()
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities', '/api/v1/entities/7/outlets'])
+    expect(app.find('.staff-modules').exists()).toBe(false)
+
+    finishOutlets(Response.json([{ id: 40, nombre: 'Galería' }, { id: 42, nombre: 'Cocina nueva' }]))
+    await flushPromises()
+    expect(app.get('select[aria-label="Local"] option:checked').text()).toBe('Cocina nueva')
+    expect(app.get('.staff-role').text()).toContain('Consulta')
+    expect(app.findAll('[data-module]').map(tile => tile.attributes('data-module'))).toEqual(['documentos', 'manual'])
+    app.unmount()
+  })
+
+  it.each([true, false])('descarta el local elegido si se revoca el permiso (negocio vigente: %s)', async (membership) => {
+    let selecting = false
+    const fetch = dashboard(url => {
+      if (url.endsWith('/entities')) return Response.json(!selecting || membership ? [accounts[1], accounts[0]] : [accounts[0]])
+      if (selecting && url.endsWith('/entities/7/outlets')) return Response.json([{ id: 40, nombre: 'Galería' }])
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).exists()).toBe(true)
+
+    selecting = true
+    const before = fetch.mock.calls.length
+    await app.get('[aria-labelledby="staff-outlet-names"] li:nth-child(2) button').trigger('click')
+    await flushPromises()
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(membership
+      ? ['/api/v1/entities', '/api/v1/entities/7/outlets'] : ['/api/v1/entities'])
+    expect(app.get('[role="alert"]').text()).toContain('Este local no está disponible.')
+    expect(app.text()).not.toContain('Cocina')
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(link(app).exists()).toBe(false)
+    if (membership) {
+      expect(app.get('select[aria-label="Local"] option:checked').text()).toBe('Elegí un local')
+      await app.get('select[aria-label="Local"]').setValue('40')
+      await flushPromises()
+      expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    } else {
+      expect(app.text()).not.toContain('Comercio Dos')
+    }
+    app.unmount()
+  })
+
+  it('usa el rol vigente al volver al negocio e ignora un descubrimiento anterior', async () => {
+    const admin = { ...accounts[1], capacidades: [...accounts[1].capacidades, 'manage_entity_access'] }
+    const readOnly = { ...admin, rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] }
+    let finishOld!: (response: Response) => void
+    const oldDiscovery = new Promise<Response>(resolve => { finishOld = resolve })
+    let discoveries = 0
+    dashboard(url => {
+      if (!url.endsWith('/entities')) return
+      discoveries += 1
+      if (discoveries === 2) return oldDiscovery
+      return Response.json([discoveries === 1 ? admin : readOnly, accounts[0]])
+    })
+    const app = mount(App)
+    await flushPromises()
+    const business = app.get('select[aria-label="Razón social"]')
+    expect(link(app).exists()).toBe(true)
+    expect(app.find('[data-module="accesos"]').exists()).toBe(true)
+
+    await business.setValue('1')
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(discoveries).toBe(2)
+    await business.setValue('7')
+    await flushPromises()
+    expect(app.get('.staff-modules').text()).toContain('Galería')
+    expect(app.get('.staff-role').text()).toContain('Consulta')
+    expect(app.find('[data-module="documentos"]').exists()).toBe(true)
+    expect(link(app).exists()).toBe(false)
+    expect(app.find('[data-module="accesos"]').exists()).toBe(false)
+
+    finishOld(Response.json([admin, { ...accounts[0], nombre: 'Nombre anterior' }]))
+    await flushPromises()
+    expect(app.text()).not.toContain('Nombre anterior')
+    expect(link(app).exists()).toBe(false)
+    expect(app.find('[data-module="accesos"]').exists()).toBe(false)
     app.unmount()
   })
 
