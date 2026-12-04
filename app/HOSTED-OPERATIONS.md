@@ -6,9 +6,12 @@ Customer admission is a separate gate.
 
 ## Build and initialize
 
-Build the exact release with the locked frontend dependencies and the Go and
-Node versions used by the required GitHub check. Keep the commit, binary
-checksums, and the PostgreSQL backup together in the release record.
+Build the exact release on Fedora with the locked frontend dependencies
+and the Go and Node versions in the project. Follow the
+[local release checks](README.md#local-release-checks). Record the tested
+source tree, merged commit, and binary checksums. Send that artifact from
+Fedora to a new inactive directory on the Linux host. Verify the checksums
+there before invoking either binary.
 
 ```sh
 npm ci --prefix frontend
@@ -144,6 +147,31 @@ hosted access changes, and retention to the separately agreed process.
    health on the restored process before switching traffic. The previous
    binary refuses an unknown schema version. Use a new private runtime
    directory for the replacement socket.
+
+## Production cutover checklist
+
+Before changing the running release, record its binary, service arguments
+and database migration version. Make a checkpoint of the database and
+private state as described above. Rehearse startup, upgrade and rollback
+on an isolated restore. Run the app there with the restricted runtime
+database role. Test health, the workspace and any enabled staff entry
+points through the intended HTTPS proxy. Review the database and file
+checks before choosing a cutover window.
+
+Serialize cutovers with an operator lock. Install the reviewed service
+configuration, apply any required migration using the migration login,
+then check the schema with the runtime login. Start the candidate and
+verify its running executable against the release record. Check the
+public health endpoint, ordinary sign-in, branch isolation and recovery
+denial at the public edge. If hosted MCP is enabled, check discovery, an
+unauthenticated rejection and a scoped read. Use fixtures for write checks.
+If smoke checks fail, restore the previous route, service and compatible
+database state using the rehearsed rollback. Keep the previous binary
+and verified checkpoint available until recovery has been confirmed.
+
+Record the running commit and the verified checks after cutover. A
+database-only migration rehearsal does not replace the private-file
+recovery test or the first-owner acceptance check.
 
 ## Rehearsal evidence
 
