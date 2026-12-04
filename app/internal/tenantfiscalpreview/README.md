@@ -1,74 +1,108 @@
 # Tenant fiscal invoice fixture
 
-This package models a narrow commercial sale and a simulated WSFE result.
-It has no ARCA client or runtime caller. No invoice is generated, assigned a
-number, printed, or submitted by this package. The only supported input is
-one online, fiscal-due sale in the configured entity and outlet, with an
-opaque synthetic issuer alias. The fixed class, consumer profile and amount
-ceiling narrow the fixture; they are not guidance for a real issuer.
-
-## Boundaries for an integration
-
-- A prebill is not a fiscal document. Keep the Spanish X/no-valid-as-invoice
-  marking and archive it separately. Recording one or several clerk-attested
-  tender legs is a separate action from submitting an invoice. The operator
-  must still see when a fiscal document is due, which may happen before the
-  last tender leg. Do not mark fiscal work complete without authorization or
-  a documented lawful contingency.
-- The eventual caller must read the paid-sale or fiscal-due evidence, active
-  grants and issuer configuration from current server records. It must
-  authenticate the native human confirmation and persist the reviewed sale
-  snapshot. These boundaries are not implemented here. A preview alone does
-  not authorize emission and may not be submitted through MCP.
-- A durable worker must reserve and reconcile numbers per environment,
-  issuer, point of sale and document type. It must not dispatch the same
-  approved sale twice or move to another number while its status is
-  uncertain. The fixture does not allocate or persist numbers. A provider
-  reply must echo the intended document; the full comparison happens in the
-  future adapter. A missing lookup result alone does not resolve a timeout.
-- Production credentials, ARCA authorization and launch approval are
-  separate. An eventual homologation test needs a dedicated test issuer
-  and point of sale, controlled certificates and provider egress, and no
-  real diners or payments. Corrections to issued invoices require a new
-  associated fiscal document, not editing or deleting history.
-- When an endpoint or view is added, provide the scoped MCP workflow in the
-  same PR under AGENTS.md. Plan limited readiness/status and a native
-  confirmation handoff, without taxpayer data, credentials or document
-  contents. This package adds no user-facing surface.
-- Turnate subscription billing is a different issuer and repository.
-  Matching functional rules on retry and proof do not imply shared accounts,
-  databases, sequences, or operational dependency.
-
-## Durable fixture only
-
-The opt-in outbox installs its own schema explicitly in a new
-`gomar_qa_*` database; app migrations and startup do not know about it.
-`scripts/qa-tenant-fiscal-outbox.sh` runs its race test against a private Unix
-socket and disposable PostgreSQL cluster without network access.
-
-The fixture freezes an outlet sale per confirmation. Enqueue replays return
-the same intent. A database claim reserves one number for one synthetic
-issuer and point of sale, with one fixed document class. If a claimant is
-lost, its number remains blocked and can be looked up after the lease
-expires. Only a matching authorization moves the channel to the next number;
-absence, rejection and mismatched results do not. A second database client
-can read the persisted request without obtaining another dispatch claim.
-
-There is no worker or transport here. A future dispatcher must use a claim
-only once, and must handle an uncertain provider outcome with lookup rather
-than calling submit a second time. The package does not send a reply, perform
-retries, take custody of credentials or decide a production recovery policy.
+The saved-check follow-up history, WSFE preview and outbox, and fiscal
+controller simulator are separate fixtures. The live POS calls none of
+them. The fixtures have no shared guard against sending the same sale
+through WSFE and a controller.
 
 ## Follow-up history fixture
 
-The separate in-memory model uses the stable business, outlet and check IDs.
-It never looks up a reusable table number. An explicit synthetic completion
-or tender witness marks review pending. A recorded correction preserves that
-status and the original witness. A later sale link, even if delivered before
-a witness, neither creates a review nor dismisses one.
+Each fictional sequence uses the same business, outlet and saved-check ID
+throughout. The history is in memory and uses the stable check ID even
+when a table number is reused.
 
-No witness means the fixture saw no evidence, not that a document is optional
-or not due. There is no policy decision, approval path, app caller, fiscal
-dispatch or connection to the PostgreSQL outbox. A real integration still
-needs an authorized source of occurrence evidence, durable scoping and issuer
-rules reviewed for that branch.
+| Fictional sequence | After the first event | After the second event and a later sale link |
+| --- | --- | --- |
+| Service completes before any tender | `ServiceCompletedWitness` sets `ReviewPending` with no sale ID. | A tender witness leaves the review pending with no sale ID. Linking a sale records its ID and leaves the review pending. |
+| Staff attest to partial tender before service completes | `ActualTenderWitness` sets `ReviewPending` with no sale ID. | A completion witness leaves the review pending with no sale ID. Linking a sale records its ID and leaves the review pending. |
+
+The partial tender example records only the staff witness. The fixture has
+no amount, balance, or payment verification. `NoWitness` means the fixture
+has seen no evidence. `ReviewPending` records evidence for follow-up.
+Neither state determines tax status or when issuance is required. Neither
+sequence creates a sale or enqueues an issue request.
+
+Replaying an event with the same ID and contents leaves history unchanged.
+Reusing the ID with different contents fails without changing history. A
+tender correction preserves the original witness and pending review. A sale
+link may arrive first and only supplies a sale ID.
+[Follow-up event-order test](followup_test.go#L41)
+
+## WSFE preview and outbox tests
+
+The preview takes an online synthetic sale explicitly marked fiscal due
+for the configured business and outlet, with an opaque synthetic issuer
+alias. It uses a fixed document class, consumer profile and amount ceiling.
+The retry test drops a fake submit reply and recovers the exact fake
+authorization by looking up the same attempt after one submit.
+`NotFound` leaves the attempt unknown.
+[Preview retry test](preview_test.go#L193)
+
+The opt-in outbox installs its own schema in a fresh `gomar_qa_*` database
+outside app migrations and startup.
+The offline QA script runs its race test in an isolated network namespace
+with a disposable PostgreSQL cluster listening only on a private Unix
+socket. The provider is an in-process fake.
+[Outbox test](outbox_test.go#L15) ·
+[Offline QA script](../../../scripts/qa-tenant-fiscal-outbox.sh)
+
+The fixture freezes an outlet sale per confirmation. Enqueue replays return
+the same intent. A database claim reserves one number for one synthetic
+issuer and point of sale. After a lost reply, lookup can recover the
+persisted attempt after its lease expires. `NotFound` leaves the number
+blocked. Only matching authorization advances the channel to the next
+number. A second database client can read the persisted attempt without
+obtaining another dispatch claim. The fixture has no worker, provider
+transport, or runtime caller.
+
+## Hasar controller simulator tests
+
+The controller tests use an in-process fake device with no network or
+hardware I/O. Exact replay returns the original simulated document. A
+lost response blocks further sends on that device. Read-only
+reconciliation can recover the matching document. Only conclusive evidence
+that the exact request was never issued permits an explicit retry. The
+restart test reopens the local journal against the same fake device.
+[Controller tests](../../../internal/fiscalcontroller/controller_test.go) ·
+[Journal restart test](../../../internal/fiscalcontroller/journal_test.go#L36)
+
+## Caja prebill and MCP
+
+Keep the non-fiscal prebill in the native Caja print path with its printed
+strings `DOCUMENTO NO VÁLIDO COMO FACTURA` and `No acredita pago.`. Printing
+an open check, recording tender legs, and finalizing a POS sale each leave
+any required fiscal issuance outstanding. Chrome QA checks both strings in
+the rendered PDF and verifies zero sale writes. The controller test rejects
+`table_check` before device I/O.
+[Prebill QA](../../../scripts/qa/pos_prebill_checks.py) ·
+[Controller validation](../../../internal/fiscalcontroller/controller_test.go#L21)
+
+`gomar_read_pos_table_check` exposes scoped POS check and tender-review
+status. Its `ready_for_review` value concerns POS finalization only. This
+fixture adds no app or MCP surface.
+[Current MCP coverage](../../MCP-COVERAGE.md#finalize-a-covered-saved-table-check)
+
+A future fiscal status view must expose the same evidence-backed pending,
+issued, or needs-reconciliation status through MCP under the same grants,
+flags, business and outlet scope. Approval, issuance and any retry that can
+issue require an authorized native handoff that rechecks permissions.
+Opening the handoff must have no side effects. Test the packaged MCP
+workflow for allowed access, missing permissions, and a different business
+or outlet. Denied calls must leave state unchanged and disclose no
+protected data.
+
+## Before live issuance
+
+Keep live issuance off. The business's accountant must confirm the issuing
+method, point of sale, timing for both event orders, contingency, approvals
+and reporting. A controller pilot also needs an authorized technician to
+verify the actual unit, firmware, supported document types and recovery
+behavior. Hasar SMH/PT-250F 02.00 is a candidate for that check.
+[Hardware pilot prerequisites](../../../internal/fiscalcontroller/README.md#hardware-pilot-prerequisites)
+
+A live integration also needs an authorized source of completion and tender
+evidence, current server-side grants and issuer configuration, and a
+persisted sale snapshot tied to native confirmation. It needs durable
+numbering and reconciliation per environment, issuer, point of sale and
+document type, plus a sale-level guard against issuing through both methods.
+Turnate subscription billing uses a separate issuer and repository.
