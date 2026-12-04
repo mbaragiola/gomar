@@ -53,6 +53,7 @@ func (a *app) registerRemoteMCP(handle func(string, http.Handler), add func(stri
 	origin := "https://" + a.host
 	g := &remoteMCP{app: a, origin: origin, resource: origin + remoteMCPPath, key: newProviderRandom(), grants: make(map[string]remoteGrant)}
 	handle("GET "+remoteResourceMetadata, http.HandlerFunc(g.resourceMetadata))
+	handle("GET /.well-known/oauth-protected-resource", http.HandlerFunc(g.resourceMetadata))
 	handle("GET /.well-known/oauth-authorization-server", http.HandlerFunc(g.authorizationMetadata))
 	handle("GET "+remoteAuthorizePath, http.HandlerFunc(g.authorize))
 	handle("POST "+remoteTokenPath, http.HandlerFunc(g.exchange))
@@ -77,8 +78,12 @@ func (g *remoteMCP) authorizationMetadata(w http.ResponseWriter, _ *http.Request
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
 		"code_challenge_methods_supported":      []string{"S256"}, "scopes_supported": []string{remoteMCPScope},
+		"client_id_metadata_document_supported": true,
 	})
 }
+
+const antigravityClientID = "https://antigravity.google/oauth/client-metadata.json"
+const antigravityCallback = "https://antigravity.google/oauth-callback"
 
 func remoteClientName(id string) string {
 	switch id {
@@ -86,13 +91,17 @@ func remoteClientName(id string) string {
 		return "Codex"
 	case "turnate-claude":
 		return "Claude Code"
+	case antigravityClientID:
+		return "Antigravity Desktop"
 	default:
 		return ""
 	}
 }
 
-// The only registered clients use an HTTP loopback callback with an explicit port.
 func validRemoteCallback(clientID, raw string) bool {
+	if clientID == antigravityClientID {
+		return raw == antigravityCallback
+	}
 	u, err := url.Parse(raw)
 	if len(raw) > 256 || err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return false

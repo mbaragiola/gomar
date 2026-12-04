@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-const props = defineProps<{ client: 'claude' | 'codex'; outletName: string }>()
-const label = computed(() => props.client === 'claude' ? 'Claude Code' : 'Codex')
+const props = defineProps<{ client: 'claude' | 'codex' | 'antigravity'; outletName: string }>()
+const labels = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity Desktop' }
+const label = computed(() => labels[props.client])
 const command = computed(() => {
   const url = new URL('/mcp', window.location.origin).href
+  if (props.client === 'antigravity') {
+    return JSON.stringify({ mcpServers: { turnate: { serverUrl: url } } }, null, 2)
+  }
   return props.client === 'claude'
     ? `claude mcp add --scope user --transport http --client-id turnate-claude turnate "${url}" && claude mcp login turnate`
     : `codex mcp add turnate --url "${url}" --oauth-client-id turnate-codex`
@@ -15,9 +19,9 @@ watch(() => props.client, () => { notice.value = '' })
 async function copy() {
   try {
     await navigator.clipboard.writeText(command.value)
-    notice.value = 'Comando copiado.'
+    notice.value = 'Copiado.'
   } catch {
-    notice.value = 'Seleccioná y copiá el comando.'
+    notice.value = 'Seleccioná y copiá el texto.'
   }
 }
 </script>
@@ -25,9 +29,14 @@ async function copy() {
 <template>
   <section class="subsection mcp-connect" aria-labelledby="mcp-remote-heading">
     <h2 id="mcp-remote-heading">Conectar {{ label }}</h2>
-    <p>Ejecutá el comando y autorizá la lectura de <strong>{{ outletName }}</strong> en el navegador.</p>
+    <ol v-if="client === 'antigravity'">
+      <li>En Antigravity Desktop, abrí <strong>Settings → Customizations → MCP Servers</strong> y agregá esta configuración.</li>
+      <li>Elegí <strong>Authenticate</strong> junto a Turnate y autorizá la lectura de <strong>{{ outletName }}</strong> en el navegador.</li>
+      <li>Copiá el código que muestra Google, pegalo en Antigravity y elegí <strong>Submit</strong>.</li>
+    </ol>
+    <p v-else>Ejecutá el comando y autorizá la lectura de <strong>{{ outletName }}</strong> en el navegador.</p>
     <pre class="mcp-connect-secret"><code>{{ command }}</code></pre>
-    <button type="button" class="primary" @click="copy">Copiar comando</button>
+    <button type="button" class="primary" @click="copy">{{ client === 'antigravity' ? 'Copiar configuración' : 'Copiar comando' }}</button>
     <p v-if="notice" role="status">{{ notice }}</p>
   </section>
 </template>
