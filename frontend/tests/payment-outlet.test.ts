@@ -80,7 +80,7 @@ async function treasury(extra?: (url: string, method: string) => Promise<Respons
   }
   await flushPromises()
   await show()
-  return { fetcher, workspace, wrapper, history, change, open, file }
+  return { fetcher, workspace, wrapper, history, change, open, file, show }
 }
 
 afterEach(() => {
@@ -208,6 +208,112 @@ describe('local del borrador de tesorería', () => {
     expect(panel.find('.ap-row').exists()).toBe(false)
     expect(panel.text()).not.toContain('Todavía no hay pagos')
     expect(workspace().get('select').text()).toContain(supplier.razon_social)
+    wrapper.unmount()
+  })
+
+  it('actualiza el pago seleccionado al volver al panel mientras se confirma una reversión', async () => {
+    const pendingReverse = deferredResponse()
+    const pendingHistory = deferredResponse()
+    const { aplicaciones, ...summary } = draft
+    const posted = { ...summary, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' }
+    const reversed = { ...posted, estado: 'reversed', estado_nombre: 'Revertido' }
+    const reversal = { ...posted, id: 58, tipo: 'reversal', reversion_de: posted.id, motivo_reversion: 'Corrección de prueba' }
+    let paymentReads = 0
+    let reverseCommitted = false
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValueOnce(null).mockReturnValue(reversal.motivo_reversion)
+    const { fetcher, workspace, wrapper, history, open, show } = await treasury((url, method) => {
+      if (url.endsWith('/entities')) return Promise.resolve(json([
+        { id: 1, nombre: 'Empresa', capacidades: ['record_supplier_payments', 'reverse_supplier_payments'] },
+      ]))
+      if (url.endsWith('/payments/55/reverse') && method === 'POST') return pendingReverse.promise
+      if (url.endsWith('/payments/55')) return Promise.resolve(json({ ...posted, aplicaciones }))
+      if (url.endsWith('/payments')) {
+        if (++paymentReads === 2) return pendingHistory.promise
+        return Promise.resolve(json(reverseCommitted ? [reversal, reversed, northDraft] : [posted, northDraft]))
+      }
+    })
+    await open(posted.referencia)
+    expect(workspace().text()).toContain('Pago registrado')
+    const reverse = () => wrapper.get('[aria-label^="Revertir pago #55"]')
+    await reverse().trigger('click')
+    expect(fetcher.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+    await reverse().trigger('click')
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(fetcher.mock.calls.find(([url]) => url.endsWith('/payments/55/reverse'))?.[1]).toMatchObject({
+      method: 'POST', body: JSON.stringify({ motivo: reversal.motivo_reversion }),
+    })
+
+    await wrapper.get('.staff-home').trigger('click')
+    await show()
+    expect(workspace().text()).not.toContain('Pago registrado')
+    reverseCommitted = true
+    pendingReverse.resolve(json({ ...reversal, aplicaciones }, 201))
+    await flushPromises()
+    pendingHistory.resolve(json([posted, northDraft]))
+    await flushPromises()
+
+    expect(workspace().text()).toContain('Borrador #55')
+    expect(workspace().text()).toContain('Pago revertido')
+    expect(workspace().text()).not.toContain('Borrador #58')
+    expect(history('Reversión de #55').text()).toContain('#58')
+    expect(wrapper.get('[aria-label^="Abrir pago #55"]').element.closest('.ap-row')?.textContent).toContain('Revertido')
+    expect(wrapper.find('[aria-label^="Revertir pago #55"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label^="Abrir pago #56"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['post', 'receipt'])('refleja %s en el detalle y el historial después de volver al panel', async (action) => {
+    const pending = deferredResponse()
+    const updated = action === 'post'
+      ? { ...draft, estado: 'posted', estado_nombre: 'Registrado' }
+      : { ...draft, tiene_comprobante: true }
+    let committed = false
+    const { workspace, wrapper, history, open, file, show } = await treasury((url, method) => {
+      if (url.endsWith(`/payments/55/${action}`) && method === 'POST') return pending.promise
+      if (url.endsWith('/payments')) return Promise.resolve(json([committed ? updated : draft]))
+    })
+    await open(draft.referencia)
+    if (action === 'post') {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      await workspace().get('input[placeholder="Importe a aplicar"]').setValue('30,00')
+      await workspace().get('button.primary').trigger('click')
+    } else {
+      await file()
+      await workspace().get('form.upload').trigger('submit')
+    }
+    await wrapper.get('.staff-home').trigger('click')
+    await show()
+    committed = true
+    pending.resolve(action === 'post' ? json(updated) : json({ nombre: 'centro-qa.png', tipo: 'image/png', tamano: 9 }, 201))
+    await flushPromises()
+
+    expect(workspace().text()).toContain('Borrador #55')
+    if (action === 'post') {
+      expect(workspace().text()).toContain('Pago registrado')
+      expect(history(draft.referencia).text()).toContain('Registrado')
+      expect(workspace().text()).not.toContain('Registrar pago')
+    } else {
+      expect(workspace().text()).toContain('Descargar comprobante')
+      expect(workspace().find('form.upload').exists()).toBe(false)
+      expect(history(draft.referencia).find('[aria-label^="Comprobante del pago #55"]').exists()).toBe(true)
+    }
+    wrapper.unmount()
+  })
+
+  it.each(['archived', 'missing'])('oculta el detalle seleccionado cuando el historial devuelve el pago como %s', async (visibility) => {
+    let reopened = false
+    const { workspace, wrapper, open, show } = await treasury((url) => {
+      if (!url.endsWith('/payments') || !reopened) return
+      return Promise.resolve(json(visibility === 'archived' ? [{ ...draft, archivado: true, idempotency_key: '' }] : []))
+    })
+    await open(draft.referencia)
+    expect(workspace().text()).toContain('Borrador #55')
+    await wrapper.get('.staff-home').trigger('click')
+    reopened = true
+    await show()
+
+    expect(workspace().text()).not.toMatch(/Borrador #55|Registrar pago|Adjuntar comprobante/)
+    expect(wrapper.find('[aria-label="Ver pago archivado #55"]').exists()).toBe(visibility === 'archived')
     wrapper.unmount()
   })
 

@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
 import { pendingSignOut, syncPendingSignOut } from '../src/session-revocation'
+import type { Payment } from '../src/types'
 
 function response(value: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(value), {
@@ -1433,49 +1434,27 @@ describe('aplicación', () => {
       vencida: false,
       registrada: '2026-10-10T00:00:00Z',
     }
+    const draft = {
+      id: 55, outlet: payable.outlet, supplier: payable.supplier,
+      moneda: 'ARS', total: '121.12', metodo: 'bank_transfer', metodo_nombre: 'Transferencia bancaria',
+      referencia: 'OP manual', estado: 'draft', estado_nombre: 'Borrador', tipo: 'payment',
+      reversion_de: null, motivo_reversion: '', creado: '2026-10-10T00:00:00Z', registrado: null,
+      tiene_comprobante: false, idempotency_key: 'server-stable-key',
+    }
+    let payment: Payment | undefined
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.stubGlobal('fetch', appFetch((url, options) => {
       if (url.endsWith('/payables')) return response([payable])
-      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response([])
-      if (url.endsWith('/payments') && options?.method === 'POST') return response({
-        id: 55,
-        outlet: { id: 10, nombre: 'Centro' },
-        supplier: payable.supplier,
-        moneda: 'ARS',
-        total: '121.12',
-        metodo: 'bank_transfer',
-        metodo_nombre: 'Transferencia bancaria',
-        referencia: 'OP manual',
-        estado: 'draft',
-        estado_nombre: 'Borrador',
-        tipo: 'payment',
-        reversion_de: null,
-        motivo_reversion: '',
-        creado: '2026-10-10T00:00:00Z',
-        registrado: null,
-        tiene_comprobante: false,
-        idempotency_key: 'server-stable-key',
-      }, 201)
+      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response(payment ? [payment] : [])
+      if (url.endsWith('/payments') && options?.method === 'POST') {
+        payment = draft
+        return response({ ...payment, aplicaciones: [] }, 201)
+      }
       if (url.endsWith('/payments/55/post')) {
         postedBodies.push(JSON.parse(options?.body as string))
+        payment = { ...draft, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' }
         return response({
-          id: 55,
-          outlet: { id: 10, nombre: 'Centro' },
-          supplier: payable.supplier,
-          moneda: 'ARS',
-          total: '121.12',
-          metodo: 'bank_transfer',
-          metodo_nombre: 'Transferencia bancaria',
-          referencia: 'OP manual',
-          estado: 'posted',
-          estado_nombre: 'Registrado',
-          tipo: 'payment',
-          reversion_de: null,
-          motivo_reversion: '',
-          creado: '2026-10-10T00:00:00Z',
-          registrado: '2026-10-10T00:01:00Z',
-          tiene_comprobante: false,
-          idempotency_key: 'server-stable-key',
+          ...payment, aplicaciones: [{ payable_id: payable.id, referencia: payable.referencia, importe: '121.12' }],
         })
       }
       return undefined
@@ -1515,16 +1494,18 @@ describe('aplicación', () => {
       moneda: 'ARS', total: '121.12', metodo: 'bank_transfer', metodo_nombre: 'Transferencia bancaria',
       referencia: 'OP guardada', estado: 'draft', estado_nombre: 'Borrador', tipo: 'payment',
       reversion_de: null, motivo_reversion: '', creado: '2026-10-10T00:00:00Z', registrado: null,
-      tiene_comprobante: false, idempotency_key: 'stable-after-refresh', aplicaciones: [],
+      tiene_comprobante: false, idempotency_key: 'stable-after-refresh',
     }
+    let payment: Payment = draft
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.stubGlobal('fetch', appFetch((url, options) => {
       if (url.endsWith('/payables')) return response([payable])
-      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response([draft])
-      if (url.endsWith('/payments/55') && (!options?.method || options.method === 'GET')) return response(draft)
+      if (url.endsWith('/payments') && (!options?.method || options.method === 'GET')) return response([payment])
+      if (url.endsWith('/payments/55') && (!options?.method || options.method === 'GET')) return response({ ...payment, aplicaciones: [] })
       if (url.endsWith('/payments/55/post')) {
         postedBodies.push(JSON.parse(options?.body as string))
-        return response({ ...draft, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' })
+        payment = { ...draft, estado: 'posted', estado_nombre: 'Registrado', registrado: '2026-10-10T00:01:00Z' }
+        return response({ ...payment, aplicaciones: [{ payable_id: payable.id, referencia: payable.referencia, importe: '121.12' }] })
       }
       return undefined
     }))
