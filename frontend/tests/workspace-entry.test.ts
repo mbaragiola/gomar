@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
+import { localLease, posLockEvent, rememberLease } from '../src/pos/storage'
 import { carryWorkspaceEntry, initialWorkspaceEntry, workspaceHref, workspaceQuery } from '../src/workspace-selection'
 
 const accounts = [
@@ -29,6 +30,7 @@ const link = (wrapper: ReturnType<typeof mount>) => wrapper.find('a[data-module=
 afterEach(() => {
   window.history.replaceState(null, '', '/')
   window.sessionStorage.clear()
+  window.localStorage.removeItem(posLockEvent)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -157,9 +159,13 @@ describe('enlace exacto al negocio y local', () => {
     const business = app.get('select[aria-label="Razón social"]')
     expect(app.get('.staff-modules').text()).toContain('Primera sucursal')
     await business.setValue('7')
+    await flushPromises()
+    expect(aVisits).toBe(1)
     expect(app.get('[role="status"]').text()).toBe('Cargando locales…')
     expect(app.find('.staff-modules').exists()).toBe(false)
     await business.setValue('1')
+    await flushPromises()
+    expect(bVisits).toBe(2)
     await business.setValue('7')
     await flushPromises()
     expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
@@ -206,6 +212,71 @@ describe('enlace exacto al negocio y local', () => {
     expect(link(app).exists()).toBe(false)
     expect(app.text()).not.toContain('Cocina')
     expect(app.text()).not.toContain('Galería')
+    app.unmount()
+  })
+
+  it('limpia la sesión y publica el bloqueo local si la sesión restaurada recibe un 401', async () => {
+    window.history.replaceState({ staffWorkspaceReturn: { query: '?entidad=7&local=42', module: 'caja' } }, '', '/')
+    let signedIn = true
+    const fetch = dashboard(url => {
+      if (url.endsWith('/auth/me') && !signedIn) return Response.json({ detail: 'Sesión vencida' }, { status: 401 })
+    })
+    const app = mount(App)
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
+    rememberLease('synthetic-lease')
+    window.localStorage.setItem(posLockEvent, 'previous-lock')
+    expect(localLease()).toBe('synthetic-lease')
+
+    signedIn = false
+    const beforeRestore = fetch.mock.calls.length
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await flushPromises()
+    expect(app.find('.login-card').exists()).toBe(true)
+    expect(app.text()).toContain('Tu sesión venció')
+    expect(app.text()).not.toContain('Comercio Dos')
+    expect(localLease()).toBe('')
+    expect(window.localStorage.getItem(posLockEvent)).not.toBe('previous-lock')
+    expect(window.localStorage.getItem(posLockEvent)).toBeTruthy()
+    expect(window.history.state?.staffWorkspaceReturn).toBeUndefined()
+    expect(fetch.mock.calls.slice(beforeRestore).some(([url]) => url.includes('/entities'))).toBe(false)
+    app.unmount()
+  })
+
+  it('usa el rol vigente al volver al negocio e ignora un descubrimiento anterior', async () => {
+    const admin = { ...accounts[1], capacidades: [...accounts[1].capacidades, 'manage_entity_access'] }
+    const readOnly = { ...admin, rol: 'read_only', rol_nombre: 'Consulta', capacidades: ['read_business_data'] }
+    let finishOld!: (response: Response) => void
+    const oldDiscovery = new Promise<Response>(resolve => { finishOld = resolve })
+    let discoveries = 0
+    dashboard(url => {
+      if (!url.endsWith('/entities')) return
+      discoveries += 1
+      if (discoveries === 2) return oldDiscovery
+      return Response.json([discoveries === 1 ? admin : readOnly, accounts[0]])
+    })
+    const app = mount(App)
+    await flushPromises()
+    const business = app.get('select[aria-label="Razón social"]')
+    expect(link(app).exists()).toBe(true)
+    expect(app.find('[data-module="accesos"]').exists()).toBe(true)
+
+    await business.setValue('1')
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    expect(discoveries).toBe(2)
+    await business.setValue('7')
+    await flushPromises()
+    expect(app.get('.staff-modules').text()).toContain('Galería')
+    expect(app.get('.staff-role').text()).toContain('Consulta')
+    expect(app.find('[data-module="documentos"]').exists()).toBe(true)
+    expect(link(app).exists()).toBe(false)
+    expect(app.find('[data-module="accesos"]').exists()).toBe(false)
+
+    finishOld(Response.json([admin, { ...accounts[0], nombre: 'Nombre anterior' }]))
+    await flushPromises()
+    expect(app.text()).not.toContain('Nombre anterior')
+    expect(link(app).exists()).toBe(false)
+    expect(app.find('[data-module="accesos"]').exists()).toBe(false)
     app.unmount()
   })
 

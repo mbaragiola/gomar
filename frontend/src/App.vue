@@ -58,6 +58,7 @@ const workspaceEntry = ref<WorkspaceEntry>(initialWorkspaceEntry(window))
 const workspaceDenied = ref(false)
 const workspaceRetentionError = ref(false)
 const discoveringOutlets = ref(false)
+const scopeReady = ref(false)
 let workspaceReturn: { query: string; module: 'caja' | 'ventas' } | undefined
 function keepWorkspaceForProvider() {
   const target = workspaceEntry.value ?? workspaceQuery(workspaceReturn?.query ?? '')
@@ -114,6 +115,7 @@ type StaffModule = {
   panel?: StaffPanel
 }
 const staffView = ref<StaffView>('dashboard')
+let staffViewGeneration = 0
 const staffDashboard = ref<HTMLElement | null>(null)
 const managementPanel = ref<HTMLElement | null>(null)
 const staffHeading = ref<HTMLHeadingElement | null>(null)
@@ -150,6 +152,7 @@ let listGeneration = 0
 let detailGeneration = 0
 let paymentDetailGeneration = 0
 let busyGeneration = 0
+let purchaseCreationGeneration = 0
 
 const loginForm = reactive({ usuario: '', clave: '' })
 const supplierForm = reactive({ razon_social: '', cuit: '' })
@@ -172,7 +175,7 @@ const documentForm = reactive({
 })
 
 const currentEntity = computed(() => entities.value.find((item) => item.id === selectedEntityId.value) ?? null)
-const hasCapability = (name: string) => currentEntity.value?.capacidades?.includes(name) ?? false
+const hasCapability = (name: string) => scopeReady.value && (currentEntity.value?.capacidades?.includes(name) ?? false)
 const canManageDrafts = computed(() => hasCapability('manage_draft_documents'))
 const canReview = computed(() => hasCapability('review_documents'))
 const canDownload = computed(() => hasCapability('download_attachments'))
@@ -268,7 +271,8 @@ const viewNames: Record<StaffPanel, string> = {
 const staffModules = computed<readonly StaffModule[]>(() => {
   const entity = currentEntity.value
   const outlet = outlets.value.find(item => item.id === selectedOutletId.value)
-  if (discoveringOutlets.value || workspaceDenied.value || !entity || !outlet) return []
+  if (!scopeReady.value || discoveringOutlets.value || workspaceDenied.value || !entity) return []
+  if (!outlet) return canRecordPayments.value ? [{ id: 'pagos', label: 'Historial de tesorería', panel: 'payables' }] : []
   const modules: StaffModule[] = []
   if (canSellAtSelectedOutlet.value) modules.push({
     id: 'caja', label: 'Caja', href: workspaceHref({ entity: entity.uuid ?? entity.id, outlet: outlet.uuid ?? outlet.id }, true),
@@ -301,6 +305,8 @@ function focusStaffHeading() {
 async function selectStaffView(view: StaffView, preserveHandoff = false) {
   if (!preserveHandoff) clearHandoffLocation()
   if (staffView.value === view) return
+  if (staffView.value === 'documents') clearPurchaseCreation()
+  const visit = ++staffViewGeneration
   staffView.value = view
   mobileDetail.value = false
   showManagement.value = view === 'access'
@@ -318,16 +324,16 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
   const entity = selectedEntityId.value
   const outlet = selectedOutletId.value
   if (!entity) return
-  const current = () => contextIsCurrent(session, context, entity) && selectedOutletId.value === outlet && staffView.value === view
+  const current = () => visit === staffViewGeneration && contextIsCurrent(session, context, entity) && selectedOutletId.value === outlet
   try {
     if (view === 'access' && canManageAccess.value) await loadManagement(session, context)
     if (view === 'suppliers' && canManageSuppliers.value && hasOutlet.value) await loadStaffSuppliers(entity, current)
-    if (view === 'payables' && canRecordPayments.value && hasOutlet.value) {
+    if (view === 'payables' && canRecordPayments.value) {
       treasuryHistoryGeneration += 1
       archivedPayable.value = null
       archivedPayment.value = null
-      await loadStaffSuppliers(entity, current)
-      if (current()) await loadAccountsPayable(session, context)
+      if (hasOutlet.value) await loadStaffSuppliers(entity, current)
+      if (current()) await loadAccountsPayable(session, context, current)
     }
     if (view === 'documents' && hasOutlet.value && canReadBusiness.value) {
       await Promise.all([
@@ -422,7 +428,7 @@ function revalidateRestoredWorkspace(event: PageTransitionEvent) {
   if (!event.persisted) return
   workspaceEntry.value = initialWorkspaceEntry(window)
   readWorkspaceReturn()
-  void initialize()
+  void initialize(true)
 }
 function showMobileDocument() {
   if (staffView.value !== 'documents' || (!selectedDocument.value && !shownHandoff.value)) return
@@ -528,18 +534,25 @@ function clearDocumentState(resetBusy = true) {
   total.value = { cantidad: 0, totales: [] }
   selectedDocument.value = null
   shownHandoff.value = null
-  showCreate.value = false
-  showSupplier.value = false
   showSupplierManagement.value = false
   uploadFile.value = null
+  ocrConfig.value = disabledOcrConfig
+  detailGeneration += 1
+  clearPurchaseCreation()
+}
+
+function clearPurchaseCreation() {
+  purchaseCreationGeneration += 1
+  showCreate.value = false
+  showSupplier.value = false
   intakeFile.value = null
   intakeOperation.value = null
   ocrDraft.value = null
-  ocrConfig.value = disabledOcrConfig
   ocrDisclosureAcceptedVersion.value = null
   createSupplierOnConfirm.value = false
-  detailGeneration += 1
   resetForms()
+  documentForm.supplier_id = suppliers.value[0]?.id ?? 0
+  documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
 }
 
 function clearContextState(resetBusy = true) {
@@ -547,6 +560,7 @@ function clearContextState(resetBusy = true) {
   returnModule = undefined
   returnControl = undefined
   discoveringOutlets.value = false
+  scopeReady.value = false
   mobileDetail.value = false
   outlets.value = []
   suppliers.value = []
@@ -590,7 +604,7 @@ function showError(value: unknown) {
   error.value = value instanceof ApiError ? value.message : 'Ocurrió un error inesperado.'
 }
 
-async function initialize() {
+async function initialize(restoring = false) {
   if (pendingSignOut.value) {
     lockOfflinePOS()
     loading.value = false
@@ -600,6 +614,7 @@ async function initialize() {
   loading.value = true
   try {
     await request('/auth/csrf')
+    if (!sessionIsCurrent(sessionToken)) return
     const me = await request<{ usuario: string }>('/auth/me', { cache: 'no-store' })
     if (!sessionIsCurrent(sessionToken)) return
     username.value = me.usuario
@@ -609,7 +624,10 @@ async function initialize() {
       await syncAttachmentHandoff()
     }
   } catch (value) {
-    if (sessionIsCurrent(sessionToken) && (!(value instanceof ApiError) || value.status !== 401)) showError(value)
+    if (!sessionIsCurrent(sessionToken)) return
+    if (value instanceof ApiError && value.status === 401) {
+      if (restoring) rejectLocalSession()
+    } else showError(value)
   } finally {
     if (sessionIsCurrent(sessionToken)) {
       loading.value = false
@@ -657,6 +675,11 @@ function endLocalSession() {
   loading.value = false
 }
 
+function rejectLocalSession() {
+  endLocalSession()
+  error.value = 'Tu sesión venció. Volvé a ingresar.'
+}
+
 watch(pendingSignOut, attempt => {
   if (attempt && !publicVenue) endLocalSession()
 }, { flush: 'sync' })
@@ -690,8 +713,9 @@ function signOut() {
 }
 
 async function loadEntities(sessionToken: number) {
+  const contextToken = contextGeneration
   const values = await request<Entity[]>('/entities', { cache: 'no-store' })
-  if (!sessionIsCurrent(sessionToken)) return
+  if (!sessionIsCurrent(sessionToken) || contextToken !== contextGeneration) return
   entities.value = values
   const target = workspaceEntry.value ?? workspaceQuery(workspaceReturn?.query ?? '')
   if (target) {
@@ -701,7 +725,7 @@ async function loadEntities(sessionToken: number) {
     if (!business) return
     selectedEntityId.value = business.id
     try {
-      if (!await loadContext(sessionToken, false, target.outlet) || !sessionIsCurrent(sessionToken)) return
+      if (!await loadContext(sessionToken, false, target.outlet, false) || !sessionIsCurrent(sessionToken)) return
     } catch (value) {
       if (value instanceof ApiError && (value.status === 403 || value.status === 404)) return
       throw value
@@ -715,7 +739,7 @@ async function loadEntities(sessionToken: number) {
   }
   workspaceDenied.value = false
   selectedEntityId.value = entities.value[0]?.id ?? null
-  if (selectedEntityId.value) await loadContext(sessionToken, false)
+  if (selectedEntityId.value) await loadContext(sessionToken, false, undefined, false)
 }
 
 async function openAllWorkspaces() {
@@ -740,7 +764,7 @@ async function selectCurrentOutlet(outlet: number) {
   await changeOutlet()
 }
 
-async function loadContext(sessionToken = sessionGeneration, resetBusy = true, preferredOutlet?: WorkspaceReference) {
+async function loadContext(sessionToken = sessionGeneration, resetBusy = true, preferredOutlet?: WorkspaceReference, refreshEntities = true) {
   const contextToken = ++contextGeneration
   clearContextState(resetBusy)
   error.value = ''
@@ -749,12 +773,19 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
   discoveringOutlets.value = true
   const current = () => contextIsCurrent(sessionToken, contextToken, entityId)
   try {
+    if (refreshEntities) {
+      const values = await request<Entity[]>('/entities', { cache: 'no-store' })
+      if (!current()) return false
+      entities.value = values
+      if (!currentEntity.value) return false
+    }
     const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`, { cache: 'no-store' })
     if (!current()) return false
     const selected = preferredOutlet === undefined ? nextOutlets[0] : nextOutlets.find(outlet => matchesWorkspaceReference(outlet, preferredOutlet))
     if (preferredOutlet !== undefined && !selected) return false
     outlets.value = nextOutlets
     selectedOutletId.value = selected?.id ?? null
+    scopeReady.value = true
     return true
   } finally {
     if (current()) discoveringOutlets.value = false
@@ -1192,6 +1223,7 @@ async function syncAttachmentHandoff() {
       detail = await readAttachmentHandoff(target)
       if (!current()) return
     }
+    clearPurchaseCreation()
     selectStaffView('documents', true)
     detailGeneration += 1
     uploadFile.value = null
@@ -1248,8 +1280,8 @@ async function syncRestoreHandoff(run: number) {
       detail = await readTarget()
       if (!current()) return
     }
+    clearPurchaseCreation()
     selectStaffView('documents', true)
-    showCreate.value = false
     mobileDetail.value = false
     restoreTarget.value = detail
   } catch {
@@ -1276,13 +1308,15 @@ async function createSupplier() {
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
+  const creation = purchaseCreationGeneration
+  const current = () => creation === purchaseCreationGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
   const busyToken = startBusy()
   error.value = ''
   try {
     const supplier = await request<Supplier>(`/entities/${entityId}/suppliers`, {
       method: 'POST', body: JSON.stringify(supplierForm),
     })
-    if (!contextIsCurrent(sessionToken, contextToken, entityId)) return
+    if (!current()) return
     suppliers.value.push(supplier)
     suppliers.value.sort((a, b) => a.razon_social.localeCompare(b.razon_social, 'es'))
     documentForm.supplier_id = supplier.id
@@ -1291,7 +1325,7 @@ async function createSupplier() {
     supplierForm.cuit = ''
     showSupplier.value = false
   } catch (value) {
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
+    if (current()) showError(value)
   } finally {
     finishBusy(busyToken)
   }
@@ -1308,6 +1342,8 @@ async function uploadForOcr() {
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
   const outletId = selectedOutletId.value
+  const creation = purchaseCreationGeneration
+  const current = () => creation === purchaseCreationGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
   const busyToken = startBusy()
   error.value = ''
   try {
@@ -1316,13 +1352,13 @@ async function uploadForOcr() {
     const operation = await request<IntakeOperation>(`/entities/${entityId}/outlets/${outletId}/intake`, {
       method: 'POST', body: data,
     })
-    if (!contextIsCurrent(sessionToken, contextToken, entityId) || outletId !== selectedOutletId.value) return
+    if (!current()) return
     intakeOperation.value = operation
     ocrDraft.value = null
     ocrDisclosureAcceptedVersion.value = null
     createSupplierOnConfirm.value = false
   } catch (value) {
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
+    if (current()) showError(value)
   } finally {
     finishBusy(busyToken)
   }
@@ -1387,9 +1423,11 @@ async function discardIntake() {
   const entityId = selectedEntityId.value
   const operationId = intakeOperation.value.id
   const contextToken = contextGeneration
+  const creation = purchaseCreationGeneration
+  const current = () => creation === purchaseCreationGeneration && contextToken === contextGeneration && entityId === selectedEntityId.value
   try {
     await request(`/entities/${entityId}/intake/${operationId}`, { method: 'DELETE' })
-    if (contextToken !== contextGeneration || entityId !== selectedEntityId.value) return
+    if (!current()) return
     intakeOperation.value = null
     intakeFile.value = null
     ocrDraft.value = null
@@ -1399,14 +1437,15 @@ async function discardIntake() {
     documentForm.supplier_id = suppliers.value[0]?.id ?? 0
     documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
   } catch (value) {
-    if (contextToken === contextGeneration && entityId === selectedEntityId.value) showError(value)
+    if (current()) showError(value)
   }
 }
 
 async function toggleCreate() {
+  const creation = purchaseCreationGeneration
   if (showCreate.value && intakeOperation.value) {
     await discardIntake()
-    if (intakeOperation.value) return
+    if (creation !== purchaseCreationGeneration || intakeOperation.value) return
   }
   showCreate.value = !showCreate.value
 }
@@ -1418,6 +1457,8 @@ async function confirmOcrDraft() {
   const entityId = selectedEntityId.value
   const outletId = selectedOutletId.value
   const operationId = intakeOperation.value.id
+  const creation = purchaseCreationGeneration
+  const current = () => creation === purchaseCreationGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
   const busyToken = startBusy()
   error.value = ''
   try {
@@ -1434,7 +1475,7 @@ async function confirmOcrDraft() {
         iva: documentForm.iva || null,
       }),
     })
-    if (!contextIsCurrent(sessionToken, contextToken, entityId) || outletId !== selectedOutletId.value) return
+    if (!current()) return
     intakeOperation.value = null
     intakeFile.value = null
     ocrDraft.value = null
@@ -1443,11 +1484,10 @@ async function confirmOcrDraft() {
     showCreate.value = false
     showSupplier.value = false
     resetForms()
-    const current = () => contextIsCurrent(sessionToken, contextToken, entityId) && staffView.value === 'documents'
     await Promise.all([loadDocuments(sessionToken, contextToken), loadDocumentSetup(entityId, current)])
     if (current()) await openDocument(created.id)
   } catch (value) {
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
+    if (current()) showError(value)
   } finally {
     finishBusy(busyToken)
   }
@@ -1459,6 +1499,8 @@ async function createDocument() {
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
   const outletId = selectedOutletId.value
+  const creation = purchaseCreationGeneration
+  const current = () => creation === purchaseCreationGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
   const busyToken = startBusy()
   error.value = ''
   try {
@@ -1470,7 +1512,7 @@ async function createDocument() {
         fecha_vencimiento: documentForm.fecha_vencimiento || null,
       }),
     })
-    if (!contextIsCurrent(sessionToken, contextToken, entityId) || outletId !== selectedOutletId.value) return
+    if (!current()) return
     showCreate.value = false
     documentForm.numero += 1
     documentForm.neto = ''
@@ -1478,9 +1520,9 @@ async function createDocument() {
     documentForm.total = ''
     documentForm.descripcion = ''
     await loadDocuments(sessionToken, contextToken)
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) await openDocument(created.id)
+    if (current()) await openDocument(created.id)
   } catch (value) {
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
+    if (current()) showError(value)
   } finally {
     finishBusy(busyToken)
   }
@@ -1589,14 +1631,14 @@ async function downloadAttachment(id: number, name: string) {
   }
 }
 
-async function loadAccountsPayable(sessionToken = sessionGeneration, contextToken = contextGeneration) {
+async function loadAccountsPayable(sessionToken = sessionGeneration, contextToken = contextGeneration, panelIsCurrent?: () => boolean) {
   if (!selectedEntityId.value || !canRecordPayments.value) return
   const entityId = selectedEntityId.value
   const [nextPayables, nextPayments] = await Promise.all([
     request<Payable[]>(`/entities/${entityId}/payables`),
     request<Payment[]>(`/entities/${entityId}/payments`),
   ])
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return
+  if (!contextIsCurrent(sessionToken, contextToken, entityId) || panelIsCurrent?.() === false) return
   payables.value = nextPayables
   payments.value = nextPayments
   if (!paymentForm.supplier_id) paymentForm.supplier_id = suppliers.value[0]?.id ?? 0
@@ -1839,8 +1881,7 @@ onMounted(() => {
     const sessionToken = sessionGeneration
     return () => {
       if (!sessionIsCurrent(sessionToken) || !authenticated.value) return
-      endLocalSession()
-      error.value = 'Tu sesión venció. Volvé a ingresar.'
+      rejectLocalSession()
     }
   })
   return initialize()
@@ -1978,10 +2019,13 @@ onBeforeUnmount(() => {
           </details>
         </nav>
         <p v-if="discoveringOutlets" class="card empty" role="status">Cargando locales…</p>
-        <div v-else-if="staffView === 'dashboard' && hasOutlet" ref="staffDashboard">
-          <StaffModuleGrid :branch="activeOutletName" :modules="staffModules" @select="selectStaffModule" @click.capture="rememberNativeModule" />
+        <div v-else-if="staffView === 'dashboard'" ref="staffDashboard">
+          <StaffModuleGrid v-if="hasOutlet" :branch="activeOutletName" :modules="staffModules" @select="selectStaffModule" @click.capture="rememberNativeModule" />
+          <section v-else-if="staffModules.length" class="card">
+            <button v-for="module in staffModules" :key="module.id" type="button" class="secondary" :data-module="module.id" @click="selectStaffModule(module.id)">{{ module.label }}</button>
+          </section>
         </div>
-        <template v-else-if="staffView !== 'dashboard'">
+        <template v-else>
           <button type="button" class="secondary staff-home" @click="returnToDashboard">Volver al inicio</button>
           <header class="staff-view-heading" :class="{ 'staff-mobile-detail': showDocumentDetail }">
             <h1 ref="staffHeading" tabindex="-1">{{ viewNames[staffView] }}</h1>
@@ -2168,12 +2212,11 @@ onBeforeUnmount(() => {
               </div>
               <p v-if="!payables.length" class="empty">No hay facturas registradas en cuentas a pagar.</p>
             </div>
-            <div class="ap-column payment-box">
+            <div v-if="hasOutlet" class="ap-column payment-box">
               <h3>Nuevo pago manual</h3>
-              <p v-if="hasOutlet" class="muted">Local del pago: {{ outlets.find((item) => item.id === selectedOutletId)?.nombre }}</p>
+              <p class="muted">Local del pago: {{ activeOutletName }}</p>
               <p class="muted">Efectivo y transferencia son solo etiquetas. Gomar no ejecuta movimientos bancarios.</p>
               <p v-if="openingPayment" class="muted" role="status">Cargando pago…</p>
-              <p v-else-if="!hasOutlet" class="muted">Los movimientos de locales cerrados son de solo lectura. Un administrador debe reactivar el local para resolverlos.</p>
               <form v-else-if="!activePayment" class="stack" @submit.prevent="createPaymentDraft">
                 <label>Proveedor<select v-model="paymentForm.supplier_id" required><option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">{{ supplier.razon_social }}</option></select></label>
                 <label>Moneda<select v-model="paymentForm.moneda"><option value="ARS">ARS</option><option value="USD">USD</option></select></label>
@@ -2209,10 +2252,10 @@ onBeforeUnmount(() => {
               <span><strong>{{ money(payment.total, payment.moneda) }}</strong><small>{{ payment.tipo === 'reversal' ? `Reversión de #${payment.reversion_de}` : payment.estado_nombre }}</small></span>
               <span class="row-actions">
                 <button v-if="payment.archivado" class="text-button" :aria-label="`Ver pago archivado #${payment.id}`" @click="openTreasuryHistory('payments', payment.id)">Ver · Local cerrado</button>
-                <button v-else-if="payment.outlet.id === selectedOutletId" class="text-button" :aria-label="`Abrir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="openPayment(payment)">Abrir</button>
-                <small v-else>Seleccioná {{ payment.outlet.nombre }} para abrir</small>
-                <button v-if="!payment.archivado && payment.tiene_comprobante" class="text-button" :aria-label="`Comprobante del pago #${payment.id} de ${payment.supplier.razon_social}`" @click="downloadPaymentReceipt(payment)">Comprobante</button>
-                <button v-if="!payment.archivado && canReversePayments && payment.estado === 'posted' && payment.tipo === 'payment'" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
+                <button v-else-if="hasOutlet && payment.outlet.id === selectedOutletId" class="text-button" :aria-label="`Abrir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="openPayment(payment)">Abrir</button>
+                <small v-else-if="hasOutlet">Seleccioná {{ payment.outlet.nombre }} para abrir</small>
+                <button v-if="hasOutlet && !payment.archivado && payment.tiene_comprobante" class="text-button" :aria-label="`Comprobante del pago #${payment.id} de ${payment.supplier.razon_social}`" @click="downloadPaymentReceipt(payment)">Comprobante</button>
+                <button v-if="hasOutlet && !payment.archivado && canReversePayments && payment.estado === 'posted' && payment.tipo === 'payment'" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
               </span>
             </div>
             <p v-if="!payments.length" class="empty">Todavía no hay pagos.</p>

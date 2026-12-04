@@ -41,7 +41,7 @@ def product(rpc, scope):
 
 def select_scope(page, scope):
     entity, outlet, _ = scope
-    page.get_by_role("combobox", name="Entidad", exact=True).select_option(str(entity))
+    page.get_by_role("combobox", name="Razón social", exact=True).select_option(str(entity))
     local = page.get_by_role("combobox", name="Local", exact=True)
     expect(local.locator(f"option[value='{outlet}']")).to_have_count(1)
     local.select_option(str(outlet))

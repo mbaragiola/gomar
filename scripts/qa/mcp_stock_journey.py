@@ -255,13 +255,13 @@ def readback(call, name, revision, minimum):
 def review_panel(page):
     page.get_by_role("button", name="Integraciones", exact=True).click()
     page.get_by_role("button", name="Sesiones de propuestas", exact=True).click()
-    return page.get_by_role("region", name="Sesiones de propuestas")
+    return page.get_by_role("region", name="Sesiones de propuestas", exact=True)
 
 
 def show(panel, proposal_id, suffix=""):
-    panel.get_by_role("button", name="Actualizar sesiones y propuestas").click()
+    panel.get_by_role("button", name="Actualizar sesiones y propuestas", exact=True).click()
     panel.get_by_role("button", name=f"Ver propuesta {proposal_id}{suffix}", exact=True).click()
-    return panel.get_by_role("region", name="Vista previa de la propuesta")
+    return panel.get_by_role("region", name="Vista previa de la propuesta", exact=True)
 
 
 def snapshot():
@@ -309,7 +309,7 @@ def check_mcp_clock_skew(owner, peer):
     for page in (owner, peer):
         page.get_by_role("button", name="Cerrar accesos", exact=True).click()
         page.evaluate("Date.now = window.__gomarQANow; delete window.__gomarQANow")
-        page.get_by_role("button", name="Integraciones", exact=True).click()
+        page.get_by_role("button", name="Volver al inicio", exact=True).click()
 
 
 def journey(chromium):
@@ -340,13 +340,13 @@ def journey(chromium):
         assert call("gomar_list_stock", {**scope, "query": "sin coincidencia"})["products"] == []
         call("gomar_list_stock", {**scope, "outlet_id": 2, "query": "otro"}, denied=True)
         for page in (owner, peer):
-            page.get_by_role("button", name="Ver stock del local", exact=True).click()
-            stock_panel = page.get_by_role("region", name="Stock del local")
-            stock_panel.get_by_label("Nombre del producto").fill("LIMÓN")
+            page.locator('[data-module="stock"]').and_(page.get_by_role("button", name="Stock", exact=True)).click()
+            stock_panel = page.get_by_role("region", name="Stock del local", exact=True)
+            stock_panel.get_by_label("Nombre del producto", exact=True).fill("LIMÓN")
             stock_panel.get_by_role("button", name="Buscar", exact=True).click()
-            stock_panel.get_by_role("heading", name="QA Galleta con limón").wait_for()
-            stock_panel.get_by_role("heading", name=old_name).wait_for(state="hidden")
-            page.get_by_role("button", name="Cerrar stock del local", exact=True).click()
+            stock_panel.get_by_role("heading", name="QA Galleta con limón", exact=True).wait_for()
+            stock_panel.get_by_role("heading", name=old_name, exact=True).wait_for(state="hidden")
+            page.get_by_role("button", name="Volver al inicio", exact=True).click()
         rename_id = pending(call, rename_tool, "rename", rename_input, 1)
         reject_id = pending(call, minimum_tool, "minimum_change", min_input, 2)
         pending(call, rename_tool, "rename", rename_input, 3, {"outlet_id": 2}, denied=True)

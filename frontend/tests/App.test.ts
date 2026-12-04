@@ -139,6 +139,73 @@ describe('aplicación', () => {
     wrapper.unmount()
   })
 
+  it('conserva la edición de proveedores al llegar una respuesta de la visita anterior', async () => {
+    const stale = deferred<Response>()
+    let visits = 0
+    vi.stubGlobal('fetch', appFetch(url => {
+      if (!url.endsWith('/suppliers')) return
+      visits += 1
+      if (visits === 1) return stale.promise
+      return response([{ ...document.supplier, razon_social: 'Proveedor vigente' }])
+    }))
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'proveedores')
+    const name = wrapper.get<HTMLInputElement>('.supplier-management input')
+    expect(visits).toBe(2)
+    expect(name.element.value).toBe('Proveedor vigente')
+    await name.setValue('Edición en curso')
+    stale.resolve(await response([document.supplier]))
+    await flushPromises()
+    expect(name.element.value).toBe('Edición en curso')
+    expect(wrapper.get('.supplier-management button').attributes('aria-label')).toContain('Edición en curso')
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('muestra y enfoca el adjunto del mismo local tras editar un alta (vuelta al inicio: %s)', async (returnHome) => {
+    const fetcher = appFetch(url => {
+      if (url.endsWith('/attachment-handoff')) return response({
+        entity_id: 1, outlet_id: 10, document_id: 1, can_upload: true, can_download: true,
+        adjuntos: [{ id: 7, nombre: 'adjunto-de-prueba.pdf', tamano: 24 }],
+      })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const wrapper = mount(App, { attachTo: window.document.body })
+    try {
+      await flushPromises()
+      await enterModule(wrapper, 'documentos')
+      await wrapper.get('.new-button').trigger('click')
+      await wrapper.get('.form-card textarea').setValue('Alta sin guardar')
+      if (returnHome) {
+        await wrapper.get('.staff-home').trigger('click')
+        await enterModule(wrapper, 'documentos')
+        expect(wrapper.find('.form-card').exists()).toBe(false)
+        await wrapper.get('.new-button').trigger('click')
+        expect(wrapper.get<HTMLTextAreaElement>('.form-card textarea').element.value).toBe('')
+        await wrapper.get('.form-card textarea').setValue('Segunda alta sin guardar')
+        await wrapper.get('.staff-home').trigger('click')
+      }
+
+      window.history.replaceState(null, '', '/#comprobante=1:10:1')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await flushPromises()
+      expect(wrapper.find('.form-card').exists()).toBe(false)
+      expect(wrapper.get('.detail-card').text()).toContain('adjunto-de-prueba.pdf')
+      const heading = wrapper.get('.detail-card h3[tabindex="-1"]')
+      expect(heading.text()).toBe('Adjuntos privados')
+      expect(window.document.activeElement).toBe(heading.element)
+      await wrapper.get('.new-button').trigger('click')
+      expect(wrapper.get<HTMLTextAreaElement>('.form-card textarea').element.value).toBe('')
+      expect(fetcher.mock.calls.some(([, options]) => !!options?.method && options.method !== 'GET')).toBe(false)
+    } finally {
+      wrapper.unmount()
+      window.history.replaceState(null, '', '/')
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('muestra sólo el contexto y los totales asignados', async () => {
     vi.stubGlobal('fetch', appFetch())
     const wrapper = mount(App)

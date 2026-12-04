@@ -95,13 +95,14 @@ def purchase_checks(call, page, reader, origin, scope):
     page.route("**/*", protect)
 
     page.goto(origin + handoff)
-    expect(page.get_by_role("heading", name="Revisar comprobante para cuentas a pagar")).to_be_visible()
+    expect(page.get_by_role("heading", name="Revisar comprobante para cuentas a pagar", exact=True)).to_be_visible()
     expect(page.get_by_text("Factura A 00012-00000345", exact=True)).to_be_visible()
     expect(page.get_by_text("Comprobante 11 · Local 1", exact=True)).to_be_visible()
     assert "qa-private" not in page.locator("body").inner_text()
-    page.get_by_role("link", name="Ir a Gomar").click()
+    page.get_by_role("link", name="Ir a Gomar", exact=True).click()
     page.get_by_label("Razón social", exact=True).select_option("1")
     page.get_by_label("Local", exact=True).select_option("1")
+    page.get_by_role("button", name="Comprobantes de compras", exact=True).click()
     finder = page.locator("details.document-reference-finder")
     finder.get_by_text("Buscar por referencia impresa", exact=True).click()
     finder.get_by_label("Tipo de comprobante").select_option("invoice")
@@ -161,7 +162,8 @@ COMMIT;
     call("gomar_document_totals", {**scope, "date_range": {"from": "2027-11-01"}}, denied=True)
     for browser in pages:
         browser.get_by_label("Local", exact=True).select_option("1")
-        panel = browser.get_by_role("region", name="Totales de comprobantes de compras")
+        browser.get_by_role("button", name="Comprobantes de compras", exact=True).click()
+        panel = browser.get_by_role("region", name="Totales de comprobantes de compras", exact=True)
         expect(browser.get_by_text("Sin fecha", exact=True).first).to_be_visible()
         assert browser.evaluate("""async () => {
           const response = await fetch('/api/v1/entities/1/totals?from=2027-11-01&to=2027-11-30');

@@ -29,7 +29,7 @@ function deferredResponse() {
   return { promise, resolve }
 }
 
-async function treasury(extra?: (url: string, method: string) => Promise<Response> | undefined) {
+async function treasury(extra?: (url: string, method: string) => Promise<Response> | undefined, entry = 'Pagos a proveedores') {
   const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
     const method = options?.method ?? 'GET'
     const special = extra?.(url, method)
@@ -59,7 +59,7 @@ async function treasury(extra?: (url: string, method: string) => Promise<Respons
   const history = (reference: string) => wrapper.findAll('.ap-panel .subsection .ap-row')
     .find((row) => row.text().includes(reference))!
   const show = async () => {
-    await button('Pagos a proveedores').trigger('click')
+    await button(entry).trigger('click')
     await flushPromises()
   }
   const change = async (outlet: number) => {
@@ -88,6 +88,36 @@ afterEach(() => {
 })
 
 describe('local del borrador de tesorería', () => {
+  it('abre el historial del negocio con locales cerrados y sin controles de pago', async () => {
+    const archivedPayable = { ...payable, archivada: true, movimientos: [
+      { tipo_nombre: 'Alta inicial', variacion: '50.00', saldo: '50.00', fecha: payable.registrada, actor: 'Operador de prueba' },
+    ] }
+    const archivedPayment = { ...draft, archivado: true, estado: 'posted', estado_nombre: 'Registrado',
+      referencia: 'PAGO ARCHIVADO', tiene_comprobante: true, aplicaciones: [{ referencia: payable.referencia, importe: '30.00' }] }
+    const { fetcher, wrapper } = await treasury((url, method) => {
+      if (method !== 'GET') return
+      if (url.endsWith('/outlets')) return Promise.resolve(json([]))
+      if (url.endsWith('/payables')) return Promise.resolve(json([archivedPayable]))
+      if (url.endsWith('/payments')) return Promise.resolve(json([archivedPayment]))
+      if (url.endsWith('/payables/91')) return Promise.resolve(json(archivedPayable))
+      if (url.endsWith('/payments/55')) return Promise.resolve(json(archivedPayment))
+    }, 'Historial de tesorería')
+    expect(wrapper.get('select[aria-label="Local"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.ap-panel').text()).toContain('PAGO ARCHIVADO')
+    expect(wrapper.find('.payment-box').exists()).toBe(false)
+    expect(wrapper.find('.ap-panel form').exists()).toBe(false)
+
+    await wrapper.get('button[aria-label="Ver movimientos de Factura 00001-00000002"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Movimientos de la factura archivada"]').text()).toContain('Alta inicial')
+    await wrapper.get('button[aria-label="Ver pago archivado #55"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Detalle del pago archivado"]').text()).toContain(payable.referencia)
+    expect(fetcher.mock.calls.filter(([url, options]) =>
+      url.endsWith('/suppliers') || url.endsWith('/receipt') || options?.method === 'POST')).toEqual([])
+    wrapper.unmount()
+  })
+
   it('descarta el formulario, el borrador, los importes y el archivo al cambiar de local', async () => {
     const { fetcher, workspace, wrapper, history, change, open, file } = await treasury()
     await workspace().get('input[placeholder="0,00"]').setValue('31,45')

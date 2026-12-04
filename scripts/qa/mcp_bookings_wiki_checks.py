@@ -113,7 +113,7 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
 
     owner.route("**/*", staff_only)
 
-    panel = owner.get_by_role("region", name="Sesiones de propuestas")
+    panel = owner.get_by_role("region", name="Sesiones de propuestas", exact=True)
     if panel.count() == 0:
         panel = review_panel(owner)
     preview = show(panel, receipt["id"], " de reserva")
