@@ -384,6 +384,56 @@ describe('local del borrador de tesorería', () => {
     wrapper.unmount()
   })
 
+  it.each(['seleccionado', 'deseleccionado'])('conserva la reversión confirmada al reintentar el registro de un pago %s', async (selection) => {
+    const pendingPost = deferredResponse()
+    const posted = { ...draft, estado: 'posted', estado_nombre: 'Registrado' }
+    const reversed = { ...posted, estado: 'reversed', estado_nombre: 'Revertido' }
+    let replayed = false
+    let receiptAttached = false
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { fetcher, workspace, wrapper, button, history, open, file } = await treasury((url, method) => {
+      if (url.endsWith('/entities')) return Promise.resolve(json([
+        { id: 1, nombre: 'Empresa', capacidades: ['record_supplier_payments', 'reverse_supplier_payments'] },
+      ]))
+      if (url.endsWith('/payments/55/post') && method === 'POST') return pendingPost.promise
+      if (url.endsWith('/payments/55/receipt') && method === 'POST') {
+        receiptAttached = true
+        return Promise.resolve(json({ nombre: 'centro-qa.png', tipo: 'image/png', tamano: 9 }, 201))
+      }
+      if (url.endsWith('/payments')) return Promise.resolve(json([posted]))
+      if (url.endsWith('/payments/55')) return Promise.resolve(json(replayed
+        ? { ...posted, tiene_comprobante: receiptAttached }
+        : draft))
+    })
+    await open(draft.referencia)
+    await workspace().get('input[placeholder="Importe a aplicar"]').setValue('30,00')
+    await button('Registrar pago').trigger('click')
+    const post = fetcher.mock.calls.find(([url, options]) => url.endsWith('/payments/55/post') && options?.method === 'POST')
+    expect(post?.[1]?.body).toContain(draft.idempotency_key)
+    if (selection === 'deseleccionado') await button('Preparar otro pago').trigger('click')
+
+    replayed = true
+    pendingPost.resolve(json(reversed))
+    await flushPromises()
+
+    expect(history(draft.referencia).text()).toContain('Revertido')
+    if (selection === 'deseleccionado') {
+      expect(workspace().text()).toContain('Crear borrador')
+      await open(draft.referencia)
+    }
+    expect(workspace().text()).toContain('Pago revertido')
+    await file()
+    await workspace().get('form.upload').trigger('submit')
+    await flushPromises()
+    expect(workspace().text()).toContain('Descargar comprobante')
+    expect(workspace().text()).toContain('Pago revertido')
+    expect(wrapper.find('[aria-label^="Revertir pago #55"]').exists()).toBe(false)
+
+    await button('Preparar otro pago').trigger('click')
+    expect(history(draft.referencia).text()).toContain('Revertido')
+    wrapper.unmount()
+  })
+
   it.each(['post', 'receipt'])('mantiene el estado confirmado de %s cuando falla el historial en la misma visita', async (action) => {
     const posted = { ...draft, estado: 'posted', estado_nombre: 'Registrado' }
     const withReceipt = { ...draft, tiene_comprobante: true }

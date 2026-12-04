@@ -1670,7 +1670,7 @@ function rememberPaymentReversal(payment: Payment) {
 }
 
 function withConfirmedReversal(payment: Payment): Payment {
-  // A confirmed reversal is terminal across history and detail reads in this workspace.
+  // A confirmed reversal is terminal across payment responses in this workspace.
   const label = confirmedReversalLabels.get(payment.id)
   return label !== undefined && payment.estado !== 'reversed'
     ? { ...payment, estado: 'reversed', estado_nombre: label }
@@ -1925,11 +1925,13 @@ async function writePayment(id: number, action: 'post' | 'reverse' | 'receipt', 
     return
   }
   if (!scope.contextIsCurrent()) return
+  const matchesPayment = result?.id === id && result.outlet?.id === scope.outletId
+  if (matchesPayment) rememberPaymentReversal(result)
   // A history row can still carry the old state after a write.
   paymentWriteState.set(id, 'detailRequired')
   const refreshDetail = scope.panelIsCurrent() && selectedPaymentId.value === id
   const useResult = action === 'post' && current() && activePayment.value?.id === id &&
-    result.id === id && result.outlet.id === scope.outletId && !result.archivado
+    matchesPayment && !result.archivado
   if (useResult) {
     activePaymentDetail.value = result
     if (result.tiene_comprobante) paymentReceipt.value = null
