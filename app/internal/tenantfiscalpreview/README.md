@@ -68,11 +68,11 @@ restart test reopens the local journal against the same fake device.
 
 ## Caja prebill and MCP
 
-Keep the non-fiscal prebill in the native Caja print path with its `X`
-and `DOCUMENTO NO VÁLIDO COMO FACTURA` markings. Printing an open check,
-recording tender legs, and finalizing a POS sale each leave any required
-fiscal issuance outstanding. Browser QA checks the printed legend,
-`No acredita pago.`, and zero sale writes. The controller test rejects
+Keep the non-fiscal prebill in the native Caja print path with its printed
+strings `DOCUMENTO NO VÁLIDO COMO FACTURA` and `No acredita pago.`. Printing
+an open check, recording tender legs, and finalizing a POS sale each leave
+any required fiscal issuance outstanding. Chrome QA checks both strings in
+the rendered PDF and verifies zero sale writes. The controller test rejects
 `table_check` before device I/O.
 [Prebill QA](../../../scripts/qa/pos_prebill_checks.py) ·
 [Controller validation](../../../internal/fiscalcontroller/controller_test.go#L21)
