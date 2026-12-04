@@ -2091,7 +2091,7 @@ onBeforeUnmount(() => {
       <template v-if="!workspaceDenied && entities.length">
         <section v-if="remoteConsent" class="card staff-chat" aria-labelledby="mcp-consent-heading">
           <h2 id="mcp-consent-heading">Autorizar {{ remoteConsent.client }}</h2>
-          <p v-if="canConnectRemote && activeOutletName">Concedé acceso de lectura a <strong>{{ activeOutletName }}</strong> durante 15 minutos. Podés elegir otro local arriba.</p>
+          <p v-if="canConnectRemote && activeOutletName">Concedé acceso de lectura a <strong>{{ activeOutletName }}</strong>. La conexión se renueva con el uso y vence después de 90 días sin renovar. Podés revocarla desde Integraciones o elegir otro local arriba.</p>
           <p v-else>Elegí arriba un local al que tengas acceso.</p>
           <button type="button" class="primary" :disabled="consentBusy || !canConnectRemote || !activeOutletName" @click="approveRemote">Autorizar lectura</button>
           <p v-if="remoteConsentError" class="error" role="alert">{{ remoteConsentError }}</p>
