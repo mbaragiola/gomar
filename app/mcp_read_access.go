@@ -17,10 +17,11 @@ func setMCPReadServerTime(w http.ResponseWriter, now time.Time) {
 }
 
 type ownMCPReadAccess struct {
-	ID        string `json:"id"`
-	IssuedAt  string `json:"issued_at"`
-	ExpiresAt string `json:"expires_at"`
-	Client    string `json:"client,omitempty"`
+	ID         string `json:"id"`
+	IssuedAt   string `json:"issued_at"`
+	ExpiresAt  string `json:"expires_at"`
+	Client     string `json:"client,omitempty"`
+	CanPropose bool   `json:"can_propose,omitempty"`
 }
 
 func ownReadAccessCursor(r *http.Request) (int64, error) {
@@ -73,7 +74,7 @@ func (a *app) listOwnMCPReadAccess(w http.ResponseWriter, r *http.Request, u use
 	}
 	now := a.tokenTime()
 	digest := sha256.Sum256([]byte(u.password))
-	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.issued_at,t.expires_at,t.remote_client FROM mcp_read_tokens t
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.issued_at,t.expires_at,t.remote_client,t.remote_can_propose FROM mcp_read_tokens t
 		JOIN users u ON u.id=t.user_id AND u.active=TRUE AND u.password=$6
 		WHERE t.user_id=$1 AND t.entity_id=$2 AND t.outlet_id=$3 AND ($4::bigint=0 OR t.id<$4)
 			AND t.issued_at<=$5 AND t.expires_at>$5 AND t.password_digest=$7
@@ -89,13 +90,15 @@ func (a *app) listOwnMCPReadAccess(w http.ResponseWriter, r *http.Request, u use
 	for rows.Next() {
 		var id, issued, expires int64
 		var client sql.NullString
-		if err := rows.Scan(&id, &issued, &expires, &client); err != nil {
+		var canPropose bool
+		if err := rows.Scan(&id, &issued, &expires, &client, &canPropose); err != nil {
 			return err
 		}
 		page.Access = append(page.Access, ownMCPReadAccess{
 			ID: strconv.FormatInt(id, 10), IssuedAt: time.Unix(issued, 0).UTC().Format(time.RFC3339),
-			ExpiresAt: time.Unix(expires, 0).UTC().Format(time.RFC3339),
-			Client:    remoteClientName(client.String),
+			ExpiresAt:  time.Unix(expires, 0).UTC().Format(time.RFC3339),
+			Client:     remoteClientName(client.String),
+			CanPropose: canPropose,
 		})
 	}
 	if err := rows.Err(); err != nil {

@@ -1,4 +1,4 @@
-package main
+package gomarmcp
 
 import (
 	"context"
@@ -8,12 +8,12 @@ import (
 )
 
 type documentProposalArgs struct {
-	outletArgs
+	OutletArgs
 	RequestID string                  `json:"request_id" jsonschema:"UUIDv4 en minúsculas. Al reintentar, usá el mismo ID y contenido."`
 	Draft     mcpclient.DocumentDraft `json:"draft" jsonschema:"Comprobante para dejar como borrador. No incluyas CUIT, archivos, datos bancarios ni credenciales."`
 }
 
-func addDocumentProposalTool(server *mcp.Server, client *mcpclient.ProposalClient) {
+func AddDocumentProposalTool(server *mcp.Server, client *mcpclient.ProposalClient) {
 	no := false
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "gomar_propose_document_draft",

@@ -1,4 +1,4 @@
-package main
+package gomarmcp
 
 import (
 	"context"
@@ -8,12 +8,12 @@ import (
 )
 
 type stockReceiptProposalArgs struct {
-	outletArgs
+	OutletArgs
 	RequestID string                 `json:"request_id" jsonschema:"UUIDv4 en minúsculas. Al reintentar, usá el mismo ID y contenido."`
 	Receipt   mcpclient.StockReceipt `json:"receipt"`
 }
 
-func addStockReceiptProposalTool(server *mcp.Server, client *mcpclient.ProposalClient) {
+func AddStockReceiptProposalTool(server *mcp.Server, client *mcpclient.ProposalClient) {
 	no := false
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "gomar_propose_stock_receipt",

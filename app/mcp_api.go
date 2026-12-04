@@ -148,9 +148,11 @@ func (a *app) createReadCredentialWithRenewal(ctx context.Context, u user, entit
 	}
 	expiry := now.Add(mcpTokenLifetime)
 	var accessExpiry, client any
+	canPropose := false
 	if renewal != nil {
 		accessExpiry, client = expiry.Unix(), renewal.client
 		expiry = now.Add(remoteRefreshIdleLifetime)
+		canPropose = renewal.canPropose
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
@@ -161,8 +163,9 @@ func (a *app) createReadCredentialWithRenewal(ctx context.Context, u user, entit
 	var id int64
 	recordID := newRecordUUIDv7(now)
 	if err := tx.QueryRowContext(ctx, `INSERT INTO mcp_read_tokens(user_id,entity_id,outlet_id,token_hash,password_digest,issued_at,expires_at,record_id,
-		remote_access_expires_at,remote_client) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-		u.id, entity, outlet, sum[:], password[:], now.Unix(), expiry.Unix(), recordID, accessExpiry, client).Scan(&id); err != nil {
+		remote_access_expires_at,remote_client,remote_can_propose,remote_access_can_propose)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING id`,
+		u.id, entity, outlet, sum[:], password[:], now.Unix(), expiry.Unix(), recordID, accessExpiry, client, canPropose).Scan(&id); err != nil {
 		return readCredential{}, err
 	}
 	if renewal != nil {

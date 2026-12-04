@@ -32,10 +32,10 @@ async function copy() {
     <ol v-if="client === 'antigravity'">
       <li>En Antigravity Desktop, abrí <strong>Plugins → Installed → MCP Servers</strong>. Elegí <strong>Copy Config File Path</strong> para ubicar el archivo <code>mcp_config.json</code>.</li>
       <li>Si el archivo está vacío, pegá esta configuración completa. Si ya lo usás, agregá la entrada <code>turnate</code> dentro de <code>mcpServers</code>. Volvé a abrir Antigravity.</li>
-      <li>Elegí <strong>Authenticate</strong> junto a Turnate y autorizá la lectura de <strong>{{ outletName }}</strong> en el navegador.</li>
+      <li>Elegí <strong>Authenticate</strong> junto a Turnate para abrir la página de permisos de <strong>{{ outletName }}</strong>.</li>
       <li>Copiá el código que muestra Google, pegalo en Antigravity y elegí <strong>Submit</strong>.</li>
     </ol>
-    <p v-else>Ejecutá el comando y autorizá la lectura de <strong>{{ outletName }}</strong> en el navegador.</p>
+    <p v-else>Ejecutá el comando para abrir la página de permisos de <strong>{{ outletName }}</strong>.</p>
     <pre class="mcp-connect-secret"><code>{{ command }}</code></pre>
     <button type="button" class="primary" @click="copy">{{ client === 'antigravity' ? 'Copiar configuración' : 'Copiar comando' }}</button>
     <p v-if="notice" role="status">{{ notice }}</p>
