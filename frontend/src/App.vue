@@ -69,6 +69,7 @@ function keepWorkspaceForProvider() {
 
 const outlets = ref<Outlet[]>([])
 const suppliers = ref<Supplier[]>([])
+const savingSuppliers = reactive(new WeakSet<Supplier>())
 const documents = ref<Document[]>([])
 const referenceForm = reactive(blankPrintedReference())
 const appliedReference = ref<PrintedReference | null>(null)
@@ -305,6 +306,7 @@ function focusStaffHeading() {
 async function selectStaffView(view: StaffView, preserveHandoff = false) {
   if (!preserveHandoff) clearHandoffLocation()
   if (staffView.value === view) return
+  suppliers.value = []
   if (staffView.value === 'documents') clearPurchaseCreation()
   const visit = ++staffViewGeneration
   staffView.value = view
@@ -317,7 +319,6 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
   showReservations.value = view === 'reservations'
   showKnowledge.value = view === 'knowledge'
   showSupplierManagement.value = view === 'suppliers'
-  if (showSupplierManagement.value) suppliers.value = []
   if (view !== 'dashboard') focusStaffHeading()
 
   const session = sessionGeneration
@@ -334,7 +335,11 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
       archivedPayable.value = null
       archivedPayment.value = null
       if (hasOutlet.value) await loadStaffSuppliers(entity, current)
-      if (current()) await loadAccountsPayable(session, context, current)
+      if (!current()) return
+      if (!activePayment.value && !suppliers.value.some(item => item.id === paymentForm.supplier_id)) {
+        paymentForm.supplier_id = suppliers.value[0]?.id ?? 0
+      }
+      await loadAccountsPayable(session, context, current)
     }
     if (view === 'documents' && hasOutlet.value && canReadBusiness.value) {
       await Promise.all([
@@ -922,25 +927,25 @@ async function saveMembership(item: EntityManagement['membresias'][number]) {
 }
 
 async function saveSupplier(supplier: Supplier) {
-  if (!selectedEntityId.value) return
+  if (!selectedEntityId.value || savingSuppliers.has(supplier)) return
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
   const visit = staffViewGeneration
   const current = () => visit === staffViewGeneration && staffView.value === 'suppliers' && contextIsCurrent(sessionToken, contextToken, entityId)
+  const submitted = { ...supplier }
+  savingSuppliers.add(supplier)
   try {
-    await request(`/entities/${entityId}/suppliers/${supplier.id}`, {
-      method: 'PUT', body: JSON.stringify(supplier),
+    const saved = await request<Supplier>(`/entities/${entityId}/suppliers/${submitted.id}`, {
+      method: 'PUT', body: JSON.stringify(submitted),
     })
-  } catch (value) {
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
-    return
-  }
-  if (!current()) return
-  try {
-    await loadStaffSuppliers(entityId, current)
+    if (!current()) return
+    if (supplier.razon_social === submitted.razon_social) supplier.razon_social = saved.razon_social
+    if (supplier.cuit === submitted.cuit) supplier.cuit = saved.cuit
   } catch (value) {
     if (current()) showError(value)
+  } finally {
+    savingSuppliers.delete(supplier)
   }
 }
 
@@ -1631,7 +1636,6 @@ async function loadAccountsPayable(sessionToken = sessionGeneration, contextToke
   if (!contextIsCurrent(sessionToken, contextToken, entityId) || panelIsCurrent?.() === false) return
   payables.value = nextPayables
   payments.value = nextPayments
-  if (!paymentForm.supplier_id) paymentForm.supplier_id = suppliers.value[0]?.id ?? 0
 }
 
 async function postSelectedDocumentToPayable() {
@@ -1693,7 +1697,8 @@ function paymentWorkspace() {
 
 async function createPaymentDraft() {
   const scope = paymentWorkspace()
-  if (!scope || openingPayment.value || activePayment.value) return
+  if (!scope || !showAccountsPayable.value || openingPayment.value || activePayment.value ||
+      !suppliers.value.some(item => item.id === paymentForm.supplier_id)) return
   const { entityId, outletId, sessionToken, contextToken } = scope
   const paymentDetailToken = ++paymentDetailGeneration
   const current = () => scope.current() && paymentDetailToken === paymentDetailGeneration
@@ -2208,7 +2213,7 @@ onBeforeUnmount(() => {
               <p class="muted">Local del pago: {{ activeOutletName }}</p>
               <p class="muted">Efectivo y transferencia son solo etiquetas. Gomar no ejecuta movimientos bancarios.</p>
               <p v-if="openingPayment" class="muted" role="status">Cargando pago…</p>
-              <form v-else-if="!activePayment" class="stack" @submit.prevent="createPaymentDraft">
+              <form v-else-if="!activePayment && suppliers.length" class="stack" @submit.prevent="createPaymentDraft">
                 <label>Proveedor<select v-model="paymentForm.supplier_id" required><option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">{{ supplier.razon_social }}</option></select></label>
                 <label>Moneda<select v-model="paymentForm.moneda"><option value="ARS">ARS</option><option value="USD">USD</option></select></label>
                 <label>Total<input v-model="paymentForm.total" inputmode="decimal" placeholder="0,00" required /></label>
@@ -2216,7 +2221,7 @@ onBeforeUnmount(() => {
                 <label>Referencia manual<input v-model="paymentForm.referencia" maxlength="200" /></label>
                 <button class="primary">Crear borrador</button>
               </form>
-              <div v-else class="stack">
+              <div v-else-if="activePayment" class="stack">
                 <p><strong>Borrador #{{ activePayment.id }}</strong> · {{ money(activePayment.total, activePayment.moneda) }} · {{ activePayment.metodo_nombre }}</p>
                 <template v-if="activePayment.estado === 'draft'">
                   <label v-for="item in eligiblePayables" :key="item.id">{{ item.referencia }} · {{ item.outlet.nombre }} · saldo {{ money(item.saldo, item.moneda) }}
@@ -2277,7 +2282,7 @@ onBeforeUnmount(() => {
           <div v-for="supplier in suppliers" :key="supplier.id" class="management-row compact">
             <label>Razón social<input v-model="supplier.razon_social" /></label>
             <label>CUIT<input v-model="supplier.cuit" maxlength="14" /></label>
-            <button class="secondary" :aria-label="`Guardar proveedor ${supplier.razon_social}, CUIT ${supplier.cuit}`" @click="saveSupplier(supplier)">Guardar</button>
+            <button class="secondary" :aria-label="`Guardar proveedor ${supplier.razon_social}, CUIT ${supplier.cuit}`" :disabled="savingSuppliers.has(supplier)" @click="saveSupplier(supplier)">Guardar</button>
           </div>
           <p v-if="!suppliers.length" class="empty">No hay proveedores para administrar.</p>
         </section>

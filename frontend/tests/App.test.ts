@@ -201,18 +201,42 @@ describe('aplicación', () => {
     wrapper.unmount()
   })
 
-  it.each(['PUT', 'GET'])('conserva la edición al reabrir proveedores con un %s de guardado pendiente', async (method) => {
+  it('aplica la respuesta del guardado sin perder ediciones hechas durante la misma visita', async () => {
     const pending = deferred<Response>()
-    let reads = 0
+    const otherSupplier = { id: 21, razon_social: 'Otro proveedor', cuit: '00000000021' }
     const fetch = appFetch((url, options) => {
-      if (url.endsWith('/suppliers/20') && options?.method === 'PUT') {
-        return method === 'PUT' ? pending.promise : response(document.supplier)
-      }
-      if (url.endsWith('/suppliers')) {
-        reads += 1
-        if (reads === 2 && method === 'GET') return pending.promise
-        return response([document.supplier])
-      }
+      if (url.endsWith('/suppliers/20') && options?.method === 'PUT') return pending.promise
+      if (url.endsWith('/suppliers')) return response([document.supplier, otherSupplier])
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    const [first, second] = wrapper.findAll('.supplier-management .management-row')
+    const [name, cuit] = first.findAll<HTMLInputElement>('input')
+    const otherName = second.get<HTMLInputElement>('input')
+    await name.setValue('  Nombre guardado  ')
+    const save = first.get('button')
+    await save.trigger('click')
+    expect(save.attributes('disabled')).toBeDefined()
+    expect(second.get('button').attributes('disabled')).toBeUndefined()
+    await cuit.setValue('00000000120')
+    await otherName.setValue('Otro proveedor en edición')
+
+    pending.resolve(await response({ ...document.supplier, razon_social: 'Nombre guardado' }))
+    await flushPromises()
+    expect(name.element.value).toBe('Nombre guardado')
+    expect(cuit.element.value).toBe('00000000120')
+    expect(otherName.element.value).toBe('Otro proveedor en edición')
+    expect(save.attributes('disabled')).toBeUndefined()
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/suppliers'))).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('conserva la edición al reabrir proveedores con un guardado pendiente', async () => {
+    const pending = deferred<Response>()
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers/20') && options?.method === 'PUT') return pending.promise
     })
     vi.stubGlobal('fetch', fetch)
     const wrapper = mount(App)
@@ -222,18 +246,106 @@ describe('aplicación', () => {
     await wrapper.get('.supplier-management button').trigger('click')
     await flushPromises()
     expect(fetch.mock.calls.filter(([url, options]) => url.endsWith('/suppliers/20') && options?.method === 'PUT')).toHaveLength(1)
-    expect(reads).toBe(method === 'GET' ? 2 : 1)
 
     await wrapper.get('.staff-home').trigger('click')
     await enterModule(wrapper, 'proveedores')
     const name = wrapper.get<HTMLInputElement>('.supplier-management input')
     await name.setValue('Edición de la nueva visita')
-    const readsBeforeCompletion = reads
-    const saved = { ...document.supplier, razon_social: 'Nombre guardado' }
-    pending.resolve(await response(method === 'PUT' ? saved : [saved]))
+    pending.resolve(await response({ ...document.supplier, razon_social: 'Nombre guardado' }))
     await flushPromises()
-    expect(reads).toBe(readsBeforeCompletion)
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/suppliers'))).toHaveLength(2)
     expect(name.element.value).toBe('Edición de la nueva visita')
+    wrapper.unmount()
+  })
+
+  it('espera los proveedores de pagos y oculta el selector si la consulta es denegada', async () => {
+    const pending = deferred<Response>()
+    let visits = 0
+    const fetch = appFetch(url => {
+      if (url.endsWith('/suppliers')) return ++visits === 1 ? response([document.supplier]) : pending.promise
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    expect(wrapper.get<HTMLInputElement>('.supplier-management input').element.value).toBe(document.supplier.razon_social)
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
+    expect(visits).toBe(2)
+    const payment = wrapper.get('.payment-box')
+    expect(payment.find('select').exists()).toBe(false)
+    expect(payment.text()).not.toContain('Crear borrador')
+
+    const denial = 'No tenés permiso para consultar proveedores.'
+    pending.resolve(await response({ detail: denial }, 403))
+    await flushPromises()
+    expect(payment.find('select').exists()).toBe(false)
+    expect(payment.text()).not.toContain('Crear borrador')
+    expect(wrapper.get('.error.banner').text()).toContain(denial)
+    wrapper.unmount()
+  })
+
+  it('revalida el proveedor seleccionado para un pago e ignora la consulta de una visita anterior', async () => {
+    const stale = deferred<Response>()
+    const previousSupplier = { id: 21, razon_social: 'Proveedor anterior', cuit: '00000000021' }
+    const currentSupplier = { id: 22, razon_social: 'Proveedor vigente', cuit: '00000000022' }
+    let visits = 0
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers')) {
+        visits += 1
+        if (visits === 1) return response([document.supplier, previousSupplier])
+        if (visits === 2) return stale.promise
+        return response([currentSupplier])
+      }
+      if (url.endsWith('/payments') && options?.method === 'POST') return response({ detail: 'Solicitud capturada' }, 422)
+      if (url.endsWith('/payables') || url.endsWith('/payments')) return response([])
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'pagos')
+    await wrapper.get('.payment-box select').setValue(String(previousSupplier.id))
+    await wrapper.get('.payment-box input[placeholder="0,00"]').setValue('12,50')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
+    expect(visits).toBe(3)
+
+    stale.resolve(await response([previousSupplier]))
+    await flushPromises()
+    const select = wrapper.get<HTMLSelectElement>('.payment-box select')
+    expect([...select.element.options].map(option => option.text)).toEqual([currentSupplier.razon_social])
+    expect(select.element.value).toBe(String(currentSupplier.id))
+    await wrapper.get('.payment-box form').trigger('submit')
+    const submitted = fetch.mock.calls.find(([url, options]) => url.endsWith('/payments') && options?.method === 'POST')
+    expect(JSON.parse(String(submitted?.[1]?.body))).toMatchObject({ supplier_id: currentSupplier.id, total: '12,50' })
+    wrapper.unmount()
+  })
+
+  it('usa la consulta de comprobantes para seleccionar el proveedor y el CUIT emisor', async () => {
+    const pending = deferred<Response>()
+    const currentSupplier = { id: 22, razon_social: 'Proveedor vigente', cuit: '00000000022' }
+    let visits = 0
+    vi.stubGlobal('fetch', appFetch(url => {
+      if (url.endsWith('/suppliers')) return ++visits === 1 ? response([document.supplier]) : pending.promise
+    }))
+    const wrapper = mount(App)
+    await flushPromises()
+    await enterModule(wrapper, 'proveedores')
+    await wrapper.get('.supplier-management input').setValue('Edición sin guardar')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'documentos')
+    await wrapper.get('.new-button').trigger('click')
+    const select = wrapper.get<HTMLSelectElement>('.form-card select')
+    const cuit = wrapper.get<HTMLInputElement>('.form-card input[maxlength="14"]')
+    expect([...select.element.options].map(option => option.value)).toEqual(['0'])
+    expect(cuit.element.value).toBe('')
+
+    pending.resolve(await response([currentSupplier]))
+    await flushPromises()
+    expect(select.element.value).toBe(String(currentSupplier.id))
+    expect(cuit.element.value).toBe(currentSupplier.cuit)
     wrapper.unmount()
   })
 
