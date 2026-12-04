@@ -1,15 +1,29 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
+
+type posTableReadTracer func(string)
+
+func (trace posTableReadTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	trace(data.SQL)
+	return ctx
+}
+
+func (posTableReadTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 func TestPostgresSavedPOSTableCheck(t *testing.T) {
 	ctx, db := testPostgresDB(t)
@@ -64,7 +78,11 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 			return answer{err: err}
 		}
 		defer tx.Rollback()
-		r := httptest.NewRequestWithContext(ctx, "POST", "/local-synthetic", nil)
+		method, path := "POST", "/local-synthetic"
+		if read {
+			method, path = "GET", path+input
+		}
+		r := httptest.NewRequestWithContext(ctx, method, path, nil)
 		r.SetPathValue("outlet", outlet)
 		r.SetPathValue("table", "7")
 		var response answer
@@ -90,7 +108,7 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 	expectErr(call("51", m, strings.Replace(body, `"actor_id":51`, `"actor_id":52`, 1), false),
 		problem{403, "La cuenta de mesa está asociada a otra sesión de usuario."})
 	expectErr(call("51", m, strings.Replace(body, `"actor_id":51`, `"actor_id":null`, 1), false), badInput)
-	expectErr(call("52", m, body, true), missingOutlet)
+	expectErr(call("52", m, "", true), missingOutlet)
 	expectErr(call("51", m, strings.NewReplacer(`"actor_id":51,`, "", `"producto_id":51`, `"producto_id":53`).Replace(body), false), posChangedCatalog)
 	expectRefused := func(got answer, id string, table int64, reason string) {
 		t.Helper()
@@ -190,6 +208,28 @@ UPDATE pos_products SET current_revision=2 WHERE id=51 AND outlet_id=51;`); err 
 	if reopened.err != nil || !reflect.DeepEqual(reopened.value, readCheck) {
 		t.Fatalf("reopening changed the quote: %+v", reopened)
 	}
+	slotRef := func(table int) string {
+		t.Helper()
+		var ref string
+		if err := db.QueryRowContext(ctx, `SELECT check_record_id::text FROM pos_table_check_slots
+			WHERE outlet_id=51 AND table_number=$1`, table).Scan(&ref); err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	pinned := "?check=" + slotRef(7)
+	if got := call("51", m, pinned, true); got.err != nil || got.status != 200 || !reflect.DeepEqual(got.value, readCheck) {
+		t.Fatalf("pinned lookup changed the quote: %+v", got)
+	}
+	expectErr(call("51", m, "?check="+slotRef(8), true), posLinkedCheckGone)
+	expectErr(call("51", reader, pinned, true), forbiddenRole)
+	expectErr(call("52", m, pinned, true), missingOutlet)
+	for _, query := range []string{
+		"?check=", "?check=" + check.ID, "?check=00112233-4455-4677-8899-AABBCCDDEEFF",
+		pinned + "&check=" + slotRef(8), pinned + "&other=1",
+	} {
+		expectErr(call("51", m, query, true), badInput)
+	}
 	if prior := call("51", m, body, false); prior.err != nil || !reflect.DeepEqual(prior.value, r0.value) {
 		t.Fatalf("replay repriced: %+v", prior)
 	}
@@ -213,11 +253,49 @@ UPDATE pos_products SET current_revision=2 WHERE id=51 AND outlet_id=51;`); err 
 	expectErr(retire("52", m, check.ID, "cancelled"), missingOutlet)
 	expectErr(retire("51", m, check.ID, "paid"), badInput)
 	expectErr(retire("51", m, "0"+check.ID, "cancelled"), badInput)
-	first := retire("51", m, check.ID, "cancelled")
+	// At READ COMMITTED the receipt statement can see a closure committed
+	// after the slot statement selected the original check.
+	cfg, err := postgresConfig(os.Getenv("GOMAR_LOCAL_POSTGRES_TEST_DSN"))
+	if err != nil {
+		t.Fatal("could not configure the synthetic read connection")
+	}
+	var first answer
+	var selectedSlot, loadedReceipt bool
+	cfg.Tracer = posTableReadTracer(func(query string) {
+		if strings.Contains(query, "SELECT check_id FROM pos_table_check_slots") {
+			selectedSlot = true
+		}
+		if strings.Contains(query, "FROM pos_table_checks c LEFT JOIN pos_table_check_retirements") {
+			if !selectedSlot || loadedReceipt {
+				t.Fatal("receipt load did not follow the slot lookup")
+			}
+			loadedReceipt = true
+			first = retire("51", m, check.ID, "cancelled")
+		}
+	})
+	readDB := stdlib.OpenDB(*cfg)
+	defer readDB.Close()
+	readTx, err := readDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer readTx.Rollback()
+	r := httptest.NewRequestWithContext(ctx, "GET", "/local-synthetic"+pinned, nil)
+	r.SetPathValue("outlet", "51")
+	r.SetPathValue("table", "7")
+	status, value, err := a.readPOSTableCheck(r, readTx, m, nil)
+	if !loadedReceipt {
+		t.Fatal("did not test a closure between the slot and receipt statements")
+	}
 	if first.err != nil || first.status != 200 || first.value.(posTableCheck).State != "retirada" {
 		t.Fatalf("retirement: %+v", first)
 	}
+	expectErr(answer{status, value, err}, posLinkedCheckGone)
+	if err := readTx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
 	expectErr(call("51", m, "", true), posTableCheckMissing)
+	expectErr(call("51", m, pinned, true), posLinkedCheckGone)
 	expectRefused(call("51", m, occupied, false), occupiedID, 7, tableSaveOccupied)
 	replacement := strings.Replace(strings.Replace(body, "aabbccddeeff", "aabbccddee04", 1), `"revision":1`, `"revision":2`, 1)
 	next := call("51", m, replacement, false)
@@ -235,6 +313,14 @@ UPDATE pos_products SET current_revision=2 WHERE id=51 AND outlet_id=51;`); err 
 	}
 	replaced := next.value.(posTableCheck)
 	replaced.RequestID = ""
+	expectErr(call("51", m, pinned, true), posLinkedCheckGone)
+	newPinned := "?check=" + slotRef(7)
+	if newPinned == pinned {
+		t.Fatal("table reuse kept the old check reference")
+	}
+	if got := call("51", m, newPinned, true); got.err != nil || got.status != 200 || !reflect.DeepEqual(got.value, replaced) {
+		t.Fatalf("replacement handoff returned the wrong check: %+v", got)
+	}
 	if got := call("51", m, "", true); got.err != nil || !reflect.DeepEqual(replaced, got.value) {
 		t.Fatalf("replacement lost or repriced: %+v", got)
 	}

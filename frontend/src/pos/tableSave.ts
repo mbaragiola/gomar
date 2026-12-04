@@ -2,6 +2,15 @@ import { maxTotal, positive, type Context, type Line } from './model'
 
 type TableItem = Pick<Line, 'producto_id' | 'revision' | 'cantidad' | 'nombre'>
 
+export function hasTableHandoffMarker(hash: string) {
+  return new URLSearchParams(hash.slice(1)).has('table')
+}
+
+export function tableHandoff(hash: string) {
+  const match = /^#entity=([1-9][0-9]*)&outlet=([1-9][0-9]*)&table=([1-9][0-9]{0,3})(?:&check=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/.exec(hash)
+  if (match) return { entity: Number(match[1]), outlet: Number(match[2]), number: match[3], check: match[4] || undefined }
+}
+
 export interface TableSave extends Context {
   id: string
   table: number

@@ -331,21 +331,33 @@ staff in the same branch. The transfer doesn't register a sale, payment,
 stock change, reservation, or fiscal document. An operator can retire a saved check and free the table for another check; this doesn't edit or settle it. Retirement preserves the original check and reason.
 
 `gomar_read_pos_table_check` returns the saved table number, total in ARS
-cents, fixed untendered status, and a same-origin **Caja** handoff. It uses
-a key pinned to the exact branch and the same POS roles as the native view.
-It never returns item details, payment data or a write credential.
-The link only prefills the table when a current authorized register matches
-the exact business and branch. The operator then chooses **Consultar mesa**;
-the browser API rechecks current scope before showing the saved items.
-Opening the link never requests or saves a cart, and changing the link does
-not change the authorized branch.
-Retiring is native only. The handoff lets the operator inspect the current
-items inside Caja before confirming a reason. MCP cannot confirm that a
-check was saved in error or cancelled without consumption or payment.
-A stale browser action targets the originally inspected check, not a
-replacement at the same table. After retirement the MCP exact lookup
-finds no active check until a replacement is saved; it does not reveal
-retirement history or create a replacement.
+cents, status, and a same-origin **Caja** handoff pinned to that saved
+check. It uses a key pinned to the exact branch and the same POS roles as
+the native view. It returns no item details, payment data, or write
+credential.
+
+An authorized register in the matching business and branch prefills the
+table. Opening the link makes no table-check request or write. Caja leaves any
+queued sales pending until the operator enables Caja, confirms a sale, or selects
+**Sincronizar pendientes**. When the operator chooses **Consultar mesa**, the
+browser API rechecks access and reads the active slot only if it matches the
+link's check. If retirement or
+finalization freed the table, Caja explains that the linked check is gone
+and asks the operator to re-enter the table number to look up the current
+check. A new MCP lookup gives a new link once a replacement is saved.
+Older links prefill the table and show a warning that an explicit
+**Consultar mesa** will open the current check.
+
+The raw MCP HTTP response keeps its table-only `handoff_url` for existing
+clients and adds an opaque `check_ref`. The packaged MCP server validates
+both fields and puts the reference in its `handoff_url` as `&check=…`.
+Native API callers can still omit `check` to look up the current table.
+
+Retiring is native only. The authorized operator inspects the linked items
+in Caja and confirms a reason because MCP cannot verify that the check was
+saved in error or cancelled without consumption or payment. The confirmation
+applies to the inspected check. After retirement the MCP lookup finds no
+active check until an operator saves another.
 
 Native sale and table-check writes, including exact retries and verified
 refusals, recheck current
@@ -453,7 +465,7 @@ original notes and corrections remain in the journal.
 
 `gomar_read_pos_table_check` reports `manual_records` when a saved check
 has tender history unless finalization is enabled and the check is ready for review. This is not evidence of a paid balance. It gives the
-same branch-pinned native link as an untendered check; open it, sign in,
+same branch- and check-pinned native link as an untendered check. Open it, sign in,
 enable that branch's register, and consult the table. If the preview is
 disabled, status still warns about the existing history. Only the scoped
 native register can accept a clerk's manual note or correction and show

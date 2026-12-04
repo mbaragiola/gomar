@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError, request } from '../api'
 import ManualTender from './ManualTender.vue'
-import { isTableCheck, type TableCheck } from './tableSave'
+import { hasTableHandoffMarker, isTableCheck, tableHandoff, type TableCheck } from './tableSave'
 import type { Context } from './model'
 
 const props = defineProps<{
@@ -20,30 +20,68 @@ const props = defineProps<{
 
 const number = ref('')
 const loaded = ref<TableCheck | null>(null)
+const saveReceipt = ref<{ hash: string; check: TableCheck }>()
+const receipt = computed(() => loaded.value ?? saveReceipt.value?.check)
+const handoffCheck = ref<string>()
+const legacyLink = ref(false)
 const error = ref('')
 const retiring = ref(false)
 const reason = ref('')
 const busy = ref(false)
 let controller: AbortController | undefined
+let reading = false
 let active = true
+let deferredHandoff = false
+let navigationDirty = false
+let appliedHash: string | undefined
 const table = computed(() => /^[1-9][0-9]{0,3}$/.test(number.value) ? Number(number.value) : 0)
 
 function linkTable() {
-  const m = /^#entity=([1-9][0-9]*)&outlet=([1-9][0-9]*)&table=([1-9][0-9]{0,3})$/.exec(window.location.hash)
-  if (busy.value || props.pendingTable || !m || !props.allowed() || Number(m[1]) !== props.scope.entity || Number(m[2]) !== props.scope.outlet) return
-  controller?.abort()
-  number.value = m[3]
-  error.value = ''
-  retiring.value = false
-  reason.value = ''
-  loaded.value = null
+  if (busy.value && !reading) return
+  if ((!props.pendingTable || navigationDirty) && !props.allowed()) {
+    deferredHandoff = true
+    return
+  }
+  deferredHandoff = false
+  const hash = window.location.hash
+  if (hash === appliedHash && !navigationDirty) return
+  const match = tableHandoff(hash)
+  const link = match?.entity === props.scope.entity && match.outlet === props.scope.outlet ? match : undefined
+  if (props.pendingTable && Number(link?.number) !== props.pendingTable) return
+  appliedHash = hash
+  navigationDirty = false
+  if (reading) {
+    controller?.abort()
+    controller = undefined
+    reading = false
+    busy.value = false
+  }
+  // Keep a save acknowledgment visible while the new selection awaits consultation.
+  clearReceipt(hash)
+  if (!link && !handoffCheck.value && !legacyLink.value && !hasTableHandoffMarker(hash)) return
+  number.value = link?.number ?? ''
+  handoffCheck.value = link?.check
+  legacyLink.value = !!link && !link.check
 }
 
-function changeTable() {
+function onHashChange() {
+  navigationDirty = true
+  linkTable()
+}
+
+function editTable(event: Event) {
+  number.value = (event.target as HTMLInputElement).value
+  handoffCheck.value = undefined
+  legacyLink.value = false
+  clearReceipt()
+}
+
+function clearReceipt(hash?: string) {
   error.value = ''
   retiring.value = false
   reason.value = ''
   loaded.value = null
+  if (saveReceipt.value?.hash !== hash) saveReceipt.value = undefined
 }
 
 async function act(action: "save" | "read" | "retire") {
@@ -56,57 +94,69 @@ async function act(action: "save" | "read" | "retire") {
   const picked = props.pendingTable ?? table.value
   if (!picked || (save ? !props.pendingTable && (!props.allowed() || !props.cartReady) : !props.allowed())) return
   busy.value = true
-  loaded.value = null
-  retiring.value = false
-  reason.value = ''
-  error.value = ''
+  clearReceipt()
   if (save) {
     try {
       const response = await props.save(picked)
-      if (active && response && table.value === picked) loaded.value = response
+      if (active && response) {
+        if (!navigationDirty && table.value === picked) loaded.value = response
+        saveReceipt.value = { hash: window.location.hash, check: response }
+      }
     } finally {
       busy.value = false
+      if (active) linkTable()
     }
     return
   }
   const path = `/entities/${props.scope.entity}/outlets/${props.scope.outlet}/pos/table-checks/${picked}`
   const next = new AbortController()
   controller = next
+  reading = !retire
+  const hash = window.location.hash
+  const current = () => active && !next.signal.aborted && !navigationDirty && props.allowed()
+    && table.value === picked && window.location.hash === hash
+  const suffix = retire ? '/retire' : handoffCheck.value ? '?check=' + handoffCheck.value : ''
   try {
-    const response = await request<TableCheck>(path + (retire ? '/retire' : ''), {
+    const response = await request<TableCheck>(path + suffix, {
       ...(retire ? { method: 'POST', body: JSON.stringify({ id_cuenta: reviewed?.id_cuenta, motivo: motive }) } : {}),
       cache: 'no-store', signal: AbortSignal.any([next.signal, AbortSignal.timeout(8000)]),
     })
-    if (!active || next.signal.aborted || !props.allowed() || table.value !== picked) return
+    if (!current()) return
     if (!isTableCheck(response, picked)
       || retire && (response.id_cuenta !== reviewed?.id_cuenta || response.estado !== 'retirada')) throw new Error('Respuesta no válida')
     loaded.value = response
   } catch (err) {
-    if (!active || next.signal.aborted || !props.allowed() || table.value !== picked) return
+    if (!current()) return
     error.value = err instanceof ApiError ? err.message : 'No se pudo verificar la cuenta. Consultá la mesa antes de volver a actuar.'
   } finally {
     if (controller === next) {
       controller = undefined
+      reading = false
       busy.value = false
+      if (active && (navigationDirty || retire && window.location.hash !== hash)) linkTable()
     }
   }
 }
 
-watch(() => props.pendingTable, (pending) => {
+watch(() => props.pendingTable, (pending, previous) => {
   if (pending) {
-    number.value = String(pending)
-    changeTable()
-  }
+    if (!handoffCheck.value && !legacyLink.value && !hasTableHandoffMarker(window.location.hash)) number.value = String(pending)
+    clearReceipt()
+  } else if (previous) linkTable()
 }, { immediate: true })
+
+watch(() => props.allowed(), (allowed) => {
+  if (allowed && deferredHandoff) linkTable()
+})
 
 onMounted(() => {
   linkTable()
-  window.addEventListener('hashchange', linkTable)
+  window.addEventListener('hashchange', onHashChange)
 })
 onUnmounted(() => {
   active = false
-  controller?.abort()
-  window.removeEventListener('hashchange', linkTable)
+  if (reading) controller?.abort()
+  window.removeEventListener('hashchange', onHashChange)
 })
 </script>
 
@@ -117,35 +167,36 @@ onUnmounted(() => {
     <p>Podés retirar una cuenta guardada por error o cancelada. Eso libera la mesa sin cobrar ni facturar.</p>
     <p v-if="!online">Conectate para guardar o consultar cuentas.</p>
     <label>Número de mesa
-      <input v-model="number" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,3}" maxlength="4" :disabled="!online || busy || !!pendingTable" @input="changeTable" />
+      <input :value="pendingTable ?? number" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,3}" maxlength="4" :disabled="!online || busy || !!pendingTable" @input="editTable" />
     </label>
     <div class="gomar-feature-actions">
-      <button type="button" :disabled="!online || busy || !!pendingTable || !table" @click="act('read')">Consultar mesa</button>
+      <button type="button" :disabled="!online || busy || !!pendingTable || !table || !allowed()" @click="act('read')">Consultar mesa</button>
       <button type="button" :disabled="!online || busy || (!pendingTable && (!table || !cartReady))" @click="act('save')">
         {{ pendingTable && !busy ? 'Reintentar guardar la misma cuenta' : 'Guardar cuenta sin cobro' }}
       </button>
     </div>
+    <p v-if="legacyLink">Este enlace solo identifica la mesa. Si la consultás, vas a ver la cuenta actual.</p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <div v-if="loaded && online" aria-live="polite">
-      <h3 v-if="loaded.estado === 'retirada'">Cuenta retirada: mesa {{ loaded.mesa }}</h3>
-      <h3 v-else-if="loaded.estado === 'finalizada'">Venta registrada: mesa {{ loaded.mesa }}</h3>
-      <h3 v-else>Cuenta guardada: mesa {{ loaded.mesa }}</h3>
+    <div v-if="receipt && online" aria-live="polite">
+      <h3 v-if="receipt.estado === 'retirada'">Cuenta retirada: mesa {{ receipt.mesa }}</h3>
+      <h3 v-else-if="receipt.estado === 'finalizada'">Venta registrada: mesa {{ receipt.mesa }}</h3>
+      <h3 v-else>Cuenta guardada: mesa {{ receipt.mesa }}</h3>
       <ul aria-label="Productos de la cuenta guardada">
-        <li v-for="item in loaded.items" :key="item.producto_id">{{ item.cantidad }} × {{ item.nombre }} · {{ formatMoney(item.precio_centavos * item.cantidad) }}</li>
+        <li v-for="item in receipt.items" :key="item.producto_id">{{ item.cantidad }} × {{ item.nombre }} · {{ formatMoney(item.precio_centavos * item.cantidad) }}</li>
       </ul>
-      <strong>Total de la cuenta: {{ formatMoney(loaded.total_centavos) }}</strong>
+      <strong>Total de la cuenta: {{ formatMoney(receipt.total_centavos) }}</strong>
       <p>No es una factura ni acredita un pago.</p>
       <ManualTender
-        v-if="allowTender && (loaded.estado === 'sin_cobro' || loaded.estado === 'con_registros')"
+        v-if="allowTender && loaded && (loaded.estado === 'sin_cobro' || loaded.estado === 'con_registros')"
         :key="loaded.id_cuenta" :scope="scope" :table="loaded.mesa" :check="loaded.id_cuenta"
         :total="loaded.total_centavos" :allowed="allowed" :format-money="formatMoney"
         :allow-finalization="allowFinalization" :cart-empty="cartEmpty"
         @active-tender="loaded.estado = $event ? 'con_registros' : 'sin_cobro'"
         @finalized="loaded.estado = 'finalizada'"
       />
-      <p v-if="loaded.estado === 'finalizada'" role="status">La mesa quedó libre. Esta acción no emite una factura.</p>
-      <p v-if="loaded.estado === 'con_registros'">No se puede retirar una cuenta con registros de pago vigentes.</p>
-      <template v-if="loaded.estado === 'sin_cobro'">
+      <p v-if="receipt.estado === 'finalizada'" role="status">La mesa quedó libre. Esta acción no emite una factura.</p>
+      <p v-if="receipt.estado === 'con_registros'">No se puede retirar una cuenta con registros de pago vigentes.</p>
+      <template v-if="loaded?.estado === 'sin_cobro'">
         <button v-if="!retiring" type="button" :disabled="busy" @click="retiring = true">Retirar cuenta sin cobro</button>
         <fieldset v-else>
           <legend>Confirmá el retiro</legend>
