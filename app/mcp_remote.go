@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -31,6 +32,7 @@ const (
 	remoteResourceMetadata = "/.well-known/oauth-protected-resource/mcp"
 	remoteConsentPath      = "/api/v1/auth/mcp-remote-consent"
 	remoteConsentLifetime  = 30 * time.Minute
+	remoteCodeLifetime     = 5 * time.Minute
 )
 
 type remoteGrant struct {
@@ -247,7 +249,7 @@ func (g *remoteMCP) approve(w http.ResponseWriter, r *http.Request, u user) erro
 	grant := remoteGrant{
 		client: request.Client, callback: request.Callback, challenge: request.Challenge, state: request.State,
 		actor: u.id, entity: input.Entity, outlet: input.Outlet, passwordDigest: sha256.Sum256([]byte(u.password)),
-		expires: now.Add(90 * time.Second),
+		expires: now.Add(remoteCodeLifetime),
 	}
 	code := newProviderRandom()
 	g.mu.Lock()
@@ -305,15 +307,34 @@ func (g *remoteMCP) exchange(w http.ResponseWriter, r *http.Request) {
 	challenge := base64.RawURLEncoding.EncodeToString(hash[:])
 	code := form.Get("code")
 	g.mu.Lock()
-	grant := g.grants[code]
-	valid := grant.actor != 0 && grant.expires.After(g.app.tokenTime()) && grant.client == form.Get("client_id") &&
-		grant.callback == form.Get("redirect_uri") && subtle.ConstantTimeCompare([]byte(grant.challenge), []byte(challenge)) == 1
-	if valid {
+	grant, found := g.grants[code]
+	var rejection string
+	switch {
+	case !found:
+		rejection = "unknown or already used code"
+	case grant.client != form.Get("client_id"):
+		rejection = "client mismatch"
+	case grant.callback != form.Get("redirect_uri"):
+		rejection = "redirect URI mismatch"
+	case subtle.ConstantTimeCompare([]byte(grant.challenge), []byte(challenge)) != 1:
+		rejection = "PKCE mismatch"
+	case !grant.expires.After(g.app.tokenTime()):
+		rejection = "expired code"
+	default:
 		delete(g.grants, code)
 	}
 	g.mu.Unlock()
-	if !valid {
-		remoteOAuthError(w, 400, "invalid_grant")
+	if rejection != "" {
+		if grant.client == antigravityClientID {
+			log.Printf("Antigravity MCP authorization code rejected: %s", rejection)
+		}
+		if rejection == "expired code" {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{
+				"error": "invalid_grant", "error_description": "The authorization code expired. Start a new connection.",
+			})
+		} else {
+			remoteOAuthError(w, http.StatusBadRequest, "invalid_grant")
+		}
 		return
 	}
 
