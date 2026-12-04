@@ -27,13 +27,18 @@ Build the Turnate deployment with `GOMAR_APP_NAME=Turnate bash scripts/build-app
 to set the staff header, browser titles, and installed app name.
 The top-level Go module is a separate synthetic chat preview.
 
-Pull requests run **Required Gomar checks** in GitHub Actions. The check
-builds from the frontend lockfile, runs both Go modules and the PostgreSQL
-gate, and verifies the packaged MCP scope and permission tests ran.
-The PostgreSQL gate runs its scenarios in separate disposable databases.
-The job summary shows each step's outcome and requires all steps to pass.
+### Local release checks
 
-Run the PostgreSQL gate from the repository root:
+Run the release checks on Fedora from the exact pull request head. Keep the
+GitHub Actions workflow disabled. Build from the frontend lockfile, run the
+frontend checks and both Go test suites, and run the packaged MCP tests with
+`go -C app test -count=1 ./cmd/gomar-mcp`. Exercise changed browser workflows
+in Chrome. Rehearse migration and rollback before deploying a schema change.
+After the checks pass, record **Fedora local release checks** on that commit.
+GitHub uses that status to enforce the merge rule.
+
+Run the PostgreSQL gate from the repository root. It uses separate disposable
+databases:
 
 ```sh
 bash scripts/qa-postgres.sh
