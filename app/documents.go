@@ -432,12 +432,48 @@ func readVisibleDocumentDetail(tx *sql.Tx, item documentListItem) (documentView,
 	return view, rows.Err()
 }
 
+// A bounded range uses the document's issue date, not its payment date.
+const documentTotalsDateClause = ` AND d.issue_date >= $4 AND d.issue_date <= $5`
+
+func documentTotalsRange(r *http.Request, native bool) (*documentref.DateRange, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || r.URL.ForceQuery {
+		return nil, badInput
+	}
+	for key, values := range query {
+		if len(values) != 1 || (key != "from" && key != "to" && (!native || key != "outlet_id")) {
+			return nil, badInput
+		}
+	}
+	if !query.Has("from") && !query.Has("to") {
+		return nil, nil
+	}
+	rangeDates := &documentref.DateRange{From: query.Get("from"), To: query.Get("to")}
+	if !rangeDates.Valid() {
+		return nil, badInput
+	}
+	return rangeDates, nil
+}
+
 func documentTotals(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
+	dates, err := documentTotalsRange(r, true)
+	if err != nil {
+		return 0, nil, err
+	}
 	only, err := documentOutlet(r, tx, m)
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.Query("SELECT d.currency,d.document_type,d.total_minor"+documentScope, m.ID, m.id, only)
+	if dates != nil && !only.Valid {
+		return 0, nil, missingOutlet
+	}
+	query := "SELECT d.currency,d.document_type,d.total_minor" + documentScope
+	args := []any{m.ID, m.id, only}
+	if dates != nil {
+		query += documentTotalsDateClause
+		args = append(args, dates.From, dates.To)
+	}
+	rows, err := tx.QueryContext(r.Context(), query, args...)
 	if err != nil {
 		return 0, nil, err
 	}

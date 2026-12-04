@@ -19,6 +19,7 @@ import McpRemoteConnect from './components/McpRemoteConnect.vue'
 import claudeLogo from './assets/claude.svg'
 import codexLogo from './assets/codex.svg'
 import StockPanel from './components/StockPanel.vue'
+import PurchaseTotals from './components/PurchaseTotals.vue'
 import DeliveryInbox from './components/DeliveryInbox.vue'
 import KnowledgePanel from './components/KnowledgePanel.vue'
 import ProviderSignIn from './components/ProviderSignIn.vue'
@@ -1991,10 +1992,13 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section v-show="staffView === 'documents'" class="summary-grid staff-totals" :class="{ 'staff-mobile-detail': showDocumentDetail || showCreate }">
-          <article class="metric card"><span>{{ (appliedReference || draftQueueActive) ? 'Todos los comprobantes del local' : 'Comprobantes' }}</span><strong>{{ total.cantidad }}</strong></article>
-          <article v-for="row in total.totales" :key="row.moneda" class="metric card"><span>{{ (appliedReference || draftQueueActive) ? 'Total del local' : 'Total' }} {{ row.moneda }}</span><strong>{{ money(row.total, row.moneda) }}</strong></article>
-        </section>
+        <PurchaseTotals
+          v-show="staffView === 'documents'"
+          :class="{ 'staff-mobile-detail': showDocumentDetail || showCreate }"
+          :entity="selectedEntityId"
+          :outlet="selectedOutletId"
+          :all-time="total"
+        />
 
         <ReconciliationPanel
           v-if="showReconciliation && canReconcile && selectedEntityId"

@@ -13,7 +13,7 @@ import urllib.request
 from playwright.sync_api import expect, sync_playwright
 
 from codex_stock_transport import codex_tools
-from mcp_purchase_checks import purchase_checks, purchase_seed, purchase_snapshot, purchase_tools
+from mcp_purchase_checks import purchase_checks, purchase_date_checks, purchase_seed, purchase_snapshot, purchase_tools
 from mcp_treasury_checks import treasury_checks, treasury_seed, treasury_snapshot, treasury_tools
 from pos_prebill_checks import sale_count
 
@@ -428,6 +428,14 @@ SELECT
             treasury_checks(peer, origin)
             assert purchase_snapshot(psql) == original_purchases
             assert treasury_snapshot(psql) == original_treasury
+            purchase_date_checks(call, (owner, peer), scope, psql)
+            psql("UPDATE gomar.memberships SET role='unassigned' WHERE id=2")
+            try:
+                with connection(restricted) as no_business_data:
+                    no_business_data("gomar_document_totals", {**scope,
+                        "date_range": {"from": "2027-11-01", "to": "2027-11-30"}}, denied=True)
+            finally:
+                psql("UPDATE gomar.memberships SET role='read_only' WHERE id=2")
 
     if with_bookings_wiki:
         disabled, denied = request_credential(owner, "reservation_cancel"), request_credential(reader, "reservation_confirm")
@@ -595,6 +603,7 @@ def main():
     print(f"PASS: {transport}, Chrome review, denials, revocation, and exact stock readback")
     if with_purchases:
         print("PASS: same staff session, scoped purchases and native handoff; no changes to documents or payments")
+        print("PASS: inclusive purchase dates, ARS/USD credit-note totals, native and packaged MCP scope")
         print("PASS: desktop/mobile treasury outlet switches, scoped MCP payment reads and denials; no payment writes")
 
     if with_bookings_wiki:
