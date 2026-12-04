@@ -226,6 +226,12 @@ connection. Use **Administrar accesos** in the same workspace to revoke a
 connection. To sign in again with Claude Code, run `claude mcp login turnate`.
 In Codex, rerun the displayed registration command.
 
+For Antigravity Desktop, choose **Antigravity** and copy the configuration
+shown in Turnate into the desktop app's MCP settings. Choose **Authenticate**,
+approve read access to your selected branch in Turnate, and submit the code
+shown by Google in the desktop app. The authorization server recognizes
+Google's fixed desktop client metadata URL and exact HTTPS callback.
+
 ### Local stdio and proposal connections
 
 Use the packaged `bin/gomar-mcp` built with the app, not the synthetic preview

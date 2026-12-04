@@ -16,6 +16,7 @@ import McpWikiEditProposals from './components/McpWikiEditProposals.vue'
 import McpWikiProposals from './components/McpWikiProposals.vue'
 import McpConnect from './components/McpConnect.vue'
 import McpRemoteConnect from './components/McpRemoteConnect.vue'
+import antigravityLogo from './assets/antigravity.png'
 import claudeLogo from './assets/claude.svg'
 import codexLogo from './assets/codex.svg'
 import StockPanel from './components/StockPanel.vue'
@@ -217,7 +218,7 @@ const canReviewWikiEditProposals = computed(() => hasCapability('mcp_wiki_edit_p
 const canReviewWikiProposals = computed(() => hasCapability('mcp_wiki_proposals'))
 const canConnectMCP = computed(() => hasCapability('mcp_read'))
 const canConnectRemote = computed(() => hasCapability('mcp_remote'))
-const mcpClient = ref<'claude' | 'codex'>('claude')
+const mcpClient = ref<'claude' | 'codex' | 'antigravity'>('claude')
 const remoteConsent = ref<{ client: string; request_id: string }>()
 const remoteConsentError = ref('')
 const consentBusy = ref(false)
@@ -236,7 +237,7 @@ watch(() => authenticated.value && entities.value.some(entity => entity.capacida
   }
 })
 
-function openConnection(client: 'claude' | 'codex', event: MouseEvent) {
+function openConnection(client: 'claude' | 'codex' | 'antigravity', event: MouseEvent) {
   mcpClient.value = client
   openStaffPanel('chat', event)
 }
@@ -251,7 +252,11 @@ async function approveRemote() {
       body: JSON.stringify({ entity_id: selectedEntityId.value, outlet_id: selectedOutletId.value, request_id: remoteConsent.value.request_id }),
     })
     const callback = new URL(result.redirect)
-    if (callback.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(callback.hostname) || !callback.port || !/^\/callback(?:\/[A-Za-z0-9_-]{12})?$/.test(callback.pathname)) {
+    const allowed = remoteConsent.value?.client === 'Antigravity Desktop'
+      ? callback.origin === 'https://antigravity.google' && callback.pathname === '/oauth-callback'
+      : callback.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(callback.hostname) && !!callback.port
+        && /^\/callback(?:\/[A-Za-z0-9_-]{12})?$/.test(callback.pathname)
+    if (!allowed || callback.username || callback.password || callback.hash) {
       throw new Error('Invalid MCP callback')
     }
     window.location.assign(callback.href)
@@ -2098,6 +2103,9 @@ onBeforeUnmount(() => {
           </button>
           <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'codex' ? 'page' : undefined" @click="openConnection('codex', $event)">
             <img :src="codexLogo" width="20" height="20" alt=""> Codex
+          </button>
+          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'antigravity' ? 'page' : undefined" @click="openConnection('antigravity', $event)">
+            <img :src="antigravityLogo" width="20" height="20" alt=""> Antigravity
           </button>
         </nav>
         <nav v-if="canUseChat && !canConnectRemote" class="staff-integrations" aria-label="Integraciones">

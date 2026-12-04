@@ -75,13 +75,19 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 		t.Fatal("missing metadata challenge")
 	}
 	call("GET", remoteResourceMetadata, "", "", "", nil, false, 200)
-	call("GET", "/.well-known/oauth-authorization-server", "", "", "", nil, false, 200)
+	metadata := call("GET", "/.well-known/oauth-authorization-server", "", "", "", nil, false, 200)
+	if !strings.Contains(metadata.Body.String(), `"client_id_metadata_document_supported":true`) {
+		t.Fatal("missing fixed client metadata support")
+	}
 
-	for _, clientID := range []string{"turnate-claude", "turnate-codex"} {
+	for _, clientID := range []string{"turnate-claude", "turnate-codex", antigravityClientID} {
 		t.Run(clientID, func(t *testing.T) {
 			callback := "http://localhost:42490/callback"
 			if clientID == "turnate-codex" {
 				callback = "http://127.0.0.1:42490/callback/lfnH6SKHrH58"
+			}
+			if clientID == antigravityClientID {
+				callback = antigravityCallback
 			}
 			const media = "application/x-www-form-urlencoded"
 			verifier := newProviderRandom()
@@ -94,6 +100,15 @@ func TestPostgresRemoteMCPBrowserConsentAndScopedTools(t *testing.T) {
 			}
 			q.Set("redirect_uri", "https://elsewhere.invalid/callback")
 			call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 422)
+			if clientID == antigravityClientID {
+				q.Set("redirect_uri", "http://localhost:42490/callback")
+				call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 422)
+				q.Set("redirect_uri", antigravityCallback+"?next=https://elsewhere.invalid")
+				call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 422)
+			} else {
+				q.Set("redirect_uri", antigravityCallback)
+				call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 422)
+			}
 			q.Set("redirect_uri", callback)
 			r := call("GET", remoteAuthorizePath+"?"+q.Encode(), "", "", "", nil, false, 303)
 			pending := r.Result().Cookies()
