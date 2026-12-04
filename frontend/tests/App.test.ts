@@ -263,6 +263,7 @@ describe('aplicación', () => {
     let visits = 0
     const fetch = appFetch(url => {
       if (url.endsWith('/suppliers')) return ++visits === 1 ? response([document.supplier]) : pending.promise
+      if (url.endsWith('/payables') || url.endsWith('/payments')) return response([])
     })
     vi.stubGlobal('fetch', fetch)
     const wrapper = mount(App)
@@ -273,6 +274,7 @@ describe('aplicación', () => {
     await enterModule(wrapper, 'pagos')
     expect(visits).toBe(2)
     const payment = wrapper.get('.payment-box')
+    expect(payment.get('[role="status"]').text()).toContain('Cargando proveedores')
     expect(payment.find('select').exists()).toBe(false)
     expect(payment.text()).not.toContain('Crear borrador')
 
@@ -281,7 +283,8 @@ describe('aplicación', () => {
     await flushPromises()
     expect(payment.find('select').exists()).toBe(false)
     expect(payment.text()).not.toContain('Crear borrador')
-    expect(wrapper.get('.error.banner').text()).toContain(denial)
+    expect(payment.get('[role="alert"]').text()).toContain('No se pudieron cargar los proveedores')
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
     wrapper.unmount()
   })
 
@@ -323,30 +326,111 @@ describe('aplicación', () => {
     wrapper.unmount()
   })
 
-  it('usa la consulta de comprobantes para seleccionar el proveedor y el CUIT emisor', async () => {
+  it.each([false, true])('espera la lista vigente antes de crear y usar un proveedor en el alta (lista vacía: %s)', async (empty) => {
     const pending = deferred<Response>()
+    const config = deferred<Response>()
     const currentSupplier = { id: 22, razon_social: 'Proveedor vigente', cuit: '00000000022' }
+    const newSupplier = { id: 23, razon_social: 'Proveedor nuevo', cuit: '00000000023' }
     let visits = 0
-    vi.stubGlobal('fetch', appFetch(url => {
-      if (url.endsWith('/suppliers')) return ++visits === 1 ? response([document.supplier]) : pending.promise
-    }))
+    const fetch = appFetch((url, options) => {
+      if (url.endsWith('/suppliers')) {
+        if (options?.method === 'POST') return response(newSupplier, 201)
+        return ++visits === 1 ? response([document.supplier]) : pending.promise
+      }
+      if (url.endsWith('/ocr/config')) return config.promise
+      if (url.endsWith('/documents') && options?.method === 'POST') return response({ ...document, supplier: newSupplier }, 201)
+      if (url.endsWith('/documents/1')) return response({ ...document, supplier: newSupplier })
+    })
+    vi.stubGlobal('fetch', fetch)
     const wrapper = mount(App)
     await flushPromises()
     await enterModule(wrapper, 'proveedores')
     await wrapper.get('.supplier-management input').setValue('Edición sin guardar')
     await wrapper.get('.staff-home').trigger('click')
     await enterModule(wrapper, 'documentos')
-    await wrapper.get('.new-button').trigger('click')
-    const select = wrapper.get<HTMLSelectElement>('.form-card select')
-    const cuit = wrapper.get<HTMLInputElement>('.form-card input[maxlength="14"]')
-    expect([...select.element.options].map(option => option.value)).toEqual(['0'])
-    expect(cuit.element.value).toBe('')
+    const create = wrapper.get<HTMLButtonElement>('.new-button')
+    expect(create.element.disabled).toBe(true)
+    expect(wrapper.get('[role="status"]').text()).toContain('Cargando proveedores para el alta')
+    await create.trigger('click')
+    expect(wrapper.find('.form-card').exists()).toBe(false)
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
 
-    pending.resolve(await response([currentSupplier]))
+    pending.resolve(await response(empty ? [] : [currentSupplier]))
     await flushPromises()
-    expect(select.element.value).toBe(String(currentSupplier.id))
-    expect(cuit.element.value).toBe(currentSupplier.cuit)
+    expect(create.element.disabled).toBe(false)
+    await create.trigger('click')
+    const form = wrapper.get('.form-card .form-grid')
+    const select = form.get<HTMLSelectElement>('select')
+    const issuer = () => form.get<HTMLInputElement>('input[maxlength="14"]')
+    expect([...select.element.options].map(option => option.value)).toEqual(empty ? ['0'] : ['0', String(currentSupplier.id)])
+    expect(select.element.value).toBe(empty ? '0' : String(currentSupplier.id))
+    expect(issuer().element.value).toBe(empty ? '' : currentSupplier.cuit)
+    if (empty) {
+      expect(wrapper.get('.form-card .empty').text()).toContain('Creá un proveedor')
+      expect(form.get<HTMLButtonElement>('.form-actions .primary').element.disabled).toBe(true)
+      await form.trigger('submit')
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
+    }
+
+    await form.get('button.secondary').trigger('click')
+    const [name, cuit] = form.findAll('input').slice(0, 2)
+    await name.setValue(newSupplier.razon_social)
+    await cuit.setValue(newSupplier.cuit)
+    await form.findAll('button').find(button => button.text() === 'Guardar proveedor')!.trigger('click')
+    await flushPromises()
+    expect(select.element.value).toBe(String(newSupplier.id))
+    expect(select.element.selectedOptions[0]?.text).toContain(newSupplier.razon_social)
+    expect(issuer().element.value).toBe(newSupplier.cuit)
+    await form.get('input[placeholder="0,00"]').setValue('121,12')
+    expect(form.get<HTMLButtonElement>('.form-actions .primary').element.disabled).toBe(false)
+    await form.trigger('submit')
+    await flushPromises()
+    const writes = fetch.mock.calls.filter(([, options]) => options?.method === 'POST')
+    expect(writes.map(([url]) => url)).toEqual(['/api/v1/entities/1/suppliers', '/api/v1/entities/1/documents'])
+    expect(JSON.parse(String(writes[1]?.[1]?.body))).toMatchObject({ supplier_id: newSupplier.id, issuer_cuit: newSupplier.cuit, outlet_id: 10, total: '121,12' })
+    expect(wrapper.get('.detail-card').text()).toContain(newSupplier.razon_social)
+    expect(visits).toBe(2)
+    config.resolve(await response({}, 503))
+    await flushPromises()
     wrapper.unmount()
+  })
+
+  it('mantiene abierto el retorno de adjuntos mientras falla la consulta de proveedores de esta visita', async () => {
+    const pending = deferred<Response>()
+    const fetch = appFetch(url => {
+      if (url.endsWith('/suppliers')) return pending.promise
+      if (url.endsWith('/attachment-handoff')) return response({
+        entity_id: 1, outlet_id: 10, document_id: 1, can_upload: true, can_download: true,
+        adjuntos: [{ id: 7, nombre: 'adjunto-de-prueba.pdf', tamano: 24 }],
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App, { attachTo: window.document.body })
+    try {
+      await flushPromises()
+      window.history.replaceState(null, '', '/#comprobante=1:10:1')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await flushPromises()
+      const heading = wrapper.get('.detail-card h3[tabindex="-1"]')
+      expect(window.document.activeElement).toBe(heading.element)
+      expect(wrapper.get('[role="status"]').text()).toContain('Cargando proveedores para el alta')
+
+      pending.resolve(await response({ detail: 'No tenés permiso para consultar proveedores.' }, 403))
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('No se pudieron cargar los proveedores para el alta')
+      const create = wrapper.get<HTMLButtonElement>('.new-button')
+      expect(create.element.disabled).toBe(true)
+      await create.trigger('click')
+      expect(wrapper.find('.form-card').exists()).toBe(false)
+      expect(wrapper.get('.detail-card').text()).toContain('adjunto-de-prueba.pdf')
+      expect(wrapper.find('.detail-card input[type="file"]').exists()).toBe(true)
+      expect(window.document.activeElement).toBe(heading.element)
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toEqual([])
+    } finally {
+      wrapper.unmount()
+      window.history.replaceState(null, '', '/')
+      vi.unstubAllGlobals()
+    }
   })
 
   it.each([false, true])('muestra y enfoca el adjunto del mismo local tras editar un alta (vuelta al inicio: %s)', async (returnHome) => {

@@ -69,6 +69,7 @@ function keepWorkspaceForProvider() {
 
 const outlets = ref<Outlet[]>([])
 const suppliers = ref<Supplier[]>([])
+const supplierOptionsState = ref<'loading' | 'ready' | 'error'>('loading')
 const savingSuppliers = reactive(new WeakSet<Supplier>())
 const documents = ref<Document[]>([])
 const referenceForm = reactive(blankPrintedReference())
@@ -94,6 +95,8 @@ let handoffGeneration = 0
 const restoreTarget = ref<RemovedDraft>()
 const payables = ref<Payable[]>([])
 const payments = ref<Payment[]>([])
+const treasuryListsState = ref<'loading' | 'ready' | 'error'>('loading')
+let treasuryListsGeneration = 0
 const paymentDraft = ref<Payment | null>(null)
 const openingPayment = ref(false)
 const archivedPayable = ref<Payable | null>(null)
@@ -261,6 +264,9 @@ const canReversePayments = computed(() => hasCapability('reverse_supplier_paymen
 const canReconcile = computed(() => hasCapability('reconcile_financial_data'))
 const showDocumentDetail = computed(() => mobileDetail.value && !!(selectedDocument.value || shownHandoff.value))
 const hasOutlet = computed(() => !!selectedOutletId.value && outlets.value.some(item => item.id === selectedOutletId.value))
+const canCreatePurchase = computed(() => staffView.value === 'documents' && canManageDrafts.value && hasOutlet.value && supplierOptionsState.value === 'ready')
+const hasDocumentSupplier = computed(() => suppliers.value.some(item => item.id === documentForm.supplier_id))
+const canWritePayment = computed(() => showAccountsPayable.value && canRecordPayments.value && hasOutlet.value && supplierOptionsState.value === 'ready')
 const canUseChat = computed(() => hasOutlet.value && (canConnectMCP.value || canReviewWikiProposals.value ||
   canReviewWikiEditProposals.value || canReviewDocumentProposals.value || canReviewStockReceiptProposals.value || canManageMcpProposalSessions.value))
 const viewNames: Record<StaffPanel, string> = {
@@ -307,6 +313,7 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
   if (!preserveHandoff) clearHandoffLocation()
   if (staffView.value === view) return
   suppliers.value = []
+  supplierOptionsState.value = 'loading'
   if (staffView.value === 'documents') clearPurchaseCreation()
   const visit = ++staffViewGeneration
   staffView.value = view
@@ -334,14 +341,16 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
       treasuryHistoryGeneration += 1
       archivedPayable.value = null
       archivedPayment.value = null
-      if (hasOutlet.value) await loadStaffSuppliers(entity, current)
-      if (!current()) return
-      if (!activePayment.value && !suppliers.value.some(item => item.id === paymentForm.supplier_id)) {
-        paymentForm.supplier_id = suppliers.value[0]?.id ?? 0
-      }
-      await loadAccountsPayable(session, context, current)
+      payables.value = []
+      payments.value = []
+      treasuryListsState.value = 'loading'
+      await Promise.allSettled([
+        loadAccountsPayable(session, context),
+        hasOutlet.value ? loadStaffSuppliers(entity, current) : undefined,
+      ])
     }
     if (view === 'documents' && hasOutlet.value && canReadBusiness.value) {
+      ocrConfig.value = disabledOcrConfig
       await Promise.all([
         loadDocuments(session, context),
         canManageDrafts.value ? loadDocumentSetup(entity, current) : undefined,
@@ -570,6 +579,7 @@ function clearContextState(resetBusy = true) {
   mobileDetail.value = false
   outlets.value = []
   suppliers.value = []
+  supplierOptionsState.value = 'loading'
   selectedOutletId.value = null
   showManagement.value = false
   showKnowledge.value = false
@@ -797,8 +807,20 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
 }
 
 async function loadStaffSuppliers(entity: number, current: () => boolean) {
-  const nextSuppliers = await request<Supplier[]>(`/entities/${entity}/suppliers`)
-  if (current()) suppliers.value = nextSuppliers
+  supplierOptionsState.value = 'loading'
+  try {
+    const nextSuppliers = await request<Supplier[]>(`/entities/${entity}/suppliers`)
+    if (!current()) return
+    suppliers.value = nextSuppliers
+    if (showAccountsPayable.value && !activePayment.value && !nextSuppliers.some(item => item.id === paymentForm.supplier_id)) {
+      paymentForm.supplier_id = nextSuppliers[0]?.id ?? 0
+    }
+    supplierOptionsState.value = 'ready'
+  } catch (value) {
+    if (!current()) return
+    supplierOptionsState.value = 'error'
+    if (showSupplierManagement.value) showError(value)
+  }
 }
 
 async function loadDocumentSetup(entity: number, current: () => boolean) {
@@ -809,10 +831,6 @@ async function loadDocumentSetup(entity: number, current: () => boolean) {
   if (!current()) return
   if (config.version_aviso !== ocrConfig.value.version_aviso) ocrDisclosureAcceptedVersion.value = null
   ocrConfig.value = config
-  if (!documentForm.supplier_id && !ocrDraft.value) {
-    documentForm.supplier_id = suppliers.value[0]?.id ?? 0
-    documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
-  }
 }
 
 async function loadManagement(sessionToken = sessionGeneration, contextToken = contextGeneration) {
@@ -1299,7 +1317,7 @@ async function checkShownHandoff(target: AttachmentHandoffDetail, capability: 'c
 }
 
 async function createSupplier() {
-  if (!selectedEntityId.value) return
+  if (!canCreatePurchase.value || !showCreate.value || busy.value || !selectedEntityId.value) return
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
@@ -1437,23 +1455,31 @@ async function discardIntake() {
 }
 
 async function toggleCreate() {
+  if (busy.value || !canCreatePurchase.value) return
   const creation = purchaseCreationGeneration
   if (showCreate.value && intakeOperation.value) {
     await discardIntake()
     if (creation !== purchaseCreationGeneration || intakeOperation.value) return
   }
+  if (!showCreate.value && !hasDocumentSupplier.value) {
+    documentForm.supplier_id = suppliers.value[0]?.id ?? 0
+    documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
+  }
   showCreate.value = !showCreate.value
 }
 
 async function confirmOcrDraft() {
-  if (!selectedEntityId.value || !selectedOutletId.value || !intakeOperation.value || !ocrDraft.value) return
+  if (!canCreatePurchase.value || !showCreate.value || busy.value || (!createSupplierOnConfirm.value && !hasDocumentSupplier.value) ||
+      !selectedEntityId.value || !selectedOutletId.value || !intakeOperation.value || !ocrDraft.value) return
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
   const outletId = selectedOutletId.value
   const operationId = intakeOperation.value.id
   const creation = purchaseCreationGeneration
-  const current = () => creation === purchaseCreationGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
+  const visit = staffViewGeneration
+  const panelIsCurrent = () => visit === staffViewGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
+  const current = () => creation === purchaseCreationGeneration && panelIsCurrent()
   const busyToken = startBusy()
   error.value = ''
   try {
@@ -1479,7 +1505,7 @@ async function confirmOcrDraft() {
     showCreate.value = false
     showSupplier.value = false
     resetForms()
-    await Promise.all([loadDocuments(sessionToken, contextToken), loadDocumentSetup(entityId, current)])
+    await Promise.all([loadDocuments(sessionToken, contextToken), loadDocumentSetup(entityId, panelIsCurrent)])
     if (current()) await openDocument(created.id)
   } catch (value) {
     if (current()) showError(value)
@@ -1489,7 +1515,7 @@ async function confirmOcrDraft() {
 }
 
 async function createDocument() {
-  if (!selectedEntityId.value || !selectedOutletId.value) return
+  if (!canCreatePurchase.value || !showCreate.value || busy.value || !hasDocumentSupplier.value || !selectedEntityId.value || !selectedOutletId.value) return
   const sessionToken = sessionGeneration
   const contextToken = contextGeneration
   const entityId = selectedEntityId.value
@@ -1626,16 +1652,26 @@ async function downloadAttachment(id: number, name: string) {
   }
 }
 
-async function loadAccountsPayable(sessionToken = sessionGeneration, contextToken = contextGeneration, panelIsCurrent?: () => boolean) {
+async function loadAccountsPayable(sessionToken = sessionGeneration, contextToken = contextGeneration) {
   if (!selectedEntityId.value || !canRecordPayments.value) return
   const entityId = selectedEntityId.value
-  const [nextPayables, nextPayments] = await Promise.all([
-    request<Payable[]>(`/entities/${entityId}/payables`),
-    request<Payment[]>(`/entities/${entityId}/payments`),
-  ])
-  if (!contextIsCurrent(sessionToken, contextToken, entityId) || panelIsCurrent?.() === false) return
-  payables.value = nextPayables
-  payments.value = nextPayments
+  const visit = staffViewGeneration
+  const run = ++treasuryListsGeneration
+  const current = () => run === treasuryListsGeneration && visit === staffViewGeneration && contextIsCurrent(sessionToken, contextToken, entityId)
+  try {
+    const [nextPayables, nextPayments] = await Promise.all([
+      request<Payable[]>(`/entities/${entityId}/payables`),
+      request<Payment[]>(`/entities/${entityId}/payments`),
+    ])
+    if (!current()) return
+    payables.value = nextPayables
+    payments.value = nextPayments
+    if (showAccountsPayable.value) treasuryListsState.value = 'ready'
+  } catch (value) {
+    if (!current()) return
+    if (showAccountsPayable.value && treasuryListsState.value !== 'ready') treasuryListsState.value = 'error'
+    throw value
+  }
 }
 
 async function postSelectedDocumentToPayable() {
@@ -1697,7 +1733,7 @@ function paymentWorkspace() {
 
 async function createPaymentDraft() {
   const scope = paymentWorkspace()
-  if (!scope || !showAccountsPayable.value || openingPayment.value || activePayment.value ||
+  if (!scope || !canWritePayment.value || openingPayment.value || activePayment.value ||
       !suppliers.value.some(item => item.id === paymentForm.supplier_id)) return
   const { entityId, outletId, sessionToken, contextToken } = scope
   const paymentDetailToken = ++paymentDetailGeneration
@@ -1767,7 +1803,7 @@ function clearPaymentContext() {
 async function postCurrentPayment() {
   const scope = paymentWorkspace()
   const draft = activePayment.value
-  if (!scope || draft?.estado !== 'draft') return
+  if (!scope || !canWritePayment.value || treasuryListsState.value !== 'ready' || draft?.estado !== 'draft') return
   const { entityId, sessionToken, contextToken } = scope
   const paymentDetailToken = paymentDetailGeneration
   const isCurrent = () => scope.current() && paymentDetailToken === paymentDetailGeneration && activePayment.value?.id === draft.id
@@ -1789,7 +1825,7 @@ async function postCurrentPayment() {
 }
 
 async function reverseSupplierPayment(payment: Payment) {
-  if (payment.archivado || !selectedEntityId.value) return
+  if (!canWritePayment.value || !canReversePayments.value || payment.archivado || !selectedEntityId.value) return
   const motivo = window.prompt('Motivo de la reversión:')?.trim()
   if (!motivo) return
   const sessionToken = sessionGeneration
@@ -1826,7 +1862,7 @@ async function uploadPaymentReceipt(event: Event) {
   const scope = paymentWorkspace()
   const payment = activePayment.value
   const receipt = activePaymentReceipt.value
-  if (!scope || !payment || !receipt || payment.tiene_comprobante || event.target !== paymentReceiptInput.value?.form) return
+  if (!scope || !canWritePayment.value || !payment || !receipt || payment.tiene_comprobante || event.target !== paymentReceiptInput.value?.form) return
   const { entityId, sessionToken, contextToken } = scope
   const paymentDetailToken = paymentDetailGeneration
   const current = () => scope.current() && paymentDetailToken === paymentDetailGeneration && activePayment.value?.id === payment.id
@@ -2025,10 +2061,14 @@ onBeforeUnmount(() => {
           <button type="button" class="secondary staff-home" @click="returnToDashboard">Volver al inicio</button>
           <header class="staff-view-heading" :class="{ 'staff-mobile-detail': showDocumentDetail }">
             <h1 ref="staffHeading" tabindex="-1">{{ viewNames[staffView] }}</h1>
-            <button v-if="staffView === 'documents' && canManageDrafts && hasOutlet" class="new-button" :class="showCreate ? 'secondary' : 'primary'" :disabled="busy" @click="toggleCreate">
+            <button v-if="staffView === 'documents' && canManageDrafts && hasOutlet" class="new-button" :class="showCreate ? 'secondary' : 'primary'" :disabled="busy || !canCreatePurchase" @click="toggleCreate">
               {{ showCreate ? 'Cancelar alta' : 'Nuevo comprobante' }}
             </button>
           </header>
+          <template v-if="staffView === 'documents' && canManageDrafts && hasOutlet">
+            <p v-if="supplierOptionsState === 'loading'" class="muted" :class="{ 'staff-mobile-detail': showDocumentDetail }" role="status">Cargando proveedores para el alta…</p>
+            <p v-else-if="supplierOptionsState === 'error'" class="error" :class="{ 'staff-mobile-detail': showDocumentDetail }" role="alert">No se pudieron cargar los proveedores para el alta. Volvé al inicio y abrí Comprobantes de compras para reintentar.</p>
+          </template>
         </template>
 
         <section v-if="staffView === 'chat' && (canUseChat || canConnectRemote)" class="card staff-chat" aria-label="Accesos y propuestas de chat">
@@ -2192,6 +2232,8 @@ onBeforeUnmount(() => {
 
         <section v-if="showAccountsPayable && canRecordPayments" class="card ap-panel">
           <div class="section-heading"><div><p class="eyebrow">TESORERÍA</p><h2>Cuentas a pagar</h2></div><span>Solo facturas registradas de forma explícita</span></div>
+          <p v-if="treasuryListsState === 'loading'" class="muted" role="status">Cargando facturas y pagos…</p>
+          <p v-else-if="treasuryListsState === 'error'" class="error" role="alert">No se pudieron cargar las facturas y los pagos. Volvé al inicio y abrí {{ hasOutlet ? 'Pagos a proveedores' : 'Historial de tesorería' }} para reintentar.</p>
           <div class="ap-grid">
             <div class="ap-column">
               <h3>Facturas registradas</h3>
@@ -2206,14 +2248,16 @@ onBeforeUnmount(() => {
                   Ver movimientos · Local cerrado
                 </button>
               </div>
-              <p v-if="!payables.length" class="empty">No hay facturas registradas en cuentas a pagar.</p>
+              <p v-if="treasuryListsState === 'ready' && !payables.length" class="empty">No hay facturas registradas en cuentas a pagar.</p>
             </div>
             <div v-if="hasOutlet" class="ap-column payment-box">
               <h3>Nuevo pago manual</h3>
               <p class="muted">Local del pago: {{ activeOutletName }}</p>
               <p class="muted">Efectivo y transferencia son solo etiquetas. Gomar no ejecuta movimientos bancarios.</p>
+              <p v-if="supplierOptionsState === 'loading'" class="muted" role="status">Cargando proveedores para el pago…</p>
+              <p v-else-if="supplierOptionsState === 'error'" class="error" role="alert">No se pudieron cargar los proveedores. Volvé al inicio y abrí Pagos a proveedores para reintentar.</p>
               <p v-if="openingPayment" class="muted" role="status">Cargando pago…</p>
-              <form v-else-if="!activePayment && suppliers.length" class="stack" @submit.prevent="createPaymentDraft">
+              <form v-else-if="canWritePayment && !activePayment && suppliers.length" class="stack" @submit.prevent="createPaymentDraft">
                 <label>Proveedor<select v-model="paymentForm.supplier_id" required><option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">{{ supplier.razon_social }}</option></select></label>
                 <label>Moneda<select v-model="paymentForm.moneda"><option value="ARS">ARS</option><option value="USD">USD</option></select></label>
                 <label>Total<input v-model="paymentForm.total" inputmode="decimal" placeholder="0,00" required /></label>
@@ -2223,7 +2267,7 @@ onBeforeUnmount(() => {
               </form>
               <div v-else-if="activePayment" class="stack">
                 <p><strong>Borrador #{{ activePayment.id }}</strong> · {{ money(activePayment.total, activePayment.moneda) }} · {{ activePayment.metodo_nombre }}</p>
-                <template v-if="activePayment.estado === 'draft'">
+                <template v-if="activePayment.estado === 'draft' && canWritePayment && treasuryListsState === 'ready'">
                   <label v-for="item in eligiblePayables" :key="item.id">{{ item.referencia }} · {{ item.outlet.nombre }} · saldo {{ money(item.saldo, item.moneda) }}
                     <input v-model="allocationAmounts[item.id]" inputmode="decimal" placeholder="Importe a aplicar" />
                   </label>
@@ -2231,15 +2275,16 @@ onBeforeUnmount(() => {
                   <button class="primary" @click="postCurrentPayment">Registrar pago</button>
                 </template>
                 <p v-else-if="activePayment.estado === 'posted'" class="ocr-status">Pago registrado. Para corregirlo, registrá una reversión.</p>
-                <p v-else class="ocr-status">Pago revertido.</p>
-                <form v-if="!activePayment.tiene_comprobante" :key="activePayment.id" class="upload" @submit.prevent="uploadPaymentReceipt">
+                <p v-else-if="activePayment.estado === 'reversed'" class="ocr-status">Pago revertido.</p>
+                <form v-if="canWritePayment && !activePayment.tiene_comprobante" :key="activePayment.id" class="upload" @submit.prevent="uploadPaymentReceipt">
                   <label class="file-picker">{{ activePaymentReceipt?.file.name ?? 'Adjuntar comprobante privado' }}<input ref="paymentReceiptInput" aria-describedby="payment-receipt-format-help" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required @change="selectPaymentReceipt" /></label>
                   <button class="secondary" :disabled="!activePaymentReceipt">Adjuntar</button>
                   <small id="payment-receipt-format-help">Un comprobante en PNG o JPEG. Máximo 10 MiB y 40 megapíxeles por imagen.</small>
                 </form>
-                <button v-else class="secondary" @click="downloadPaymentReceipt(activePayment)">Descargar comprobante</button>
+                <button v-else-if="activePayment.tiene_comprobante" class="secondary" @click="downloadPaymentReceipt(activePayment)">Descargar comprobante</button>
                 <button class="text-button" @click="clearPaymentDraft">Preparar otro pago</button>
               </div>
+              <p v-else-if="supplierOptionsState === 'ready'" class="empty">No hay proveedores disponibles para preparar un pago.</p>
             </div>
           </div>
           <div class="subsection"><h3>Historial de pagos</h3>
@@ -2251,10 +2296,10 @@ onBeforeUnmount(() => {
                 <button v-else-if="hasOutlet && payment.outlet.id === selectedOutletId" class="text-button" :aria-label="`Abrir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="openPayment(payment)">Abrir</button>
                 <small v-else-if="hasOutlet">Seleccioná {{ payment.outlet.nombre }} para abrir</small>
                 <button v-if="hasOutlet && !payment.archivado && payment.tiene_comprobante" class="text-button" :aria-label="`Comprobante del pago #${payment.id} de ${payment.supplier.razon_social}`" @click="downloadPaymentReceipt(payment)">Comprobante</button>
-                <button v-if="hasOutlet && !payment.archivado && canReversePayments && payment.estado === 'posted' && payment.tipo === 'payment'" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
+                <button v-if="canWritePayment && !payment.archivado && canReversePayments && payment.estado === 'posted' && payment.tipo === 'payment'" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
               </span>
             </div>
-            <p v-if="!payments.length" class="empty">Todavía no hay pagos.</p>
+            <p v-if="treasuryListsState === 'ready' && !payments.length" class="empty">Todavía no hay pagos.</p>
           </div>
           <section v-if="archivedPayable" class="subsection" aria-label="Movimientos de la factura archivada">
             <h3>{{ archivedPayable.referencia }} · {{ archivedPayable.outlet.nombre }}</h3>
@@ -2289,6 +2334,7 @@ onBeforeUnmount(() => {
 
         <section v-if="staffView === 'documents' && showCreate" class="card form-card">
           <div class="section-heading"><div><p class="eyebrow">ALTA</p><h2>Nuevo comprobante</h2></div></div>
+          <p v-if="!suppliers.length" class="empty">No hay proveedores disponibles. Creá un proveedor para guardar el comprobante.</p>
           <section class="ocr-intake" aria-label="Carga asistida por OCR">
             <div><h3>Cargar PDF o foto</h3><p class="muted">PDF, PNG o JPEG. Máximo 10 MB y 8 páginas. La carga queda privada y no inicia OCR.</p></div>
             <p class="ocr-status">{{ ocrConfig.mensaje }}</p>
@@ -2339,7 +2385,7 @@ onBeforeUnmount(() => {
             <label>IVA (opcional)<input v-model="documentForm.iva" inputmode="decimal" placeholder="Sin informar" /></label>
             <label>Total<input v-model="documentForm.total" inputmode="decimal" placeholder="0,00" required /></label>
             <label class="full">Descripción<textarea v-model="documentForm.descripcion" rows="3" maxlength="2000" /></label>
-            <div class="full form-actions"><button v-if="ocrDraft" type="button" class="secondary" :disabled="busy" @click="discardIntake">Rechazar borrador</button><button class="primary" :disabled="busy">{{ busy ? 'Guardando…' : ocrDraft ? 'Confirmar y guardar' : 'Guardar comprobante' }}</button></div>
+            <div class="full form-actions"><button v-if="ocrDraft" type="button" class="secondary" :disabled="busy" @click="discardIntake">Rechazar borrador</button><button class="primary" :disabled="busy || (!hasDocumentSupplier && !createSupplierOnConfirm)">{{ busy ? 'Guardando…' : ocrDraft ? 'Confirmar y guardar' : 'Guardar comprobante' }}</button></div>
           </form>
         </section>
 
