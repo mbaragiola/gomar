@@ -123,3 +123,55 @@ def purchase_checks(call, page, reader, origin, scope):
         expect(page.get_by_role("button", name=f"Comprobante {row}", exact=False)).to_have_count(0)
     page.unroute("**/*", protect)
     assert not forbidden, "purchase journey attempted a file or payment request"
+
+
+def purchase_date_checks(call, pages, scope, sql):
+    """Only run after the original purchase snapshot assertions."""
+    before = call("gomar_document_totals", scope)
+    sql("""
+BEGIN;
+SET search_path=gomar,public;
+INSERT INTO documents(id,entity_id,outlet_id,supplier_id,issuer_cuit,document_type,letter,point_of_sale,
+  number,issue_date,currency,total_minor,description,status,revision,created_at,updated_at)
+VALUES
+ (71,1,1,10,'00000000010','invoice','A',13,701,'2027-11-01','ARS',10000000,'qa-private boundary','reviewed',1,'2027-11-01T00:00:00Z','2027-11-01T00:00:00Z'),
+ (72,1,1,10,'00000000010','invoice','A',13,702,'2027-11-30','USD',2500,'qa-private boundary','reviewed',1,'2027-11-30T00:00:00Z','2027-11-30T00:00:00Z'),
+ (73,1,1,10,'00000000010','credit_note','A',13,703,'2027-11-15','ARS',1500000,'qa-private credit','reviewed',1,'2027-11-15T00:00:00Z','2027-11-15T00:00:00Z'),
+ (74,1,1,10,'00000000010','invoice','A',13,704,'2027-10-31','ARS',100,'qa-private outside','reviewed',1,'2027-10-31T00:00:00Z','2027-10-31T00:00:00Z'),
+ (75,1,1,10,'00000000010','invoice','A',13,705,'2027-12-01','ARS',200,'qa-private outside','reviewed',1,'2027-12-01T00:00:00Z','2027-12-01T00:00:00Z'),
+ (76,1,1,10,'00000000010','invoice','A',13,706,'','ARS',300,'qa-private undated','draft',1,'2027-11-03T00:00:00Z','2027-11-03T00:00:00Z');
+COMMIT;
+""")
+    dates = {"from": "2027-11-01", "to": "2027-11-30"}
+    assert call("gomar_document_totals", {**scope, "date_range": dates}) == {
+        "count": 3,
+        "date_range": dates,
+        "totals": [{"currency": "ARS", "count": 2, "total_minor": "8500000"},
+                   {"currency": "USD", "count": 1, "total_minor": "2500"}],
+    }
+    assert call("gomar_document_totals", {**scope, "date_range": {"from": "2027-09-01", "to": "2027-09-01"}})["totals"] == []
+    all_time = call("gomar_document_totals", scope)
+    assert all_time["count"] == before["count"] + 6 and "date_range" not in all_time
+    baseline = {row["currency"]: int(row["total_minor"]) for row in before["totals"]}
+    assert {row["currency"]: int(row["total_minor"]) for row in all_time["totals"]} == {
+        "ARS": baseline.get("ARS", 0) + 8500600, "USD": baseline.get("USD", 0) + 2500,
+    }
+    call("gomar_document_totals", {**scope, "outlet_id": 2, "date_range": dates}, denied=True)
+    call("gomar_document_totals", {"entity_id": 2, "outlet_id": 3, "date_range": dates}, denied=True)
+    call("gomar_document_totals", {**scope, "date_range": {"from": "2027-11-01"}}, denied=True)
+    for browser in pages:
+        browser.get_by_label("Local", exact=True).select_option("1")
+        panel = browser.get_by_role("region", name="Totales de comprobantes de compras")
+        expect(browser.get_by_text("Sin fecha", exact=True).first).to_be_visible()
+        assert browser.evaluate("""async () => {
+          const response = await fetch('/api/v1/entities/1/totals?from=2027-11-01&to=2027-11-30');
+          return !response.ok;
+        }""")
+        panel.get_by_label("Desde", exact=True).fill(dates["from"])
+        panel.get_by_label("Hasta", exact=True).fill(dates["to"])
+        panel.get_by_role("button", name="Ver totales", exact=True).click()
+        expect(panel.get_by_text("$ 85.000,00", exact=True)).to_be_visible()
+        expect(panel.get_by_text("US$ 25,00", exact=True)).to_be_visible()
+        expect(panel.get_by_text("Incluye borradores y comprobantes revisados. No son pagos.", exact=True)).to_be_visible()
+        panel.get_by_role("button", name="Ver todo", exact=True).click()
+        expect(panel.get_by_text("Todos los comprobantes", exact=True)).to_be_visible()

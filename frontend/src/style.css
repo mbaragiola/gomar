@@ -325,7 +325,9 @@ a { color: var(--accent); }
 .staff-view-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: 1.1rem 0 .8rem; }
 .staff-view-heading h1 { margin: 0; font-size: clamp(1.3rem, 2.6vw, 1.8rem); }
 .staff-view-heading .new-button { min-width: 0; min-height: 44px; }
-.staff-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .55rem; }
+.staff-totals .summary-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .55rem; }
+.staff-totals fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; border: 0; padding: 0; margin: 0; }
+.staff-totals fieldset label { display: grid; gap: .25rem; }
 .staff-totals .metric { min-width: 0; padding: .75rem 1rem; }
 .staff-totals .metric strong { overflow-wrap: anywhere; }
 .staff-chat { display: grid; gap: .6rem; padding: 1rem; }

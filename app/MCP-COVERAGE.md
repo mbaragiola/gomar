@@ -125,7 +125,7 @@ applies either reservation decision after the issuing login confirms it.
 Document totals mirror the selected outlet in Comprobantes. They count
 draft and reviewed documents, omit deleted records, and subtract credit
 notes. ARS and USD are separate. Each `total_minor` is a signed integer
-string in minor units. There is no date filter, and these are not sales,
+string in minor units. An optional inclusive issue-date range excludes undated documents. These are not sales,
 payables, or payments.
 
 An optional stock minimum proposal changes only the warning threshold for

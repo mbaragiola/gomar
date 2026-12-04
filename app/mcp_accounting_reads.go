@@ -123,17 +123,23 @@ type mcpDocumentCurrencyTotal struct {
 }
 
 func mcpDocumentTotals(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error) {
-	if r.URL.RawQuery != "" || r.URL.ForceQuery {
-		return nil, badInput
+	dates, err := documentTotalsRange(r, false)
+	if err != nil {
+		return nil, err
 	}
 	outlet, err := mcpWorkspaceOutlet(r, tx, s)
 	if err != nil {
 		return nil, err
 	}
 	// Same input rows and credit-note polarity as the browser's documentTotals.
-	rows, err := tx.QueryContext(r.Context(), `SELECT d.currency,COUNT(*),
-  SUM(CASE WHEN d.document_type='credit_note' THEN -d.total_minor::numeric ELSE d.total_minor::numeric END)::text`+
-		documentScope+` GROUP BY d.currency ORDER BY d.currency COLLATE "C"`, s.ID, s.id, outlet)
+	query := `SELECT d.currency,COUNT(*),
+  SUM(CASE WHEN d.document_type='credit_note' THEN -d.total_minor::numeric ELSE d.total_minor::numeric END)::text` + documentScope
+	args := []any{s.ID, s.id, outlet}
+	if dates != nil {
+		query += documentTotalsDateClause
+		args = append(args, dates.From, dates.To)
+	}
+	rows, err := tx.QueryContext(r.Context(), query+` GROUP BY d.currency ORDER BY d.currency COLLATE "C"`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +147,8 @@ func mcpDocumentTotals(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error
 	result := struct {
 		Count  int64                      `json:"count"`
 		Totals []mcpDocumentCurrencyTotal `json:"totals"`
-	}{Totals: []mcpDocumentCurrencyTotal{}}
+		Dates  *documentref.DateRange     `json:"date_range,omitempty"`
+	}{Totals: []mcpDocumentCurrencyTotal{}, Dates: dates}
 	for rows.Next() {
 		var total mcpDocumentCurrencyTotal
 		if err := rows.Scan(&total.Currency, &total.Count, &total.TotalMinor); err != nil {

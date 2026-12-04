@@ -39,6 +39,7 @@ type DocumentCurrencyTotal struct {
 type DocumentTotals struct {
 	Count  int64                   `json:"count"`
 	Totals []DocumentCurrencyTotal `json:"totals"`
+	Dates  *documentref.DateRange  `json:"date_range,omitempty"`
 }
 
 type SupplierList struct {
@@ -174,12 +175,27 @@ func validDocumentMinor(value string) bool {
 }
 
 func (c *Client) DocumentTotals(ctx context.Context, entity, outlet int64) (DocumentTotals, error) {
+	return c.DocumentTotalsInRange(ctx, entity, outlet, nil)
+}
+
+func (c *Client) DocumentTotalsInRange(ctx context.Context, entity, outlet int64, dates *documentref.DateRange) (DocumentTotals, error) {
+	var query url.Values
+	if dates != nil {
+		if !dates.Valid() {
+			return DocumentTotals{}, errors.New("indicá dos fechas de emisión válidas, en orden y con un máximo de 366 días")
+		}
+		query = url.Values{"from": {dates.From}, "to": {dates.To}}
+	}
 	var wire struct {
 		Count  *int64                  `json:"count"`
 		Totals []DocumentCurrencyTotal `json:"totals"`
+		Dates  *documentref.DateRange  `json:"date_range,omitempty"`
 	}
-	if err := c.getWorkspace(ctx, entity, outlet, "/document-totals", nil, &wire); err != nil {
+	if err := c.getWorkspace(ctx, entity, outlet, "/document-totals", query, &wire); err != nil {
 		return DocumentTotals{}, err
+	}
+	if (dates == nil) != (wire.Dates == nil) || dates != nil && *dates != *wire.Dates {
+		return DocumentTotals{}, invalidResponse
 	}
 	if wire.Count == nil || *wire.Count < 0 || wire.Totals == nil || len(wire.Totals) > 2 {
 		return DocumentTotals{}, invalidResponse
@@ -196,7 +212,7 @@ func (c *Client) DocumentTotals(ctx context.Context, entity, outlet int64) (Docu
 	if remaining != 0 {
 		return DocumentTotals{}, invalidResponse
 	}
-	return DocumentTotals{Count: *wire.Count, Totals: wire.Totals}, nil
+	return DocumentTotals{Count: *wire.Count, Totals: wire.Totals, Dates: wire.Dates}, nil
 }
 
 func (c *Client) Suppliers(ctx context.Context, entity, outlet int64, after *int64) (SupplierList, error) {

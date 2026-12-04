@@ -12,8 +12,10 @@ export function money(value: string | null, currency: string): string {
 }
 
 export function localDate(value: string): string {
-  const [year, month, day] = value.split('-').map(Number)
-  return new Intl.DateTimeFormat('es-AR').format(new Date(year, month - 1, day))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return 'Sin fecha'
+  const date = new Date(value + 'T00:00:00Z')
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return 'Sin fecha'
+  return new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC' }).format(date)
 }
 
 export function localDateTime(value: string): string {
