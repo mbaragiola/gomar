@@ -139,6 +139,43 @@ describe('aplicación', () => {
     wrapper.unmount()
   })
 
+  it.each([200, 403])('descarta los proveedores de la visita anterior al reabrir el panel (respuesta %s)', async (status) => {
+    const pending = deferred<Response>()
+    let reads = 0
+    vi.stubGlobal('fetch', appFetch(url => {
+      if (!url.endsWith('/suppliers')) return
+      reads += 1
+      return reads === 1 ? response([document.supplier]) : pending.promise
+    }))
+    const wrapper = mount(App)
+    try {
+      await flushPromises()
+      await enterModule(wrapper, 'proveedores')
+      const panel = '.supplier-management'
+      expect(wrapper.get<HTMLInputElement>(`${panel} input`).element.value).toBe(document.supplier.razon_social)
+      await wrapper.get('.staff-home').trigger('click')
+      await enterModule(wrapper, 'proveedores')
+      expect(reads).toBe(2)
+      expect(wrapper.get(panel).findAll('input, button')).toHaveLength(0)
+
+      const currentSupplier = { ...document.supplier, razon_social: 'Proveedor vigente', cuit: '30722222220' }
+      const denial = 'No tenés permiso para consultar proveedores.'
+      pending.resolve(await response(status === 200 ? [currentSupplier] : { detail: denial }, status))
+      await flushPromises()
+      if (status === 200) {
+        const inputs = wrapper.get(panel).findAll<HTMLInputElement>('input')
+        expect(inputs.map(input => input.element.value)).toEqual([currentSupplier.razon_social, currentSupplier.cuit])
+        await inputs[0].setValue('Edición vigente')
+        expect(wrapper.get(`${panel} button`).attributes('aria-label')).toContain('Edición vigente')
+      } else {
+        expect(wrapper.get(panel).findAll('input, button')).toHaveLength(0)
+        expect(wrapper.get('.error.banner').text()).toContain(denial)
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('conserva la edición de proveedores al llegar una respuesta de la visita anterior', async () => {
     const stale = deferred<Response>()
     let visits = 0

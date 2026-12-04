@@ -317,6 +317,7 @@ async function selectStaffView(view: StaffView, preserveHandoff = false) {
   showReservations.value = view === 'reservations'
   showKnowledge.value = view === 'knowledge'
   showSupplierManagement.value = view === 'suppliers'
+  if (showSupplierManagement.value) suppliers.value = []
   if (view !== 'dashboard') focusStaffHeading()
 
   const session = sessionGeneration
