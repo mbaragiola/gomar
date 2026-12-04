@@ -97,7 +97,7 @@ describe('stock estimado del local', () => {
     await flushPromises()
     const count = () => fetch.mock.calls.filter(([url]) => url.endsWith('/pos/stock')).length
     expect(count()).toBe(0)
-    const button = app.findAll('button').find((candidate) => candidate.text() === 'Ver stock del local')
+    const button = app.findAll('button').find((candidate) => candidate.text() === 'Stock')
     expect(Boolean(button)).toBe(visible)
     if (button) {
       await button.trigger('click')

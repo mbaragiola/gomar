@@ -59,7 +59,7 @@ async function treasury(extra?: (url: string, method: string) => Promise<Respons
   const history = (reference: string) => wrapper.findAll('.ap-panel .subsection .ap-row')
     .find((row) => row.text().includes(reference))!
   const show = async () => {
-    await button('Cuentas a pagar').trigger('click')
+    await button('Pagos a proveedores').trigger('click')
     await flushPromises()
   }
   const change = async (outlet: number) => {

@@ -16,6 +16,11 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+async function enterModule(wrapper: ReturnType<typeof mount>, id: string) {
+  await wrapper.get(`[data-module="${id}"]`).trigger('click')
+  await flushPromises()
+}
+
 describe('aplicación', () => {
   const administrationCapabilities = [
     'read_business_data',
@@ -84,45 +89,51 @@ describe('aplicación', () => {
     expect(wrapper.find('button').text()).toBe('Ingresar')
   })
 
-  it('moves between branch tasks, preserves feature gates, and returns to purchases on branch change', async () => {
-    vi.stubGlobal('fetch', appFetch((url) => {
+  it('opens branch modules, returns focus, and shows the grid on branch change', async () => {
+    const fetch = appFetch((url) => {
       if (url.endsWith('/entities')) return response([{ id: 1, nombre: 'Entidad Uno SA', cuit: '30111111118',
         rol: 'administration', rol_nombre: 'Administración', capacidades: [...administrationCapabilities, 'mcp_read'] }])
       if (url.endsWith('/outlets')) return response([{ id: 10, nombre: 'Centro' }, { id: 11, nombre: 'Norte' }])
-    }))
+    })
+    vi.stubGlobal('fetch', fetch)
     const wrapper = mount(App, { attachTo: window.document.body })
     await flushPromises()
-    const navigation = wrapper.get('nav[aria-label="Tareas del local"]')
-    const task = (name: string) => navigation.findAll('button').find(button => button.text() === name)!
-    expect(task('Comprobantes').attributes('aria-current')).toBe('page')
-    expect(navigation.get('details').element.open).toBe(false)
-    expect(task('Ver stock del local')).toBeUndefined()
+    expect(wrapper.get('.staff-modules').text()).toContain('Centro')
+    expect(wrapper.find('[data-module="stock"]').exists()).toBe(false)
+    expect(wrapper.find('[data-module="caja"]').exists()).toBe(false)
     expect(wrapper.find('.staff-chat').exists()).toBe(false)
-    await task('Integraciones').trigger('click')
+    expect(fetch.mock.calls.some(([url]) => /\/(documents|totals|suppliers)([?]|$)/.test(url))).toBe(false)
+    await enterModule(wrapper, 'documentos')
+    expect(window.document.activeElement).toBe(wrapper.get('h1').element)
+    expect(wrapper.get('.content-grid').isVisible()).toBe(true)
+    await wrapper.get('.staff-home').trigger('click')
+    expect(window.document.activeElement).toBe(wrapper.get('[data-module="documentos"]').element)
+    await wrapper.get('.staff-integrations button').trigger('click')
     expect(wrapper.get('h1').text()).toBe('Integraciones')
     expect(window.document.activeElement).toBe(wrapper.get('h1').element)
     expect(wrapper.get('.staff-chat').text()).toContain('Conectar Claude o Codex')
-    expect(wrapper.get('.content-grid').isVisible()).toBe(false)
-    expect(wrapper.findAll('button').find(button => button.text() === 'Nuevo comprobante')).toBeUndefined()
+    expect(wrapper.find('.content-grid').exists()).toBe(false)
+    expect(wrapper.find('.new-button').exists()).toBe(false)
     await wrapper.get('.staff-context label:nth-child(2) select').setValue('11')
     await flushPromises()
     expect(wrapper.find('.staff-chat').exists()).toBe(false)
-    expect(task('Comprobantes').attributes('aria-current')).toBe('page')
-    expect(wrapper.get('.content-grid').isVisible()).toBe(true)
+    expect(wrapper.get('.staff-modules').text()).toContain('Norte')
+    expect(wrapper.find('.content-grid').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('keeps a selected document ready on resize and lets the active purchases task return to the list', async () => {
+  it('keeps a selected document ready on resize and returns to the purchase list', async () => {
     vi.stubGlobal('fetch', appFetch((url) => {
       if (url.endsWith('/documents/1')) return response(document)
       if (url.includes('/documents')) return response([document])
     }))
     const wrapper = mount(App, { attachTo: window.document.body })
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.get('.document-row').trigger('click')
     await flushPromises()
     expect(wrapper.get('.content-grid').classes()).toContain('staff-has-document')
-    await wrapper.get('nav button[aria-current="page"]').trigger('click')
+    await wrapper.get('.staff-back').trigger('click')
     expect(wrapper.get('.content-grid').classes()).not.toContain('staff-has-document')
     expect(window.document.activeElement).toBe(wrapper.get('h1').element)
     wrapper.unmount()
@@ -134,6 +145,7 @@ describe('aplicación', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Entidad Uno SA')
     expect(wrapper.text()).toContain('Centro')
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain('Nuevo comprobante')
     expect(wrapper.text()).toContain('Todavía no hay comprobantes')
   })
@@ -143,19 +155,19 @@ describe('aplicación', () => {
       role: 'read_only',
       capabilities: ['read_business_data'],
       visible: [] as string[],
-      hidden: ['Nuevo comprobante', 'Gestionar proveedores', 'Gestionar accesos', 'Descargar', 'Marcar revisado', 'Dar de baja'],
+      hidden: ['Nuevo comprobante', 'Proveedores', 'Accesos y locales', 'Descargar', 'Marcar revisado', 'Dar de baja'],
     },
     {
       role: 'purchasing',
       capabilities: ['read_business_data', 'download_attachments', 'manage_suppliers', 'manage_draft_documents'],
-      visible: ['Nuevo comprobante', 'Gestionar proveedores', 'Descargar', 'Dar de baja'],
-      hidden: ['Gestionar accesos', 'Marcar revisado'],
+      visible: ['Nuevo comprobante', 'Proveedores', 'Descargar', 'Dar de baja'],
+      hidden: ['Accesos y locales', 'Marcar revisado'],
     },
     {
       role: 'accounting',
       capabilities: ['read_business_data', 'download_attachments', 'review_documents'],
       visible: ['Descargar', 'Marcar revisado'],
-      hidden: ['Nuevo comprobante', 'Gestionar proveedores', 'Gestionar accesos', 'Dar de baja'],
+      hidden: ['Nuevo comprobante', 'Proveedores', 'Accesos y locales', 'Dar de baja'],
     },
   ])('muestra sólo las acciones permitidas para $role', async ({ role, capabilities, visible, hidden }) => {
     const detail = {
@@ -178,9 +190,13 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    for (const label of ['Proveedores', 'Accesos y locales']) {
+      expect(wrapper.get('.staff-modules').text().includes(label)).toBe(visible.includes(label))
+    }
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
-    for (const label of visible) expect(wrapper.text()).toContain(label)
+    for (const label of visible.filter(label => label !== 'Proveedores')) expect(wrapper.text()).toContain(label)
     for (const label of hidden) expect(wrapper.text()).not.toContain(label)
   })
 
@@ -208,7 +224,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     const cards = wrapper.findAll('.membership-card').filter((card) => card.find('strong').exists())
     const outside = cards.find((card) => card.text().includes('fuera-de-alcance'))!
@@ -221,6 +237,40 @@ describe('aplicación', () => {
     expect(editable.get('button').attributes('aria-label')).toBe('Guardar acceso de editable')
     expect(wrapper.get('[aria-label="Guardar local Centro"]').text()).toBe('Guardar')
     expect(wrapper.get('[aria-label="Guardar local Norte"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('enfoca Empleados y limita los locales a los activos y autorizados', async () => {
+    const management = deferred<Response>()
+    const fetch = appFetch((url) => {
+      if (url.endsWith('/entities')) return response([{
+        id: 1, nombre: 'Entidad Uno SA', capacidades: [...administrationCapabilities, 'manage_organization_employees'],
+      }])
+      if (url.endsWith('/management')) return management.promise
+      if (url.endsWith('/employees')) return response({ employees: [] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App, { attachTo: window.document.body })
+    await flushPromises()
+    await wrapper.get('[data-module="empleados"]').trigger('click')
+    expect(window.document.activeElement).toBe(wrapper.get('h1').element)
+    management.resolve(await response({
+      entidad: { id: 1, nombre: 'Entidad Uno SA', cuit: '30111111118' },
+      roles: [],
+      locales: [
+        { id: 10, nombre: 'Centro', activa: true, autorizado: true },
+        { id: 11, nombre: 'Inactivo', activa: false, autorizado: true },
+        { id: 12, nombre: 'No autorizado', activa: true, autorizado: false },
+      ],
+      membresias: [],
+    }))
+    await flushPromises()
+    const employees = wrapper.get('[aria-label="Empleados de la organización"]')
+    expect(window.document.activeElement).toBe(employees.get('h3').element)
+    expect(employees.findAll<HTMLInputElement>('fieldset input').map(outlet => outlet.element.value)).toEqual(['10'])
+    expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+    await wrapper.get('.staff-home').trigger('click')
+    expect(window.document.activeElement).toBe(wrapper.get('[data-module="empleados"]').element)
+    wrapper.unmount()
   })
 
   it('distingue los botones repetidos de proveedores, pagos y adjuntos', async () => {
@@ -240,6 +290,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.get('.document-row').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.attachment-list button').map(button => [button.text(), button.attributes('aria-label')])).toEqual([
@@ -247,17 +298,15 @@ describe('aplicación', () => {
       ['Descargar', 'Descargar factura.pdf (adjunto 8)'],
     ])
 
-    const openTask = async (label: string) => {
-      await wrapper.findAll('nav button').find(button => button.text() === label)!.trigger('click')
-      await flushPromises()
-    }
-    await openTask('Gestionar proveedores')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'proveedores')
     expect(wrapper.findAll('.supplier-management .management-row button').map(button => [button.text(), button.attributes('aria-label')])).toEqual([
       ['Guardar', 'Guardar proveedor Proveedor Uno, CUIT 30711111119'],
       ['Guardar', 'Guardar proveedor Proveedor Uno, CUIT 30722222220'],
     ])
 
-    await openTask('Cuentas a pagar')
+    await wrapper.get('.staff-home').trigger('click')
+    await enterModule(wrapper, 'pagos')
     expect(wrapper.findAll('.ap-panel .row-actions button').map(button => [button.text(), button.attributes('aria-label')])).toEqual(
       payments.flatMap(({ id }) => [
         ['Abrir', `Abrir pago #${id} de Proveedor Uno`],
@@ -295,7 +344,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     const outletForm = wrapper.find('.management-section form.management-row')
     const membershipForm = wrapper.find('form.membership-card')
@@ -309,7 +358,7 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:first-child select').setValue(2)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     const currentOutletInput = wrapper.find('.management-section form.management-row input:not([type="checkbox"])')
     const currentOutletActive = wrapper.find('.management-section form.management-row input[type="checkbox"]')
@@ -355,10 +404,10 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await wrapper.find('.context label:first-child select').setValue(2)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Gestionar accesos')?.trigger('click')
+    await enterModule(wrapper, 'accesos')
     await flushPromises()
     expect((wrapper.find('.management-card input').element as HTMLInputElement).value).toBe('Entidad 2 vigente')
 
@@ -384,6 +433,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     const form = wrapper.find('.form-card form')
     const inputs = form.findAll('input')
@@ -417,6 +467,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     const reviewButton = wrapper.findAll('button').find((button) => button.text() === 'Marcar revisado')
@@ -445,6 +496,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Dar de baja')?.trigger('click')
@@ -469,6 +521,7 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetch)
     let wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain(document.referencia)
     online = false
     await wrapper.findAll('button').find(button => button.text() === 'Cerrar sesión')!.trigger('click')
@@ -502,6 +555,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain(document.referencia)
     const key = 'gomar-session-revocation'
     const previousLock = localStorage.getItem('gomar-pos-lock')
@@ -524,6 +578,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(wrapper.text()).toContain(document.referencia)
     await wrapper.get('.document-row').trigger('click')
     await flushPromises()
@@ -577,6 +632,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('BORRADOR PRIVADO A')
@@ -603,6 +659,8 @@ describe('aplicación', () => {
     await wrapper.find('.login-card form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Entidad B')
+    await enterModule(wrapper, 'documentos')
+    await wrapper.get('.new-button').trigger('click')
     expect(wrapper.text()).toContain('Proveedor B')
     expect(wrapper.text()).not.toContain('BORRADOR PRIVADO A')
   })
@@ -631,9 +689,8 @@ describe('aplicación', () => {
         ])
       }
       if (url.includes('/entities/1/outlets')) return response([{ id: 10, nombre: 'Local A' }])
-      if (url.includes('/entities/1/suppliers')) return response([{ id: 10, razon_social: 'Proveedor A', cuit: '30711111119' }])
+      if (url.includes('/entities/1/suppliers')) return delayedSuppliers.promise
       if (url.includes('/entities/2/outlets')) return delayedOutlets.promise
-      if (url.includes('/entities/2/suppliers')) return delayedSuppliers.promise
       if (url.includes('/entities/3/outlets')) return response([{ id: 30, nombre: 'Local B seguro' }])
       if (url.includes('/entities/3/suppliers')) return response([{ id: 30, razon_social: 'Proveedor B seguro', cuit: '30733333339' }])
       if (url.includes('/entities/3/documents')) return response([])
@@ -645,6 +702,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.context label:first-child select').setValue(2)
     await wrapper.findAll('button').find((button) => button.text() === 'Cerrar sesión')?.trigger('click')
     await flushPromises()
@@ -687,6 +745,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Descargar')?.trigger('click')
@@ -720,12 +779,14 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     await wrapper.find('.form-card form').trigger('submit')
     expect(wrapper.find('.form-actions button').text()).toBe('Guardando…')
 
     await wrapper.find('.context label:nth-child(2) select').setValue(11)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     expect(wrapper.find('.form-actions button').text()).toBe('Guardar comprobante')
 
@@ -735,6 +796,7 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:nth-child(2) select').setValue(10)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     await wrapper.find('.form-card form').trigger('submit')
     expect(wrapper.find('.form-actions button').text()).toBe('Guardando…')
@@ -767,6 +829,7 @@ describe('aplicación', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
 
@@ -787,6 +850,7 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:nth-child(2) select').setValue(11)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
     await chooseFile('segundo.png')
@@ -816,6 +880,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     expect(wrapper.text()).toContain('OCR no está habilitado, aprobado o configurado')
     expect(wrapper.text()).toContain('Cargá los datos a mano')
@@ -855,6 +920,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     const input = wrapper.find('input[aria-label="Archivo para OCR"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['sintético'], 'factura.pdf', { type: 'application/pdf' })] })
@@ -926,6 +992,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
 
     await wrapper.find('.new-button').trigger('click')
     let input = wrapper.find('input[aria-label="Archivo para OCR"]')
@@ -937,9 +1004,11 @@ describe('aplicación', () => {
 
     await wrapper.find('.context label:first-child select').setValue(2)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     expect(configCalls).toBe(2)
     await wrapper.find('.context label:first-child select').setValue(1)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
 
     await wrapper.find('.new-button').trigger('click')
     input = wrapper.find('input[aria-label="Archivo para OCR"]')
@@ -993,6 +1062,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
+    await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
     const input = wrapper.find('input[aria-label="Archivo para OCR"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['foto'], 'foto.png', { type: 'image/png' })] })
@@ -1076,7 +1146,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     const form = wrapper.find('.payment-box form.stack')
     await form.find('input[placeholder="0,00"]').setValue('121,12')
@@ -1124,7 +1194,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Abrir')?.trigger('click')
     await flushPromises()
@@ -1156,7 +1226,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     await wrapper.findAll('button').find((button) => button.text() === 'Abrir')?.trigger('click')
     await wrapper.findAll('button').find((button) => button.text() === 'Cerrar sesión')?.trigger('click')
@@ -1193,7 +1263,7 @@ describe('aplicación', () => {
     }))
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Cuentas a pagar')?.trigger('click')
+    await enterModule(wrapper, 'pagos')
     await flushPromises()
     const rowFor = (reference: string) => wrapper.findAll('.ap-row').find((row) => row.text().includes(reference))!
     await rowFor('PAGO PRIMERO').find('button').trigger('click')

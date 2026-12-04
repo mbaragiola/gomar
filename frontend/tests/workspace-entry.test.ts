@@ -9,7 +9,7 @@ const accounts = [
     capacidades: ['read_business_data', 'sell_pos', 'record_supplier_payments', 'reconcile_financial_data'] },
 ]
 const loc = { entity: 7, outlet: 42 }
-function dashboard(extra?: (url: string) => Response | undefined) {
+function dashboard(extra?: (url: string) => Response | Promise<Response> | undefined) {
   const fetch = vi.fn(async (url: string) => {
     const changed = extra?.(url)
     if (changed) return changed
@@ -24,7 +24,7 @@ function dashboard(extra?: (url: string) => Response | undefined) {
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
-const link = (wrapper: ReturnType<typeof mount>) => wrapper.find('nav a[href^="/pos?"]')
+const link = (wrapper: ReturnType<typeof mount>) => wrapper.find('a[data-module="caja"]')
 
 afterEach(() => {
   window.history.replaceState(null, '', '/')
@@ -80,8 +80,8 @@ describe('enlace exacto al negocio y local', () => {
     await flushPromises()
     expect(app.get('ul[aria-labelledby="staff-outlet-names"]').text()).toContain('Cocina')
     expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
-    expect(app.get('nav').text()).toContain('Cuentas a pagar')
-    expect(app.get('nav').text()).toContain('Conciliación financiera')
+    expect(app.get('.staff-modules').text()).toContain('Pagos a proveedores')
+    expect(app.get('.staff-modules').text()).toContain('Conciliación financiera')
     app.unmount()
   })
 
@@ -138,6 +138,74 @@ describe('enlace exacto al negocio y local', () => {
     await app.get('main button').trigger('click')
     await flushPromises()
     expect(app.get('ul[aria-labelledby="staff-legal-names"]').text()).toContain('Comercio Uno')
+    app.unmount()
+  })
+
+  it.each([200, 500])('ignora descubrimiento anterior al volver al mismo negocio (%s)', async (status) => {
+    let finishOldA!: (response: Response) => void
+    let finishOldB!: (response: Response) => void
+    const oldA = new Promise<Response>(resolve => { finishOldA = resolve })
+    const oldB = new Promise<Response>(resolve => { finishOldB = resolve })
+    let aVisits = 0
+    let bVisits = 0
+    dashboard(url => {
+      if (url.endsWith('/entities/7/outlets') && ++aVisits === 1) return oldA
+      if (url.endsWith('/entities/1/outlets') && ++bVisits === 2) return oldB
+    })
+    const app = mount(App)
+    await flushPromises()
+    const business = app.get('select[aria-label="Razón social"]')
+    expect(app.get('.staff-modules').text()).toContain('Primera sucursal')
+    await business.setValue('7')
+    expect(app.get('[role="status"]').text()).toBe('Cargando locales…')
+    expect(app.find('.staff-modules').exists()).toBe(false)
+    await business.setValue('1')
+    await business.setValue('7')
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    expect(app.get('.staff-modules').text()).toContain('Galería')
+    finishOldB(Response.json(status === 200 ? [{ id: 88, nombre: 'Local anterior B' }] : { detail: 'Error anterior B' }, { status }))
+    finishOldA(Response.json([{ id: 99, nombre: 'Local anterior A' }]))
+    await flushPromises()
+    expect(app.find('[role="alert"]').exists()).toBe(false)
+    expect(app.text()).not.toContain('Local anterior')
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=40')
+    await app.get('select[aria-label="Local"]').setValue('42')
+    expect(link(app).attributes('href')).toBe('/pos?entidad=7&local=42')
+    app.unmount()
+  })
+
+  it('vuelve de Caja al mismo local, recupera el foco y vuelve a verificar el permiso', async () => {
+    const uuid = { entity: '11111111-1111-7111-8111-111111111111', outlet: '22222222-2222-8222-8222-222222222222' }
+    let allowed = true
+    dashboard(url => {
+      if (url.endsWith('/entities')) return Response.json([{ ...accounts[1], uuid: uuid.entity }, accounts[0]])
+      if (url.endsWith('/entities/7/outlets')) return Response.json([
+        { id: 40, nombre: 'Galería' },
+        ...(allowed ? [{ id: 42, uuid: uuid.outlet, nombre: 'Cocina' }] : []),
+      ])
+    })
+    const app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('select[aria-label="Local"]').setValue('42')
+    expect(link(app).attributes('href')).toBe(workspaceHref(uuid, true))
+    // Keep jsdom on this page after the normal click handler records the return destination.
+    app.element.addEventListener('click', (event: Event) => event.preventDefault(), { once: true })
+    await link(app).trigger('click')
+    const restore = () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    restore()
+    await flushPromises()
+    expect(link(app).attributes('href')).toBe(workspaceHref(uuid, true))
+    expect(document.activeElement).toBe(link(app).element)
+    expect(window.location.search).toBe('')
+
+    allowed = false
+    restore()
+    await flushPromises()
+    expect(app.get('h1').text()).toBe('Este local no está disponible')
+    expect(link(app).exists()).toBe(false)
+    expect(app.text()).not.toContain('Cocina')
+    expect(app.text()).not.toContain('Galería')
     app.unmount()
   })
 

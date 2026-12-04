@@ -115,6 +115,7 @@ async function journey(browser, device, denied, useUUID) {
       await integrations.getByRole('button', { name: 'Codex', exact: true }).click()
       await page.getByRole('heading', { name: 'Conectar Codex' }).waitFor()
       assert.match(await page.locator('pre code').textContent(), /^codex mcp add .*https:\/\/product\.gomar\.test\/mcp.* --oauth-client-id turnate-codex$/)
+      await page.getByRole('button', { name: 'Volver al inicio', exact: true }).click()
       await caja.click()
       await page.waitForURL(product + pos)
       assert.equal(await page.title(), `${brand} · Caja`)

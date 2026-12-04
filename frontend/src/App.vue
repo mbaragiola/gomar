@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { appName } from './app-brand'
 import { lockOfflinePOS } from './pos/storage'
-import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, matchesWorkspaceReference, workspaceHref } from './workspace-selection'
+import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, matchesWorkspaceReference, workspaceHref, workspaceQuery } from './workspace-selection'
 import type { WorkspaceEntry, WorkspaceReference } from './workspace-selection'
 import { ApiError, download, observeSessionRejection, request } from './api'
 import { beginSignOut, completeSignOut, isPendingSignOut, pendingSignOut, withSignOutLock } from './session-revocation'
@@ -25,6 +25,7 @@ import KnowledgePanel from './components/KnowledgePanel.vue'
 import ProviderSignIn from './components/ProviderSignIn.vue'
 import EmployeeSignIn from './components/EmployeeSignIn.vue'
 import ManageEmployees from './components/ManageEmployees.vue'
+import StaffModuleGrid from './components/StaffModuleGrid.vue'
 import PublicReservations from './components/PublicReservations.vue'
 import StaffReservations from './components/StaffReservations.vue'
 import ReconciliationPanel from './components/ReconciliationPanel.vue'
@@ -56,8 +57,10 @@ const entities = ref<Entity[]>([])
 const workspaceEntry = ref<WorkspaceEntry>(initialWorkspaceEntry(window))
 const workspaceDenied = ref(false)
 const workspaceRetentionError = ref(false)
+const discoveringOutlets = ref(false)
+let workspaceReturn: { query: string; module: 'caja' | 'ventas' } | undefined
 function keepWorkspaceForProvider() {
-  const target = workspaceEntry.value
+  const target = workspaceEntry.value ?? workspaceQuery(workspaceReturn?.query ?? '')
   if (!target || target === 'invalid') return true
   workspaceRetentionError.value = !carryWorkspaceEntry(window, target)
   return !workspaceRetentionError.value
@@ -102,9 +105,20 @@ const paymentReceiptInput = ref<HTMLInputElement | null>(null)
 const paymentReceipt = ref<{ paymentId: number; file: File } | null>(null)
 const activePaymentReceipt = computed(() => paymentReceipt.value?.paymentId === activePayment.value?.id
   ? paymentReceipt.value : null)
-type StaffView = 'documents' | 'payables' | 'reconciliation' | 'stock' | 'delivery' | 'reservations' | 'knowledge' | 'chat' | 'suppliers' | 'access'
-const staffView = ref<StaffView>('documents')
+type StaffPanel = 'documents' | 'payables' | 'reconciliation' | 'stock' | 'delivery' | 'reservations' | 'knowledge' | 'chat' | 'suppliers' | 'access'
+type StaffView = 'dashboard' | StaffPanel
+type StaffModule = {
+  id: 'caja' | 'documentos' | 'pagos' | 'conciliacion' | 'ventas' | 'stock' | 'delivery' | 'reservas' | 'empleados' | 'manual' | 'proveedores' | 'accesos'
+  label: string
+  href?: string
+  panel?: StaffPanel
+}
+const staffView = ref<StaffView>('dashboard')
+const staffDashboard = ref<HTMLElement | null>(null)
+const managementPanel = ref<HTMLElement | null>(null)
 const staffHeading = ref<HTMLHeadingElement | null>(null)
+let returnModule: StaffModule['id'] | undefined
+let returnControl: HTMLElement | undefined
 const documentHeading = ref<HTMLHeadingElement | null>(null)
 const mobileDetail = ref(false)
 const showCreate = ref(false)
@@ -120,13 +134,14 @@ const uploadFile = ref<File | null>(null)
 const intakeFile = ref<File | null>(null)
 const intakeOperation = ref<IntakeOperation | null>(null)
 const ocrDraft = ref<OcrDraft | null>(null)
-const ocrConfig = ref<OcrConfig>({
+const disabledOcrConfig: OcrConfig = {
   habilitado: false,
   proveedor: 'Gemini API',
   version_aviso: '',
   aviso: '',
   mensaje: 'OCR no está habilitado, aprobado o configurado. Cargá los datos a mano y después adjuntá el archivo.',
-})
+}
+const ocrConfig = ref<OcrConfig>(disabledOcrConfig)
 const ocrDisclosureAcceptedVersion = ref<string | null>(null)
 const createSupplierOnConfirm = ref(false)
 let sessionGeneration = 0
@@ -210,9 +225,9 @@ watch(() => authenticated.value && entities.value.some(entity => entity.capacida
   }
 })
 
-function openConnection(client: 'claude' | 'codex') {
+function openConnection(client: 'claude' | 'codex', event: MouseEvent) {
   mcpClient.value = client
-  selectStaffView('chat')
+  openStaffPanel('chat', event)
 }
 
 async function approveRemote() {
@@ -244,40 +259,182 @@ const showDocumentDetail = computed(() => mobileDetail.value && !!(selectedDocum
 const hasOutlet = computed(() => !!selectedOutletId.value && outlets.value.some(item => item.id === selectedOutletId.value))
 const canUseChat = computed(() => hasOutlet.value && (canConnectMCP.value || canReviewWikiProposals.value ||
   canReviewWikiEditProposals.value || canReviewDocumentProposals.value || canReviewStockReceiptProposals.value || canManageMcpProposalSessions.value))
-const viewNames: Record<StaffView, string> = {
+const viewNames: Record<StaffPanel, string> = {
   documents: 'Comprobantes', payables: 'Cuentas a pagar', reconciliation: 'Conciliación financiera',
   stock: 'Stock del local', delivery: 'Bandeja de delivery', reservations: 'Reservas del local', knowledge: 'Manual del local',
   chat: 'Integraciones', suppliers: 'Proveedores', access: 'Accesos y locales',
 }
-function focusStaffHeading() {
-  void nextTick(() => staffHeading.value?.focus())
-}
-function selectStaffView(view: StaffView, preserveHandoff = false) {
-  const wasShowingDetail = showDocumentDetail.value
-  if (!preserveHandoff) clearHandoffLocation()
-  if (staffView.value === view) {
-    if (!preserveHandoff && view === 'documents' && wasShowingDetail) returnToDocuments()
-    return
+
+const staffModules = computed<readonly StaffModule[]>(() => {
+  const entity = currentEntity.value
+  const outlet = outlets.value.find(item => item.id === selectedOutletId.value)
+  if (discoveringOutlets.value || workspaceDenied.value || !entity || !outlet) return []
+  const modules: StaffModule[] = []
+  if (canSellAtSelectedOutlet.value) modules.push({
+    id: 'caja', label: 'Caja', href: workspaceHref({ entity: entity.uuid ?? entity.id, outlet: outlet.uuid ?? outlet.id }, true),
+  })
+  if (canReadBusiness.value) modules.push({ id: 'documentos', label: 'Comprobantes de compras', panel: 'documents' })
+  if (canRecordPayments.value) modules.push({ id: 'pagos', label: 'Pagos a proveedores', panel: 'payables' })
+  if (canReconcile.value) modules.push({ id: 'conciliacion', label: 'Conciliación financiera', panel: 'reconciliation' })
+  if (hasCapability('export_financial_reports')) modules.push({
+    id: 'ventas', label: 'Exportar ventas', href: `/exportaciones/ventas/${entity.id}/${outlet.id}`,
+  })
+  if (canReadStock.value) modules.push({ id: 'stock', label: 'Stock', panel: 'stock' })
+  if (canReadDelivery.value) modules.push({ id: 'delivery', label: 'Delivery', panel: 'delivery' })
+  if (canManageAccess.value) {
+    modules.push({ id: 'reservas', label: 'Reservas', panel: 'reservations' })
+    if (hasCapability('manage_organization_employees')) modules.push({ id: 'empleados', label: 'Empleados', panel: 'access' })
   }
+  if (canReadBusiness.value) modules.push({ id: 'manual', label: 'Manual del local', panel: 'knowledge' })
+  if (canManageSuppliers.value) modules.push({ id: 'proveedores', label: 'Proveedores', panel: 'suppliers' })
+  if (canManageAccess.value) modules.push({ id: 'accesos', label: 'Accesos y locales', panel: 'access' })
+  return modules
+})
+
+function focusStaffHeading() {
+  const context = contextGeneration
+  const view = staffView.value
+  void nextTick(() => {
+    if (context === contextGeneration && view === staffView.value) staffHeading.value?.focus()
+  })
+}
+async function selectStaffView(view: StaffView, preserveHandoff = false) {
+  if (!preserveHandoff) clearHandoffLocation()
+  if (staffView.value === view) return
   staffView.value = view
   mobileDetail.value = false
-  if (view === 'access' && !showManagement.value) void toggleManagement()
-  if (view !== 'access') showManagement.value = false
-  if (view === 'payables' && !showAccountsPayable.value) void toggleAccountsPayable()
-  if (view !== 'payables') showAccountsPayable.value = false
+  showManagement.value = view === 'access'
+  showAccountsPayable.value = view === 'payables'
   showReconciliation.value = view === 'reconciliation'
   showStock.value = view === 'stock'
   showDelivery.value = view === 'delivery'
   showReservations.value = view === 'reservations'
   showKnowledge.value = view === 'knowledge'
   showSupplierManagement.value = view === 'suppliers'
-  focusStaffHeading()
+  if (view !== 'dashboard') focusStaffHeading()
+
+  const session = sessionGeneration
+  const context = contextGeneration
+  const entity = selectedEntityId.value
+  const outlet = selectedOutletId.value
+  if (!entity) return
+  const current = () => contextIsCurrent(session, context, entity) && selectedOutletId.value === outlet && staffView.value === view
+  try {
+    if (view === 'access' && canManageAccess.value) await loadManagement(session, context)
+    if (view === 'suppliers' && canManageSuppliers.value && hasOutlet.value) await loadStaffSuppliers(entity, current)
+    if (view === 'payables' && canRecordPayments.value && hasOutlet.value) {
+      treasuryHistoryGeneration += 1
+      archivedPayable.value = null
+      archivedPayment.value = null
+      await loadStaffSuppliers(entity, current)
+      if (current()) await loadAccountsPayable(session, context)
+    }
+    if (view === 'documents' && hasOutlet.value && canReadBusiness.value) {
+      await Promise.all([
+        loadDocuments(session, context),
+        canManageDrafts.value ? loadDocumentSetup(entity, current) : undefined,
+      ])
+    }
+  } catch (value) {
+    if (current()) showError(value)
+  }
+}
+
+async function selectStaffModule(id: string) {
+  const module = staffView.value === 'dashboard' ? staffModules.value.find(item => item.id === id) : undefined
+  if (!module?.panel) return
+  returnModule = module.id
+  returnControl = undefined
+  const context = contextGeneration
+  await selectStaffView(module.panel)
+  if (module.id !== 'empleados' || context !== contextGeneration || staffView.value !== 'access' ||
+      returnModule !== module.id || document.activeElement !== staffHeading.value) return
+  const heading = managementPanel.value?.querySelector<HTMLElement>('[aria-label="Empleados de la organización"] h3')
+  if (heading) {
+    heading.tabIndex = -1
+    heading.focus()
+  }
+}
+
+function openStaffPanel(view: StaffPanel, event: MouseEvent) {
+  returnModule = undefined
+  returnControl = event.currentTarget as HTMLElement
+  void selectStaffView(view)
+}
+
+function focusDashboard(id?: StaffModule['id'], control?: HTMLElement) {
+  const context = contextGeneration
+  void nextTick(() => {
+    if (context !== contextGeneration || staffView.value !== 'dashboard') return
+    const tile = id ? staffDashboard.value?.querySelector<HTMLElement>(`[data-module="${id}"]`) : undefined
+    if (tile) tile.focus()
+    else if (control?.isConnected) control.focus()
+    else {
+      const heading = staffDashboard.value?.querySelector<HTMLElement>('h1, h2')
+      if (heading) heading.tabIndex = -1
+      heading?.focus()
+    }
+  })
+}
+
+function returnToDashboard() {
+  const module = returnModule
+  const control = returnControl
+  returnModule = undefined
+  returnControl = undefined
+  void selectStaffView('dashboard')
+  focusDashboard(module, control)
+}
+
+function rememberNativeModule(event: MouseEvent) {
+  const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-module]')
+  if (!link) return
+  const module = staffModules.value.find(item => item.id === link.dataset.module)
+  const entity = currentEntity.value
+  const outlet = outlets.value.find(item => item.id === selectedOutletId.value)
+  if (!entity || !outlet || (module?.id !== 'caja' && module?.id !== 'ventas') || module.href !== link.getAttribute('href')) {
+    event.preventDefault()
+    return
+  }
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  const query = workspaceHref({ entity: entity.uuid ?? entity.id, outlet: outlet.uuid ?? outlet.id }).slice(1)
+  window.history.replaceState({ ...window.history.state, staffWorkspaceReturn: { query, module: module.id } }, '')
+}
+
+function clearStaffWorkspaceEntry() {
+  workspaceReturn = undefined
+  if (window.history.state?.staffWorkspaceReturn) {
+    const state = { ...window.history.state }
+    delete state.staffWorkspaceReturn
+    window.history.replaceState(state, '')
+  }
+  clearWorkspaceEntry(window)
+  workspaceEntry.value = undefined
+}
+
+function readWorkspaceReturn() {
+  const marker = window.history.state?.staffWorkspaceReturn
+  workspaceReturn = marker && typeof marker.query === 'string' && (marker.module === 'caja' || marker.module === 'ventas')
+    ? { query: marker.query, module: marker.module } : undefined
+}
+
+function revalidateRestoredWorkspace(event: PageTransitionEvent) {
+  if (!event.persisted) return
+  workspaceEntry.value = initialWorkspaceEntry(window)
+  readWorkspaceReturn()
+  void initialize()
 }
 function showMobileDocument() {
   if (staffView.value !== 'documents' || (!selectedDocument.value && !shownHandoff.value)) return
   mobileDetail.value = true
   if (!shownHandoff.value && window.matchMedia?.('(max-width: 850px)').matches) {
-    void nextTick(() => documentHeading.value?.focus())
+    const context = contextGeneration
+    const record = selectedDocument.value
+    void nextTick(() => {
+      if (context === contextGeneration && staffView.value === 'documents' && mobileDetail.value && selectedDocument.value === record) {
+        documentHeading.value?.focus()
+      }
+    })
   }
 }
 function returnToDocuments() {
@@ -378,6 +535,7 @@ function clearDocumentState(resetBusy = true) {
   intakeFile.value = null
   intakeOperation.value = null
   ocrDraft.value = null
+  ocrConfig.value = disabledOcrConfig
   ocrDisclosureAcceptedVersion.value = null
   createSupplierOnConfirm.value = false
   detailGeneration += 1
@@ -385,7 +543,10 @@ function clearDocumentState(resetBusy = true) {
 }
 
 function clearContextState(resetBusy = true) {
-  staffView.value = 'documents'
+  staffView.value = 'dashboard'
+  returnModule = undefined
+  returnControl = undefined
+  discoveringOutlets.value = false
   mobileDetail.value = false
   outlets.value = []
   suppliers.value = []
@@ -439,7 +600,7 @@ async function initialize() {
   loading.value = true
   try {
     await request('/auth/csrf')
-    const me = await request<{ usuario: string }>('/auth/me')
+    const me = await request<{ usuario: string }>('/auth/me', { cache: 'no-store' })
     if (!sessionIsCurrent(sessionToken)) return
     username.value = me.usuario
     await loadEntities(sessionToken)
@@ -453,6 +614,7 @@ async function initialize() {
     if (sessionIsCurrent(sessionToken)) {
       loading.value = false
       if (shownHandoff.value) void nextTick(() => { if (shownHandoff.value) attachmentHeading.value?.focus() })
+      else if (workspaceReturn && !workspaceDenied.value) focusDashboard(workspaceReturn.module)
     }
   }
 }
@@ -484,8 +646,7 @@ async function signIn() {
 
 function endLocalSession() {
   clearHandoffLocation()
-  clearWorkspaceEntry(window)
-  workspaceEntry.value = undefined
+  clearStaffWorkspaceEntry()
   workspaceDenied.value = false
   workspaceRetentionError.value = false
   employeeSignIn.value = false
@@ -529,10 +690,10 @@ function signOut() {
 }
 
 async function loadEntities(sessionToken: number) {
-  const values = await request<Entity[]>('/entities')
+  const values = await request<Entity[]>('/entities', { cache: 'no-store' })
   if (!sessionIsCurrent(sessionToken)) return
   entities.value = values
-  const target = workspaceEntry.value
+  const target = workspaceEntry.value ?? workspaceQuery(workspaceReturn?.query ?? '')
   if (target) {
     workspaceDenied.value = true
     if (target === 'invalid') return
@@ -546,8 +707,10 @@ async function loadEntities(sessionToken: number) {
       throw value
     }
     workspaceDenied.value = false
-    clearWorkspaceEntry(window)
-    window.history.replaceState(window.history.state, '', workspaceHref(target))
+    if (workspaceEntry.value) {
+      clearWorkspaceEntry(window)
+      window.history.replaceState(window.history.state, '', workspaceHref(target))
+    }
     return
   }
   workspaceDenied.value = false
@@ -556,8 +719,7 @@ async function loadEntities(sessionToken: number) {
 }
 
 async function openAllWorkspaces() {
-  clearWorkspaceEntry(window)
-  workspaceEntry.value = undefined
+  clearStaffWorkspaceEntry()
   workspaceDenied.value = false
   workspaceRetentionError.value = false
   if (!authenticated.value) return
@@ -584,38 +746,38 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
   error.value = ''
   const entityId = selectedEntityId.value
   if (!entityId) return false
-  const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`)
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
-  const selected = preferredOutlet === undefined ? nextOutlets[0] : nextOutlets.find(outlet => matchesWorkspaceReference(outlet, preferredOutlet))
-  if (preferredOutlet !== undefined && !selected) return false
-  const nextSuppliers = nextOutlets.length
-    ? await request<Supplier[]>(`/entities/${entityId}/suppliers`)
-    : []
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
-  outlets.value = nextOutlets
-  suppliers.value = nextSuppliers
-  let nextOcrConfig: OcrConfig
+  discoveringOutlets.value = true
+  const current = () => contextIsCurrent(sessionToken, contextToken, entityId)
   try {
-    nextOcrConfig = await request<OcrConfig>('/ocr/config')
-  } catch {
-    nextOcrConfig = {
-      habilitado: false,
-      proveedor: 'Gemini API',
-      version_aviso: '',
-      aviso: '',
-      mensaje: 'OCR no está habilitado, aprobado o configurado. Cargá los datos a mano y después adjuntá el archivo.',
-    }
+    const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`, { cache: 'no-store' })
+    if (!current()) return false
+    const selected = preferredOutlet === undefined ? nextOutlets[0] : nextOutlets.find(outlet => matchesWorkspaceReference(outlet, preferredOutlet))
+    if (preferredOutlet !== undefined && !selected) return false
+    outlets.value = nextOutlets
+    selectedOutletId.value = selected?.id ?? null
+    return true
+  } finally {
+    if (current()) discoveringOutlets.value = false
   }
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return false
-  if (nextOcrConfig.version_aviso !== ocrConfig.value.version_aviso) {
-    ocrDisclosureAcceptedVersion.value = null
+}
+
+async function loadStaffSuppliers(entity: number, current: () => boolean) {
+  const nextSuppliers = await request<Supplier[]>(`/entities/${entity}/suppliers`)
+  if (current()) suppliers.value = nextSuppliers
+}
+
+async function loadDocumentSetup(entity: number, current: () => boolean) {
+  const [, config] = await Promise.all([
+    loadStaffSuppliers(entity, current),
+    request<OcrConfig>('/ocr/config').catch(() => disabledOcrConfig),
+  ])
+  if (!current()) return
+  if (config.version_aviso !== ocrConfig.value.version_aviso) ocrDisclosureAcceptedVersion.value = null
+  ocrConfig.value = config
+  if (!documentForm.supplier_id && !ocrDraft.value) {
+    documentForm.supplier_id = suppliers.value[0]?.id ?? 0
+    documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
   }
-  ocrConfig.value = nextOcrConfig
-  selectedOutletId.value = selected?.id ?? null
-  documentForm.supplier_id = suppliers.value[0]?.id ?? 0
-  documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
-  await loadDocuments(sessionToken, contextToken)
-  return contextIsCurrent(sessionToken, contextToken, entityId)
 }
 
 async function loadManagement(sessionToken = sessionGeneration, contextToken = contextGeneration) {
@@ -627,11 +789,6 @@ async function loadManagement(sessionToken = sessionGeneration, contextToken = c
   } catch (value) {
     if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
   }
-}
-
-async function toggleManagement() {
-  showManagement.value = !showManagement.value
-  if (showManagement.value) await loadManagement()
 }
 
 async function saveEntity() {
@@ -667,9 +824,7 @@ async function createOutlet() {
   try {
     await loadContext(sessionToken, true, selectedOutletId.value ?? undefined)
     if (!contextIsCurrent(sessionToken, reloadContextToken, entityId)) return
-    staffView.value = 'access'
-    showManagement.value = true
-    await loadManagement(sessionToken, reloadContextToken)
+    await selectStaffView('access')
   } catch (value) {
     if (contextIsCurrent(sessionToken, reloadContextToken, entityId)) showError(value)
   }
@@ -749,12 +904,12 @@ async function saveSupplier(supplier: Supplier) {
     if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
     return
   }
-  if (!contextIsCurrent(sessionToken, contextToken, entityId)) return
-  const reloadContextToken = contextGeneration + 1
+  const current = () => contextIsCurrent(sessionToken, contextToken, entityId) && staffView.value === 'suppliers'
+  if (!current()) return
   try {
-    await loadContext(sessionToken)
+    await loadStaffSuppliers(entityId, current)
   } catch (value) {
-    if (contextIsCurrent(sessionToken, reloadContextToken, entityId)) showError(value)
+    if (current()) showError(value)
   }
 }
 
@@ -766,9 +921,9 @@ async function loadDocuments(sessionToken = sessionGeneration, contextToken = co
   total.value = { cantidad: 0, totales: [] }
   selectedDocument.value = null
   const entityId = selectedEntityId.value
-  if (!entityId) return
   const outletId = selectedOutletId.value
-  const query = outletId ? `?outlet_id=${outletId}` : ''
+  if (!entityId || !outletId || !hasOutlet.value || !canReadBusiness.value) return
+  const query = `?outlet_id=${outletId}`
   const [nextDocuments, nextTotal] = await Promise.all([
     request<Document[]>(`/entities/${entityId}/documents${query}`),
     request<{ cantidad: number; totales: { moneda: string; cantidad: number; total: string }[] }>(`/entities/${entityId}/totals${query}`),
@@ -888,31 +1043,28 @@ async function exitDraftQueue() {
 
 async function changeEntity() {
   clearHandoffLocation()
-  clearWorkspaceEntry(window)
-  workspaceEntry.value = undefined
+  clearStaffWorkspaceEntry()
   const sessionToken = sessionGeneration
+  const entity = selectedEntityId.value
+  const context = contextGeneration + 1
   try {
     await loadContext(sessionToken)
   } catch (value) {
-    if (sessionIsCurrent(sessionToken)) showError(value)
+    if (entity && contextIsCurrent(sessionToken, context, entity)) showError(value)
   }
 }
 
-async function changeOutlet() {
-  clearWorkspaceEntry(window)
-  workspaceEntry.value = undefined
-  selectStaffView('documents')
-  const contextToken = ++contextGeneration
+function changeOutlet() {
+  contextGeneration += 1
+  clearStaffWorkspaceEntry()
+  returnModule = undefined
+  returnControl = undefined
+  void selectStaffView('dashboard')
+  management.value = null
+  suppliers.value = []
   clearDocumentState()
   clearPaymentContext()
-  documentForm.supplier_id = suppliers.value[0]?.id ?? 0
-  documentForm.issuer_cuit = suppliers.value[0]?.cuit ?? ''
   error.value = ''
-  try {
-    await loadDocuments(sessionGeneration, contextToken)
-  } catch (value) {
-    if (contextToken === contextGeneration) showError(value)
-  }
 }
 
 function openReferenceDocument(id: number) {
@@ -1289,8 +1441,11 @@ async function confirmOcrDraft() {
     ocrDisclosureAcceptedVersion.value = null
     createSupplierOnConfirm.value = false
     showCreate.value = false
-    await loadContext(sessionToken)
-    if (contextIsCurrent(sessionToken, contextGeneration, entityId)) await openDocument(created.id)
+    showSupplier.value = false
+    resetForms()
+    const current = () => contextIsCurrent(sessionToken, contextToken, entityId) && staffView.value === 'documents'
+    await Promise.all([loadDocuments(sessionToken, contextToken), loadDocumentSetup(entityId, current)])
+    if (current()) await openDocument(created.id)
   } catch (value) {
     if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
   } finally {
@@ -1445,22 +1600,6 @@ async function loadAccountsPayable(sessionToken = sessionGeneration, contextToke
   payables.value = nextPayables
   payments.value = nextPayments
   if (!paymentForm.supplier_id) paymentForm.supplier_id = suppliers.value[0]?.id ?? 0
-}
-
-async function toggleAccountsPayable() {
-  const sessionToken = sessionGeneration
-  const contextToken = contextGeneration
-  const entityId = selectedEntityId.value
-  showAccountsPayable.value = !showAccountsPayable.value
-  if (!showAccountsPayable.value || !entityId) return
-  treasuryHistoryGeneration += 1
-  archivedPayable.value = null
-  archivedPayment.value = null
-  try {
-    await loadAccountsPayable(sessionToken, contextToken)
-  } catch (value) {
-    if (contextIsCurrent(sessionToken, contextToken, entityId)) showError(value)
-  }
 }
 
 async function postSelectedDocumentToPayable() {
@@ -1692,6 +1831,8 @@ let stopObservingSession: (() => void) | undefined
 
 onMounted(() => {
   if (publicVenue) return
+  readWorkspaceReturn()
+  window.addEventListener('pageshow', revalidateRestoredWorkspace)
   window.addEventListener('hashchange', syncAttachmentHandoff)
   stopObservingSession = observeSessionRejection(() => {
     if (!authenticated.value) return
@@ -1705,6 +1846,7 @@ onMounted(() => {
   return initialize()
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('pageshow', revalidateRestoredWorkspace)
   window.removeEventListener('hashchange', syncAttachmentHandoff)
   stopObservingSession?.()
 })
@@ -1786,7 +1928,7 @@ onBeforeUnmount(() => {
             >{{ outlet.nombre }}</button>
           </li>
         </ul>
-        <p v-else-if="currentEntity" class="muted">No tenés locales asignados en este negocio.</p>
+        <p v-else-if="currentEntity && !discoveringOutlets" class="muted">No tenés locales asignados en este negocio.</p>
       </details>
       <section v-if="!workspaceDenied && entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
         <label>Razón social
@@ -1796,7 +1938,7 @@ onBeforeUnmount(() => {
         </label>
         <label>Local
           <select v-model="selectedOutletId" aria-label="Local" :disabled="!outlets.length" @change="changeOutlet">
-            <option v-if="!outlets.length" :value="null">Sin locales asignados</option>
+            <option v-if="!outlets.length" :value="null">{{ discoveringOutlets ? 'Cargando locales…' : 'Sin locales asignados' }}</option>
             <option v-for="outlet in outlets" :key="outlet.id" :value="outlet.id">{{ outlet.nombre }}</option>
           </select>
         </label>
@@ -1816,40 +1958,40 @@ onBeforeUnmount(() => {
         </section>
 
         <nav v-if="hasOutlet && canConnectRemote" class="staff-integrations" aria-label="Conectar asistentes">
-          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'claude' ? 'page' : undefined" @click="openConnection('claude')">
+          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'claude' ? 'page' : undefined" @click="openConnection('claude', $event)">
             <img :src="claudeLogo" width="20" height="20" alt=""> Claude
           </button>
-          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'codex' ? 'page' : undefined" @click="openConnection('codex')">
+          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' && mcpClient === 'codex' ? 'page' : undefined" @click="openConnection('codex', $event)">
             <img :src="codexLogo" width="20" height="20" alt=""> Codex
           </button>
         </nav>
-        <nav class="staff-nav" aria-label="Tareas del local">
-          <a v-if="canSellAtSelectedOutlet && selectedEntityId && selectedOutletId" :href="workspaceHref({ entity: currentEntity?.uuid ?? selectedEntityId, outlet: outlets.find(item => item.id === selectedOutletId)?.uuid ?? selectedOutletId }, true)">Caja</a>
-          <button type="button" :aria-current="staffView === 'documents' ? 'page' : undefined" @click="selectStaffView('documents')">Comprobantes</button>
-          <button v-if="canRecordPayments" type="button" :aria-current="staffView === 'payables' ? 'page' : undefined" @click="selectStaffView('payables')">Cuentas a pagar</button>
-          <a v-if="hasOutlet && hasCapability('export_financial_reports')" :href="`/exportaciones/ventas/${selectedEntityId}/${selectedOutletId}`">Exportar ventas</a>
-          <button v-if="canReconcile" type="button" :aria-current="staffView === 'reconciliation' ? 'page' : undefined" @click="selectStaffView('reconciliation')">Conciliación financiera</button>
-          <button v-if="hasOutlet && canReadStock" type="button" :aria-current="staffView === 'stock' ? 'page' : undefined" @click="selectStaffView(staffView === 'stock' ? 'documents' : 'stock')">{{ staffView === 'stock' ? 'Cerrar stock del local' : 'Ver stock del local' }}</button>
-          <button v-if="hasOutlet && canReadDelivery" type="button" :aria-current="staffView === 'delivery' ? 'page' : undefined" @click="selectStaffView(staffView === 'delivery' ? 'documents' : 'delivery')">{{ staffView === 'delivery' ? 'Cerrar bandeja de delivery' : 'Abrir bandeja de delivery' }}</button>
-          <button v-if="hasOutlet && canManageAccess" type="button" :aria-current="staffView === 'reservations' ? 'page' : undefined" @click="selectStaffView(staffView === 'reservations' ? 'documents' : 'reservations')">{{ staffView === 'reservations' ? 'Cerrar reservas' : 'Ver reservas del local' }}</button>
-          <button v-if="hasOutlet && canReadBusiness" type="button" :aria-current="staffView === 'knowledge' ? 'page' : undefined" @click="selectStaffView(staffView === 'knowledge' ? 'documents' : 'knowledge')">{{ staffView === 'knowledge' ? 'Cerrar manual del local' : 'Abrir manual del local' }}</button>
-          <button v-if="canUseChat && !canConnectRemote" type="button" :aria-current="staffView === 'chat' ? 'page' : undefined" @click="selectStaffView('chat')">Integraciones</button>
-          <details v-if="canManageAccess || canManageSuppliers" class="staff-admin">
+        <nav v-if="canUseChat && !canConnectRemote" class="staff-integrations" aria-label="Integraciones">
+          <button type="button" class="staff-integration" :aria-current="staffView === 'chat' ? 'page' : undefined" @click="openStaffPanel('chat', $event)">Integraciones</button>
+        </nav>
+        <nav v-if="!discoveringOutlets && !hasOutlet && (canManageAccess || canManageSuppliers)" v-show="staffView === 'dashboard'" class="staff-nav" aria-label="Administración">
+          <details class="staff-admin">
             <summary>Administración</summary>
             <div class="staff-admin-items">
-              <button v-if="canManageAccess" type="button" :aria-current="staffView === 'access' ? 'page' : undefined" @click="staffView === 'access' ? selectStaffView('documents') : selectStaffView('access')">{{ staffView === 'access' ? 'Cerrar accesos' : 'Gestionar accesos' }}</button>
-              <button v-if="canManageSuppliers" type="button" :aria-current="staffView === 'suppliers' ? 'page' : undefined" @click="staffView === 'suppliers' ? selectStaffView('documents') : selectStaffView('suppliers')">{{ staffView === 'suppliers' ? 'Cerrar proveedores' : 'Gestionar proveedores' }}</button>
+              <button v-if="canManageAccess" type="button" @click="openStaffPanel('access', $event)">Gestionar accesos</button>
+              <button v-if="canManageSuppliers" type="button" @click="openStaffPanel('suppliers', $event)">Gestionar proveedores</button>
             </div>
           </details>
         </nav>
-        <header class="staff-view-heading" :class="{ 'staff-mobile-detail': showDocumentDetail }">
-          <h1 ref="staffHeading" tabindex="-1">{{ viewNames[staffView] }}</h1>
-          <button v-if="staffView === 'documents' && canManageDrafts" class="new-button" :class="showCreate ? 'secondary' : 'primary'" :disabled="busy" @click="toggleCreate">
-            {{ showCreate ? 'Cancelar alta' : 'Nuevo comprobante' }}
-          </button>
-        </header>
+        <p v-if="discoveringOutlets" class="card empty" role="status">Cargando locales…</p>
+        <div v-else-if="staffView === 'dashboard' && hasOutlet" ref="staffDashboard">
+          <StaffModuleGrid :branch="activeOutletName" :modules="staffModules" @select="selectStaffModule" @click.capture="rememberNativeModule" />
+        </div>
+        <template v-else-if="staffView !== 'dashboard'">
+          <button type="button" class="secondary staff-home" @click="returnToDashboard">Volver al inicio</button>
+          <header class="staff-view-heading" :class="{ 'staff-mobile-detail': showDocumentDetail }">
+            <h1 ref="staffHeading" tabindex="-1">{{ viewNames[staffView] }}</h1>
+            <button v-if="staffView === 'documents' && canManageDrafts && hasOutlet" class="new-button" :class="showCreate ? 'secondary' : 'primary'" :disabled="busy" @click="toggleCreate">
+              {{ showCreate ? 'Cancelar alta' : 'Nuevo comprobante' }}
+            </button>
+          </header>
+        </template>
 
-        <section v-if="staffView === 'chat' && canUseChat" class="card staff-chat" aria-label="Accesos y propuestas de chat">
+        <section v-if="staffView === 'chat' && (canUseChat || canConnectRemote)" class="card staff-chat" aria-label="Accesos y propuestas de chat">
           <McpRemoteConnect v-if="canConnectRemote && activeOutletName" :client="mcpClient" :outlet-name="activeOutletName" />
           <McpConnect
             v-if="canConnectMCP && selectedEntityId && selectedOutletId && outlets.some((item) => item.id === selectedOutletId)"
@@ -1942,7 +2084,7 @@ onBeforeUnmount(() => {
           :outlet="selectedOutletId"
           :can-edit="canManageAccess"
         />
-        <section v-if="showManagement && management" class="card management-card">
+        <section v-if="showManagement && management" ref="managementPanel" class="card management-card">
           <ManageEmployees
             v-if="hasCapability('manage_organization_employees') && selectedEntityId"
             :key="selectedEntityId"
@@ -1993,7 +2135,7 @@ onBeforeUnmount(() => {
         </section>
 
         <PurchaseTotals
-          v-show="staffView === 'documents'"
+          v-if="staffView === 'documents' && canReadBusiness && hasOutlet"
           :class="{ 'staff-mobile-detail': showDocumentDetail || showCreate }"
           :entity="selectedEntityId"
           :outlet="selectedOutletId"
@@ -2106,7 +2248,7 @@ onBeforeUnmount(() => {
           <p v-if="!suppliers.length" class="empty">No hay proveedores para administrar.</p>
         </section>
 
-        <section v-if="showCreate" v-show="staffView === 'documents'" class="card form-card">
+        <section v-if="staffView === 'documents' && showCreate" class="card form-card">
           <div class="section-heading"><div><p class="eyebrow">ALTA</p><h2>Nuevo comprobante</h2></div></div>
           <section class="ocr-intake" aria-label="Carga asistida por OCR">
             <div><h3>Cargar PDF o foto</h3><p class="muted">PDF, PNG o JPEG. Máximo 10 MB y 8 páginas. La carga queda privada y no inicia OCR.</p></div>
@@ -2162,7 +2304,7 @@ onBeforeUnmount(() => {
           </form>
         </section>
 
-        <div v-show="staffView === 'documents' && !showCreate" class="content-grid" :class="{ 'staff-has-document': showDocumentDetail }">
+        <div v-if="staffView === 'documents' && !showCreate" class="content-grid" :class="{ 'staff-has-document': showDocumentDetail }">
           <section class="card list-card">
             <div class="section-heading"><div><p class="eyebrow">REGISTRO</p><h2>Comprobantes</h2></div><span>{{ outlets.find((o) => o.id === selectedOutletId)?.nombre }}</span></div>
             <div v-if="selectedOutletId && canReadBusiness" class="draft-queue-control">
