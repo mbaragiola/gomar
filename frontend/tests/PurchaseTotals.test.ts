@@ -41,3 +41,28 @@ it('does not display a delayed total after a branch change', async () => {
   expect(panel.findAll('input').every(input => input.element.value === '')).toBe(true)
   panel.unmount()
 })
+
+it('refreshes the displayed period after rejecting a different date range', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(response(ranged))
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(response({ cantidad: 2, totales: [{ moneda: 'ARS', cantidad: 2, total: '85000.00' }] }))
+  vi.stubGlobal('fetch', fetch)
+  const panel = mount(PurchaseTotals, { props: { entity: 1, outlet: 2, allTime } })
+  const submit = async (from: string, to: string) => {
+    await panel.findAll('input')[0].setValue(from)
+    await panel.findAll('input')[1].setValue(to)
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+  }
+  await submit('2027-11-01', '2027-11-30')
+  expect(panel.text()).toContain('US$ 25,00')
+  await submit('2027-11-01', '2029-11-30')
+  expect(panel.get('[role=alert]').text()).toContain('366 días')
+  expect(panel.text()).toContain('US$ 25,00')
+  await panel.setProps({ allTime: { ...allTime, cantidad: 7 } })
+  await flushPromises()
+  expect(fetch).toHaveBeenLastCalledWith('/api/v1/entities/1/totals?outlet_id=2&from=2027-11-01&to=2027-11-30', expect.anything())
+  expect(panel.text()).not.toContain('US$ 25,00')
+  panel.unmount()
+})

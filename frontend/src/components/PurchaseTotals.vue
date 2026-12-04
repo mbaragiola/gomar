@@ -44,6 +44,7 @@ async function load(range: Range) {
     applied.value = range
   } catch {
     if (pending === controller && !controller.signal.aborted) {
+      requested = applied.value
       error.value = 'No se pudo calcular el total. Revisá las fechas y elegí un período de hasta 366 días.'
     }
   } finally {
