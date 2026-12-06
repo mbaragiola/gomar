@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Gomar · Vista previa del panel</title>
+  <link rel="stylesheet" href="preview.css">
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#modulos">Saltar a los módulos</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M23 11a8 8 0 1 0 0 10v-5h-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>gomar <span class="marker">Vista previa</span></div>
+      <label class="control theme"><span>Tema</span><select id="theme"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="hello">
+      <div class="intro-copy"><p class="stamp">RESTAURANTE DE EJEMPLO</p><h1 id="hello">Tu local, en orden.</h1><p class="lede">Los módulos a los que tenés acceso en este local, en un solo lugar.</p></div>
+      <div class="branch-control"><label class="control"><span>Local activo</span><select id="branch"><option value="centro">Centro</option><option value="norte">Barrio Norte</option><option value="taller">Local sin módulos</option></select></label><p>Los accesos cambian según el local.</p></div>
+    </section>
+    <section id="modulos" tabindex="-1" class="modules" aria-labelledby="section-heading">
+      <header class="section-head"><h2 id="section-heading">Módulos del local</h2><p id="module-count" role="status"></p></header>
+      <ul id="module-grid" class="grid"></ul>
+      <p class="empty" id="empty" hidden>No tenés módulos disponibles para este local.</p>
+      <p id="detail" class="detail" role="status" hidden></p>
+    </section>
+    <footer><span>Prototipo de diseño · Datos ficticios</span><span>No conecta con un negocio real.</span></footer>
+  </main>
+</body>
+</html>

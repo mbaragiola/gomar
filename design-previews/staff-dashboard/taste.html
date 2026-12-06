@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Gomar · Muestrario del panel</title>
+<style>
+:root{
+  --taste-ground:#f7f8f5;
+  --taste-paper:#fff;
+  --taste-ink:#19251f;
+  --taste-muted:#4b5e52;
+  --taste-line:#d4ded6;
+  --taste-accent:#005a3d;
+  --taste-soft:#e6f2e9;
+  --taste-sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+</style>
+<script src="../../.agents/skills/extract-taste/canvas/canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · Panel de Gomar
+Source: Preview original, con datos ficticios; principios de jerarquía de Go y Dropbox.
+Feels: Una herramienta de trabajo clara, con color para orientar, no decorar.
+Rules:
+  - El título pesa 690 y usa interletrado -.059em; su tamaño va de 34 a 61 px.
+  - Verde #005a3d en etiquetas y pictogramas; texto #19251f, sin sombras.
+  - Las tarjetas usan borde de 1 px y radio de 12 px; reserva 16 px para el encabezado.
+  - En pantallas angostas, 2 columnas iguales; el selector conserva 44 px de altura.
+Swaps: La tipografía del sistema reemplaza las fuentes de marca; dibujos SVG propios.
+Avoid: Cifras inventadas que parezcan reales, activos de terceros y ornamentos.
+-->
+<template id="palette" data-name="Palette · papel, tinta y verde" data-w="590">
+  <style>:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.5 var(--taste-sans)}.piece{padding:24px}.swatches{display:grid;grid-template-columns:1.3fr 1fr 1fr .7fr;height:74px;overflow:hidden;border:1px solid var(--taste-line);border-radius:12px}.swatches i:nth-child(1){background:#f7f8f5}.swatches i:nth-child(2){background:#fff}.swatches i:nth-child(3){background:#19251f}.swatches i:nth-child(4){background:#005a3d}.key{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding-top:13px;font-size:12px}.dark{margin:14px 0 0;padding:10px 12px;background:#141a16;color:#eef4ed;border-radius:8px}.dark strong{color:#91e2ab}</style>
+  <section class="piece" aria-label="Paleta">
+    <div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="key"><span><b>#f7f8f5</b><br>Fondo</span><span><b>#fff</b><br>Superficie</span><span><b>#19251f</b><br>Tinta</span><span><b>#005a3d</b><br>Acento</span></div>
+    <p class="dark">Oscuro <strong>#91e2ab</strong> sobre #141a16</p>
+  </section>
+</template>
+<template id="fonts" data-name="Fonts · la voz del sistema" data-w="430">
+  <style>:host{display:block;background:var(--taste-paper);color:var(--taste-ink);font:16px/1.5 var(--taste-sans)}.piece{padding:24px}.spec{font-size:65px;line-height:1.05;letter-spacing:-.055em;font-weight:690}.detail{font-size:13px;color:var(--taste-muted);margin:7px 0 0}.letters{font:16px/1.5 var(--taste-sans);overflow-wrap:anywhere}</style>
+  <section class="piece" aria-label="Tipografía del sistema"><div class="spec">Áa</div><p class="letters">ABCDEFGHIJKLMNÑOPQRSTUVWXYZ<br>abcdefghijklmnñopqrstuvwxyz 0123456789</p><p class="detail">System UI · 690 para títulos; 400 para lectura</p></section>
+</template>
+<template id="type-scale" data-name="Type scale · de título a nota" data-w="650">
+  <style>:host{display:block;background:var(--taste-paper);color:var(--taste-ink);font-family:var(--taste-sans)}.piece{padding:24px}.row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--taste-line)}.row:first-child{border:0}.row span{color:var(--taste-muted);font-size:12px}.big{font-size:45px;line-height:1.08;letter-spacing:-.059em;font-weight:690}.mid{font-size:20px;line-height:1.2;font-weight:690}.small{font-size:16px;line-height:1.5}</style>
+  <section class="piece" aria-label="Escala tipográfica"><div class="row"><b class="big">Claves del turno</b><span>Título · 690 · 45/49</span></div><div class="row"><b class="mid">Lo próximo</b><span>Sección · 690 · 20/24</span></div><div class="row"><b class="small">Una nota para el equipo</b><span>Texto · 400 · 16/24</span></div></section>
+</template>
+<template id="signature" data-name="Signature · el local primero" data-w="710">
+  <style>:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:16px/1.5 var(--taste-sans)}.piece{padding:22px}.hero{padding:24px;background:var(--taste-paper);border:1px solid var(--taste-line);border-radius:16px;display:grid;grid-template-columns:1fr 145px;align-items:end;gap:18px}p{margin:0;color:var(--taste-muted)}.badge{color:var(--taste-accent);font-size:11px;letter-spacing:.11em;font-weight:740}.headline{font-weight:690;font-size:42px;line-height:1.08;letter-spacing:-.059em;margin:6px 0 9px}.branch{display:grid;gap:4px;color:var(--taste-muted);font-size:13px;font-weight:650}select{border-radius:9px;border:1px solid var(--taste-line);min-height:44px;padding:6px;color:var(--taste-ink);background:var(--taste-paper);font:inherit}select:focus-visible{outline:3px solid #125dbe;outline-offset:3px}</style>
+  <div class="piece"><section class="hero">
+    <div><p class="badge">RESTAURANTE DE EJEMPLO</p><p class="headline">Tu local, en orden.</p><p>Elegí la sucursal y seguí con el turno.</p></div>
+    <label class="branch">Local activo<select><option>Centro</option><option>Barrio Norte</option></select></label>
+  </section></div>
+</template>
+<template id="module" data-name="Component · acceso de inventario" data-w="350">
+  <style>:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:16px/1.5 var(--taste-sans)}.piece{padding:24px}.card{display:grid;justify-items:start;width:100%;gap:6px;padding:16px;background:var(--taste-paper);color:var(--taste-ink);border:1px solid var(--taste-line);border-radius:12px;font:inherit;text-align:left}.card:hover{border-color:var(--taste-accent)}.card:focus-visible{outline:3px solid #125dbe;outline-offset:3px}.icon{background:var(--taste-soft);color:var(--taste-accent);border-radius:9px;width:34px;height:34px;display:grid;place-items:center}.icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round}small{color:var(--taste-muted);font-size:13px}</style>
+  <div class="piece"><button class="card" type="button"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8zm0 9 9-4m-9 4v9m0-9L3 8"/></svg></span><b>Stock</b><small>Inventario del local.</small></button></div>
+</template>
+<template id="application" data-name="Application · local sin módulos" data-w="540">
+  <style>:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:16px/1.5 var(--taste-sans)}.piece{padding:24px}.panel{background:var(--taste-paper);border:1px solid var(--taste-line);border-radius:12px;padding:20px}.panel h2{font-size:20px;line-height:1.2;letter-spacing:-.025em;margin:0 0 5px}.panel p{color:var(--taste-muted);margin:0;font-size:14px}.panel strong{font-size:12px;color:var(--taste-accent);letter-spacing:.09em}</style>
+  <div class="piece"><section class="panel"><strong>LOCAL DE EJEMPLO</strong><h2>Acá todavía no hay módulos.</h2><p>Cuando tu usuario tenga acceso, van a aparecer en este lugar.</p></section></div>
+</template>
+</body>
+</html>

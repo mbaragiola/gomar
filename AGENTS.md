@@ -28,3 +28,13 @@ the required **Fedora local release checks** status. See the
 - Reviewers: do not approve or merge a change without the same-PR MCP
   workflow and permission tests, or a documented native-only exception
   with the required handoff and permission tests.
+
+## Design reference skill
+
+When using the project-local `extract-taste` skill, prefer local screenshots
+or fixtures with invented data. The URL helper can click a consent banner.
+Do not run it on external or signed-in pages. Study public references read-only
+and pass permitted screenshots separately. Keep raw references, screenshots
+with identifying data, and generated captures out of Git. The
+[dashboard pilot](design-previews/staff-dashboard/README.md) is not an app view
+or authorization implementation; do not wire it into production builds.
