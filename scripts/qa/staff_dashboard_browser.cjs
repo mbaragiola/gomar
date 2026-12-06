@@ -111,6 +111,7 @@ async function journey(browser, device, denied, useUUID) {
       const manifestURL = '/static/pwa/gomar.webmanifest' + (brand === 'Turnate' ? '?brand=turnate' : '')
       assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'), manifestURL)
       assert.equal(await caja.getAttribute('href'), pos)
+      await page.getByText('Mis negocios y locales', { exact: true }).click()
       await page.getByRole('list',{ name:'Razones sociales' }).getByRole('button',{name:other.nombre}).waitFor()
       await page.getByRole('list',{ name:'Locales comerciales' })
         .locator('[aria-current="true"]').filter({ hasText:'Cocina de prueba' }).waitFor()
@@ -208,6 +209,11 @@ async function signedInScope(browser, device) {
       items.map(item => [item.dataset.module, item.getAttribute('href')])
     )), expectedTiles)
     assert.equal(await tiles.count(), Object.keys(expectedTiles).length)
+    await page.getByRole('heading', { name: 'Tu local, en orden.', exact: true }).waitFor()
+    assert.equal(await grid.locator('.module-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length),
+      device === 'desktop' ? 3 : 2)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+
   }
   async function selectWithHeldOutlets(picker, id, requestPath) {
     const pending = new Promise(resolve => held.set(requestPath, resolve))

@@ -2048,7 +2048,7 @@ onBeforeUnmount(() => {
     </section>
   </main>
 
-  <div v-else class="app-shell">
+  <div v-else class="app-shell" :class="{ 'staff-dashboard-shell': staffView === 'dashboard' && !workspaceDenied && entities.length }">
     <header class="topbar">
       <div><span class="brand-mark small" aria-hidden="true">{{ appName[0] }}</span><strong>{{ appName }}</strong></div>
       <div class="session"><span>{{ username }}</span><ThemeSelect /><button class="text-button" @click="signOut">Cerrar sesión</button></div>
@@ -2060,7 +2060,7 @@ onBeforeUnmount(() => {
         <p>No pudimos abrir el negocio y el local de este enlace con tu cuenta.</p>
         <button class="primary" type="button" @click="openAllWorkspaces">Ver mis negocios</button>
       </section>
-      <details v-if="!workspaceDenied && entities.length" class="card staff-entry" open>
+      <details v-if="!workspaceDenied && entities.length" class="card staff-entry" :open="staffView !== 'dashboard'">
         <summary>Mis negocios y locales</summary>
         <h2 id="staff-legal-names" class="staff-entry-label">Razones sociales</h2>
         <ul class="staff-entry-list" aria-labelledby="staff-legal-names">
@@ -2083,6 +2083,11 @@ onBeforeUnmount(() => {
         <p v-else-if="currentEntity && !discoveringOutlets" class="muted">No tenés locales asignados en este negocio.</p>
       </details>
       <section v-if="!workspaceDenied && entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
+        <div v-if="staffView === 'dashboard'" class="staff-dashboard-intro">
+          <p class="staff-dashboard-kicker">Panel de trabajo</p>
+          <h1>Tu local, en orden.</h1>
+          <p>Elegí un local para ver los módulos a los que tenés acceso.</p>
+        </div>
         <label>Razón social
           <select v-model="selectedEntityId" aria-label="Razón social" @change="changeWorkspace()">
             <option v-for="entity in entities" :key="entity.id" :value="entity.id">{{ entity.nombre }}</option>
