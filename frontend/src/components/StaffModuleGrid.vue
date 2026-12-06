@@ -186,7 +186,7 @@ function handleSelect(id: string): void {
 <style scoped>
 .staff-modules {
   --_text: var(--ink, currentColor);
-  --_surface: var(--paper, transparent);
+  --_surface: var(--dashboard-paper, var(--paper, transparent));
   --_line: var(--line, rgba(128, 128, 128, 0.28));
   --_line-strong: var(--line, rgba(128, 128, 128, 0.5));
   --_muted: var(--_text);
@@ -198,14 +198,14 @@ function handleSelect(id: string): void {
   width: 100%;
   max-width: 78rem;
   margin-inline: auto;
-  padding: clamp(1.25rem, 3vw, 2.5rem) clamp(1rem, 3vw, 2rem);
+  padding: clamp(1.25rem, 3vw, 2.5rem) 0;
   box-sizing: border-box;
 }
 
 @supports (color: color-mix(in srgb, currentColor 10%, transparent)) {
   .staff-modules {
-    --_line: var(--line, color-mix(in srgb, var(--_text) 16%, transparent));
-    --_line-strong: color-mix(in srgb, var(--_text) 34%, transparent);
+    --_line: var(--dashboard-line, var(--line, color-mix(in srgb, var(--_text) 16%, transparent)));
+    --_line-strong: var(--dashboard-accent, color-mix(in srgb, var(--_text) 34%, transparent));
     --_muted: var(--muted, var(--_text));
     --_surface-hover: color-mix(in srgb, var(--_text) 4%, var(--_surface));
     --_surface-active: color-mix(in srgb, var(--_text) 8%, var(--_surface));
@@ -273,7 +273,7 @@ function handleSelect(id: string): void {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.875rem;
 }
 
@@ -287,7 +287,8 @@ function handleSelect(id: string): void {
   -webkit-appearance: none;
   box-sizing: border-box;
   width: 100%;
-  min-height: 8.75rem;
+  position: relative;
+  min-height: 8.5rem;
   margin: 0;
   padding: 1.25rem;
   display: flex;
@@ -330,13 +331,26 @@ function handleSelect(id: string): void {
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  color: var(--_text);
+  border-radius: 9px;
+  background: var(--dashboard-icon-bg, var(--panel));
+  color: var(--dashboard-accent, var(--green));
 }
 
 .module-icon svg {
   display: block;
-  width: 40px;
-  height: 40px;
+  width: 31px;
+  height: 31px;
+}
+
+.module-tile::after {
+  content: "";
+  position: absolute;
+  inset: 1.2rem 1.2rem auto auto;
+  width: .45rem;
+  height: .45rem;
+  border: solid var(--_muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
 }
 
 .module-content {
@@ -380,10 +394,8 @@ function handleSelect(id: string): void {
   color: var(--_muted);
 }
 
-@media (min-width: 360px) {
-  .module-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@media (max-width: 345px) {
+  .module-tile { padding: .875rem; }
 }
 
 @media (min-width: 768px) {
@@ -403,10 +415,4 @@ function handleSelect(id: string): void {
   }
 }
 
-@media (min-width: 1120px) {
-  .module-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1.25rem;
-  }
-}
 </style>
