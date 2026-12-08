@@ -37,6 +37,18 @@ in Chrome. Rehearse migration and rollback before deploying a schema change.
 After the checks pass, record **Fedora local release checks** on that commit.
 GitHub uses that status to enforce the merge rule.
 
+For a changed workflow, show which MCP or native handoff and which allowed
+and denied cases were tested. Prefer a failing test or contract check to a
+new agent instruction; use independent Astra review to judge coverage and
+exceptions. For saved table checks, collect evidence on the exact head:
+
+```sh
+bash scripts/qa-mcp-stock-journey.sh --with-pos-table-checks --release-evidence
+```
+
+Run this in a clean worktree. Its final JSON identifies the verified
+workflow and commit; it does not stand in for the full release gate.
+
 Run the PostgreSQL gate from the repository root. It uses separate disposable
 databases:
 
