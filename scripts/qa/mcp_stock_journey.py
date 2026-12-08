@@ -32,6 +32,8 @@ if with_pos_prebill:
     from pos_prebill_checks import check_prebill
 with_pos_table_checks = len(sys.argv) > 9 and sys.argv[9] == "true"
 if with_pos_table_checks:
+    if not __debug__:
+        raise SystemExit("Saved table check requires Python assertions")
     from pos_table_checks import check_saved_table
 with_manual_tender = len(sys.argv) > 10 and sys.argv[10] == "true"
 if with_manual_tender:
@@ -610,8 +612,6 @@ def main():
         print("PASS: scoped reservation proposal, native approval, wiki reads, and role/branch/action denials")
     if with_pos_prebill:
         print("PASS: native POS table checks on desktop and mobile, 80 mm and 58 mm PDF, handoff denials, no sale or payment writes")
-    if with_pos_table_checks:
-        print("PASS: scoped packaged MCP and Chrome table handoff, stale link rejected after table reuse, explicit manual recovery, no writes on open")
 
 
 

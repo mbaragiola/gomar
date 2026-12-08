@@ -12,8 +12,9 @@ with_pos_table_checks=false
 with_manual_tender=false
 with_finalization=false
 with_pos_sale_time=false
+release_evidence=false
 usage() {
-  printf 'Usage: %s [--with-local-checks] [--with-installed-codex] [--with-purchases] [--with-bookings-wiki] [--with-pos-prebill] [--with-barcode] [--with-pos-table-checks] [--with-manual-tender] [--with-table-finalization] [--with-pos-sale-time]\n' "$0" >&2
+  printf 'Usage: %s [--with-local-checks] [--with-installed-codex] [--with-purchases] [--with-bookings-wiki] [--with-pos-prebill] [--with-barcode] [--with-pos-table-checks] [--with-manual-tender] [--with-table-finalization] [--with-pos-sale-time] [--release-evidence]\n' "$0" >&2
   exit 2
 }
 while (( $# )); do
@@ -48,11 +49,28 @@ while (( $# )); do
     --with-pos-sale-time)
       "$with_pos_sale_time" && usage
       with_pos_sale_time=true ;;
+    --release-evidence)
+      "$release_evidence" && usage
+      release_evidence=true ;;
     *) usage ;;
   esac
   shift
 done
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# Only attest this workflow, not the entire merge gate.
+evidence_head() {
+  local status
+  status="$(git -C "$repo" status --porcelain)" || return 1
+  if [[ -n "$status" ]]; then
+    printf 'Release evidence requires a clean worktree.\n' >&2
+    return 1
+  fi
+  git -C "$repo" rev-parse HEAD
+}
+if "$release_evidence"; then
+  "$with_pos_table_checks" || usage
+  head="$(evidence_head)"
+fi
 python="${QA_PYTHON:-python3}"
 postgres_bin="${QA_PG_BIN:-$(pg_config --bindir)}"
 chrome="${QA_CHROME:-$(command -v google-chrome || command -v chromium)}"
@@ -112,3 +130,8 @@ report="$(cat "$tmp/report.log")"
 cleanup
 trap - EXIT
 printf '%s\n' "$report"
+if "$release_evidence"; then
+  [[ "$(evidence_head)" == "$head" ]] || exit 1
+  grep -Fxq 'PASS: scoped packaged MCP and Chrome table handoff, stale link rejected after table reuse, explicit manual recovery, no writes on open' <<<"$report"
+  printf '{"head":"%s","workflow":"pos-saved-table-check","check":"packaged-mcp-and-chrome-handoff","result":"passed"}\n' "$head"
+fi

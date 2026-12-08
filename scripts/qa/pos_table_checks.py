@@ -313,3 +313,4 @@ def check_saved_table(browser, login, origin, psql, issue, connection):
         check_handoff_queue(queued, origin, replacement["handoff_url"], psql, after_reuse)
     finally:
         queued.context.close()
+    print("PASS: scoped packaged MCP and Chrome table handoff, stale link rejected after table reuse, explicit manual recovery, no writes on open")
