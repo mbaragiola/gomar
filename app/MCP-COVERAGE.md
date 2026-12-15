@@ -801,3 +801,8 @@ or take over a chat. Staff answer in the branch WhatsApp Business inbox.
 The normal scoped reservation queue and detail tools cover pending requests.
 The existing proposal flags and native approval rules still apply. No
 phone, chat text, provider credential or inbox link goes to MCP.
+
+WhatsApp can link to the branch's public menu PDF with explicit operator
+opt-in. Staff use the existing menu metadata tools. The file stays on the
+public download route. Opening a different team's WhatsApp chat is a guest
+action. MCP receives no contact numbers and sends no guest messages.

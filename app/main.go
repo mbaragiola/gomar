@@ -266,6 +266,7 @@ func main() {
 			if err != nil {
 				log.Fatal("invalid WhatsApp reservation configuration")
 			}
+			bot.configureMenus(application)
 			ordinary := handler
 			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/webhooks/whatsapp" {

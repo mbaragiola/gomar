@@ -148,6 +148,50 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	if strings.Contains(replies[len(replies)-1], "con IA") {
 		t.Fatal("AI offered without key")
 	}
+	a := &app{db: db, host: "example.com"}
+	handler := a.routes()
+	const link = "https://example.com/api/v1/public/reservas/fiction-bakery-north/menu.pdf?business=fixture-bakery&branch=centro"
+	const pdf = "%PDF-1.6\n%%synthetic\n%%EOF"
+	download := func(method, target string, status int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(method, target, nil).WithContext(ctx))
+		if w.Code != status || status == 200 && (w.Header().Get("Content-Type") != "application/pdf" || method == "GET" && w.Body.String() != pdf || method == "HEAD" && w.Body.Len() != 0) {
+			t.Fatalf("menu %d %s", w.Code, w.Body)
+		}
+	}
+	b.numbers["202"].cfg.ShareMenuPDF = true
+	b.configureMenus(a)
+	post("pdf-missing", "hola", "202", "asistente")
+	if strings.Contains(replies[len(replies)-1], "https://") {
+		t.Fatal("offered missing PDF")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO users(id,username,password,active,staff,superuser) VALUES(1,'menu-fixture','unused',true,false,false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_menus(outlet_id,body,updated_at,updated_by) VALUES(1,$1,$2,1),(3,$1,$2,1)`, []byte(pdf), now.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	post("pdf-live", "hola", "202", "Ver la carta (PDF): "+link)
+	download("GET", link, 200)
+	download("HEAD", link, 200)
+	download("GET", strings.Replace(link, "fixture-bakery", "fixture-cafe", 1), 404)
+	download("GET", "https://example.com/api/v1/public/reservas/fiction-cafe-east/menu.pdf?business=fixture-cafe&branch=centro", 404)
+	if _, err := db.ExecContext(ctx, "DELETE FROM reservation_menus WHERE outlet_id=1"); err != nil {
+		t.Fatal(err)
+	}
+	download("GET", link, 404)
+	post("pdf-removed", "menú", "202", "asistente")
+	if strings.Contains(replies[len(replies)-1], "https://") {
+		t.Fatal("offered deleted or other tenant's PDF")
+	}
+	b.numbers["202"].cfg.Contacts = []whatsappContact{{"Eventos", "+12025550100"}}
+	post("events-menu", "hola", "202", "3 · Eventos")
+	post("events-number", "3", "202", "https://wa.me/12025550100")
+	post("events-label", "eventos", "202", "https://wa.me/12025550100")
+	if strings.Contains(replies[len(replies)-1], "?") {
+		t.Fatal("unexpected forwarded text")
+	}
 	post("7e", "2", "202", "política")
 	post("7f", "1", "202", "Mañana")
 	post("7g", "3", "202", "día y el mes")
@@ -186,6 +230,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
 	})
 	post("ai0", "menú", "202", "con IA")
+	post("events-ai", "4", "202", "https://wa.me/12025550100")
 	post("ai1", "3", "202", "OpenAI")
 	post("ai2", "mañana para cuatro", "202", "Mañana")
 	post("ai3", "menú", "202", "asistente")
@@ -241,5 +286,39 @@ func TestWhatsAppOptionalKeyPerNumber(t *testing.T) {
 	}
 	if _, err = loadWhatsAppNumber(nil, path); err == nil {
 		t.Fatal("accepted shared key file")
+	}
+}
+
+func TestWhatsAppContactConfig(t *testing.T) {
+	path := whatsappFixture(t, true)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c whatsappConfig
+	if err = json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		label, phone string
+		ok           bool
+	}{
+		{"Eventos", "+12025550100", true},
+		{"Fiestas", "https://example.com", false},
+		{"Eventos", "+12025550100?text=oops", false},
+		{"Eventos\n0", "+12025550100", false},
+	} {
+		c.Contacts = []whatsappContact{{tc.label, tc.phone}}
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = loadWhatsAppNumber(nil, path)
+		if (err == nil) != tc.ok {
+			t.Fatal(tc.label, err)
+		}
 	}
 }

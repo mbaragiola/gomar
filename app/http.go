@@ -21,6 +21,7 @@ import (
 )
 
 type app struct {
+	whatsappMenus       map[string]whatsappMenu
 	enableMCPRemote     bool
 	reservationContacts bool
 	db                  *sql.DB

@@ -19,14 +19,24 @@ import (
 	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
 )
 
+var whatsappContactLabel = regexp.MustCompile(`^[\p{L}][\p{L}0-9_-]{0,31}$`)
+
+type whatsappContact struct {
+	Label string
+	Phone string
+}
+
 type whatsappConfig struct {
+	Contacts                                           []whatsappContact
 	BusinessID, PhoneNumberID, Business, Branch, Venue string
 	AppSecret, VerifyToken, AccessToken, ChatKey       string
+	ShareMenuPDF                                       bool
 	SharedInboxVerified                                bool
 	OpenAIKeyFile                                      string
 }
 
 type whatsappBot struct {
+	menuURL   string
 	openAIKey string
 	cfg       whatsappConfig
 	db        *sql.DB
@@ -79,6 +89,13 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 		!validReservationPublicationSecret(c.ChatKey) || len(c.AppSecret) < 32 || len(c.VerifyToken) < 32 || len(c.AccessToken) < 32 ||
 		c.AppSecret == c.VerifyToken || c.VerifyToken == c.AccessToken || c.VerifyToken == c.ChatKey {
 		return nil, errors.New("invalid WhatsApp config")
+	}
+	for i, contact := range c.Contacts {
+		phone, ok := normalizeReservationPhone(contact.Phone)
+		if !ok || !whatsappContactLabel.MatchString(contact.Label) || askStaff.MatchString(contact.Label) {
+			return nil, errors.New("invalid WhatsApp contact")
+		}
+		c.Contacts[i].Phone = phone
 	}
 	key, _ := base64.RawURLEncoding.DecodeString(c.ChatKey)
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -173,4 +190,20 @@ func (b *whatsappBot) send(ctx context.Context, to, text string) error {
 		return errors.New("WhatsApp did not accept reply")
 	}
 	return nil
+}
+
+// Use the configured HTTPS authority, never an incoming Host header.
+// Bind old links to their original business and branch even if a venue is renamed.
+func (h *whatsappWebhook) configureMenus(a *app) {
+	a.whatsappMenus = make(map[string]whatsappMenu)
+	for _, bot := range h.numbers {
+		c := bot.cfg
+		if !c.ShareMenuPDF {
+			continue
+		}
+		query := "business=" + c.Business + "&branch=" + c.Branch
+		path := reservationMenuPath(c.Venue) + "?" + query
+		a.whatsappMenus[path] = whatsappMenu{c.Business, c.Branch, c.Venue}
+		bot.menuURL = "https://" + a.host + path
+	}
 }

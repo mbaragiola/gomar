@@ -78,6 +78,16 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			reply += "\nMenú · Volver al inicio"
 		}
 		reply += staffHint
+		if b.menuURL != "" && strings.Contains(reply, welcome) {
+			var available bool
+			c := b.cfg
+			if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1"+whatsappMenuFrom+")", c.Business, c.Branch, c.Venue).Scan(&available); err != nil {
+				return err
+			}
+			if available {
+				reply += "\n\nVer la carta (PDF): " + b.menuURL
+			}
+		}
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4 WHERE chat_key=$1", chat, human, m.Sent.Unix(), selection); err != nil {
 		return err
@@ -155,6 +165,13 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 	if b.openAIKey != "" {
 		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
 	}
+	firstContact := 3
+	if b.openAIKey != "" {
+		firstContact++
+	}
+	for i, contact := range b.cfg.Contacts {
+		menu += fmt.Sprintf("\n%d · %s", firstContact+i, contact.Label)
+	}
 	prev := strings.Fields(selection)
 	rev := branch.Revision
 	switch strings.ToLower(text) {
@@ -166,6 +183,11 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 	}
 	f := strings.Fields(text)
 	if len(prev) == 0 {
+		for i, contact := range b.cfg.Contacts {
+			if text == strconv.Itoa(firstContact+i) || strings.EqualFold(text, contact.Label) {
+				return "Para hablar con " + contact.Label + ", abrí este chat de WhatsApp:\nhttps://wa.me/" + strings.TrimPrefix(contact.Phone, "+"), "", nil
+			}
+		}
 		switch text {
 		case "1":
 			return dayPrompt, rev + " day", nil

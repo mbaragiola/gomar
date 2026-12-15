@@ -40,6 +40,24 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
    Check access to Graph v27.0. Monitor failed callbacks and message delivery
    in Meta. API acceptance does not establish delivery.
 
+## Branch menu and other chats
+
+Set `"ShareMenuPDF":true` only for a branch that wants its uploaded menu
+to be public. Allow GET and HEAD to the exact menu path
+`/api/v1/public/reservas/{venue}/menu.pdf` on the configured HTTPS host.
+Preserve the query string and disable caching. The welcome reply includes
+the link only while the branch and venue are enabled and the PDF exists.
+Check the download from a signed-out phone. Removing the PDF disables
+existing links. This setting does not enable web reservations.
+
+To offer another team’s public WhatsApp number, add a field like
+`"Contacts":[{"Label":"Eventos","Phone":"+12025550100"}]` to that number's
+configuration. Replace the fictional number with the approved international
+destination. Use short one-word labels. Guests can type the option number
+or label at the main menu. The link opens another chat. The guest sends
+the first message. The bot shares no conversation or booking details.
+Option 0 still pauses automation in the original chat.
+
 ## Fixed menu and optional date parsing
 
 The default numbered menu works without an LLM. Guests choose 1 to reserve,
