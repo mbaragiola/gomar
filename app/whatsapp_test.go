@@ -41,6 +41,17 @@ func TestWhatsAppIngress(t *testing.T) {
 	if _, err := newWhatsApp(nil, path, path); err == nil {
 		t.Fatal("ambiguous number")
 	}
+	other := whatsappFixture(t, true)
+	data, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte(strings.Replace(string(data), "202", "303", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newWhatsApp(nil, path, other); err == nil {
+		t.Fatal("ambiguous branch defaults")
+	}
 	b, err := newWhatsApp(nil, path)
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +155,23 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("7a", "staff", "202", "")
 	post("7b", "mañana 4", "202", "")
 	post("7c", "bot", "202", "asistente")
+	now = now.Add(5 * time.Second)
+	post("recent", "hola", "202", "asistente")
+	now = now.Add(-time.Second)
+	post("late-staff", "staff", "202", "")
+	post("stale-resume", "bot", "202", "")
+	now = now.Add(2 * time.Second)
+	post("paused", "hola", "202", "")
+	post("resume", "bot", "202", "asistente")
+	now = now.Add(-time.Second)
+	post("obsolete", "staff", "202", "")
+	now = now.Add(3 * time.Second)
+	post("active", "hola", "202", "asistente")
+	now = now.Add(-time.Second)
+	post("late-human", "0", "202", "equipo")
+	now = now.Add(2 * time.Second)
+	post("paused-again", "hola", "202", "")
+	post("resume-again", "bot", "202", "asistente")
 	post("7d", "hola", "202", "1 · Reservar")
 	if strings.Contains(replies[len(replies)-1], "con IA") {
 		t.Fatal("AI offered without key")
@@ -208,7 +236,8 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	fail = true
 	post("10", "confirmo Ana Pérez", "202", "todavía no está confirmada")
 	fail = false
-	post("10", "confirmo Ana Pérez", "202", "Ya recibimos")
+	post("10-retyped", "confirmo Ana Pérez", "202", "Ya recibimos")
+	post("10", "confirmo Ana Pérez", "202", "asistente")
 	post("10", "confirmo Ana Pérez", "202", "")
 	bot := b.numbers["202"]
 	bot.openAIKey = "sk-fixture"

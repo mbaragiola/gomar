@@ -53,6 +53,7 @@ type whatsappWebhook struct {
 
 func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
 	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 2)}
+	scopes := make(map[whatsappMenu]bool)
 	for _, path := range paths {
 		b, err := loadWhatsAppNumber(db, path)
 		if err != nil {
@@ -66,6 +67,11 @@ func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
 		if h.numbers[c.PhoneNumberID] != nil || c.AppSecret != h.appSecret || c.VerifyToken != h.verifyToken {
 			return nil, errors.New("duplicate WhatsApp number or inconsistent app")
 		}
+		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
+		if scopes[scope] {
+			return nil, errors.New("duplicate WhatsApp branch mapping")
+		}
+		scopes[scope] = true
 		h.numbers[c.PhoneNumberID] = b
 	}
 	if len(h.numbers) == 0 {

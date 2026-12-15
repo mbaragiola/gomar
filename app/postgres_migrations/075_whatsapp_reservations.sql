@@ -2,6 +2,7 @@
 CREATE TABLE whatsapp_chats (
     chat_key bytea PRIMARY KEY CHECK (octet_length(chat_key)=32),
     human boolean NOT NULL DEFAULT false,
+    resumed_at bigint NOT NULL DEFAULT 0,
     last_message bigint NOT NULL DEFAULT 0,
     selection text NOT NULL DEFAULT ''
 );

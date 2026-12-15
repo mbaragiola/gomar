@@ -46,26 +46,32 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		return err
 	}
 	var human bool
-	var last int64
+	var last, resumed int64
 	var selection string
-	if err = tx.QueryRowContext(ctx, "SELECT human,last_message,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).Scan(&human, &last, &selection); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).Scan(&human, &last, &resumed, &selection); err != nil {
 		return err
 	}
 	text := strings.TrimSpace(m.Text)
 	var reply string
+	handoff := text == "0" || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
+	// A delayed handoff still pauses automation unless the guest has since resumed.
+	sent := m.Sent.Unix()
 	switch {
-	case m.Sent.Unix() < last:
+	case sent < resumed || (sent < last && !m.Staff && !handoff):
 		return tx.Commit()
 	case m.Staff:
 		human = true
 		selection = ""
 	case human && !strings.EqualFold(text, "bot"):
 	// Staff already receive this thread. Never parse a booking in human mode.
-	case text == "0" || askStaff.MatchString(text) || strings.EqualFold(text, "persona"):
+	case handoff:
 		human = true
 		selection = ""
 		reply = "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot."
 	default:
+		if strings.EqualFold(text, "bot") {
+			resumed = sent
+		}
 		human = false
 		if m.Sent.Unix()-last > 1800 {
 			selection = ""
@@ -89,7 +95,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4 WHERE chat_key=$1", chat, human, m.Sent.Unix(), selection); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4,resumed_at=$5 WHERE chat_key=$1", chat, human, max(last, sent), selection, resumed); err != nil {
 		return err
 	}
 	if human {
@@ -250,12 +256,13 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 		}
 		f = []string{text}
 	}
-	if len(prev) == 4 && len(f) >= 2 && strings.EqualFold(f[0], "confirmo") {
+	if len(prev) == 5 && prev[3] != "slots" && len(f) >= 2 && strings.EqualFold(f[0], "confirmo") {
 		in := publicwhatsapp.Intent("confirmo reserva " + prev[1] + " " + prev[3] + " " + prev[2] + " | " + strings.Join(f[1:], " "))
 		if in.Kind != publicconcierge.BookingRequest {
 			return "Revisá el nombre y volvé a confirmar.", selection, nil
 		}
-		in.EventID = event
+		// Reuse the slot choice if sending the receipt failed and the guest confirms again.
+		in.EventID = prev[4]
 		in.Venue = venue
 		var reply whatsappReply
 		err := (publicconcierge.Concierge{Catalog: catalog, Sink: &reply}).Handle(ctx, in)
@@ -282,7 +289,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 		if !found {
 			return "Ese horario no está disponible. Elegí otro o volvé al menú.", selection, nil
 		}
-		return fmt.Sprintf("%s · %s a las %s · %s personas. %s\nPara pedir la mesa, escribí confirmo y tu nombre, por ejemplo: confirmo Ana Pérez.", branch.DisplayName, prev[1], when, prev[2], branch.Policy), strings.Join(prev[:3], " ") + " " + when, nil
+		return fmt.Sprintf("%s · %s a las %s · %s personas. %s\nPara pedir la mesa, escribí confirmo y tu nombre, por ejemplo: confirmo Ana Pérez.", branch.DisplayName, prev[1], when, prev[2], branch.Policy), strings.Join(prev[:3], " ") + " " + when + " " + event, nil
 	}
 	if len(f) == 3 && (strings.EqualFold(f[2], "personas") || strings.EqualFold(f[2], "persona")) {
 		f = f[:2]
