@@ -807,7 +807,9 @@ opt-in. Staff use the existing menu metadata tools. The file stays on the
 public download route. Opening a different team's WhatsApp chat is a guest
 action. MCP receives no contact numbers and sends no guest messages.
 
-`gomar_open_whatsapp_settings` checks the selected business, branch grant
+`gomar_open_whatsapp_settings` reports the external menu flag without exposing the URL.
+Admins preview and approve the public link or PDF in the same branch editor.
+The tool checks the selected business, branch grant
 and administration role. It reports whether a number is configured, the
 PDF preference and destination count. It returns a branch-specific link
 to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.

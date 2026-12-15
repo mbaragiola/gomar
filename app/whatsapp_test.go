@@ -205,10 +205,27 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	download("HEAD", link, 200)
 	download("GET", strings.Replace(link, "fixture-bakery", "fixture-cafe", 1), 404)
 	download("GET", "https://example.com/api/v1/public/reservas/fiction-cafe-east/menu.pdf?business=fixture-cafe&branch=centro", 404)
+	const otherMenu = "https://menu.example.org/carta.pdf?idioma=es"
+	if _, err := db.ExecContext(ctx, `INSERT INTO whatsapp_options(outlet_record_id,revision,share_pdf,contacts,menu_url) SELECT record_id,1,true,'[]',$1 FROM outlets WHERE id=1`, otherMenu); err != nil {
+		t.Fatal(err)
+	}
+	post("external", "hola", "202", otherMenu)
+	download("GET", link, 404)
 	if _, err := db.ExecContext(ctx, "DELETE FROM reservation_menus WHERE outlet_id=1"); err != nil {
 		t.Fatal(err)
 	}
 	download("GET", link, 404)
+	post("external-no-upload", "hola", "202", otherMenu)
+	if _, err := db.ExecContext(ctx, `UPDATE whatsapp_options SET share_pdf=false`); err != nil {
+		t.Fatal(err)
+	}
+	post("external-off", "hola", "202", "asistente")
+	if strings.Contains(replies[len(replies)-1], otherMenu) {
+		t.Fatal("offered disabled link")
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM whatsapp_options`); err != nil {
+		t.Fatal(err)
+	}
 	post("pdf-removed", "menú", "202", "asistente")
 	if strings.Contains(replies[len(replies)-1], "https://") {
 		t.Fatal("offered deleted or other tenant's PDF")
@@ -348,6 +365,19 @@ func TestWhatsAppContactConfig(t *testing.T) {
 		_, err = loadWhatsAppNumber(nil, path)
 		if (err == nil) != tc.ok {
 			t.Fatal(tc.label, err)
+		}
+	}
+}
+
+func TestWhatsAppMenuURL(t *testing.T) {
+	for _, raw := range []string{"https://menu.example.com/carta.pdf", "https://example.org/view?id=12&lang=es"} {
+		if !validMenuURL(raw) {
+			t.Errorf("rejected %q", raw)
+		}
+	}
+	for _, raw := range []string{"http://example.org/menu.pdf", "https://example.org/a b", "https://localhost", "https://127.0.0.1/x", "https://user@example.org/menu", "https://foo.local/menu", "https://example.org/\nother", "https://example.org/" + strings.Repeat("x", 1024)} {
+		if validMenuURL(raw) {
+			t.Errorf("accepted %q", raw)
 		}
 	}
 }

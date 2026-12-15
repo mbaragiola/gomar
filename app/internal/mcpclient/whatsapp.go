@@ -8,6 +8,7 @@ import (
 type WhatsAppSettings struct {
 	Configured   bool   `json:"configured"`
 	SharePDF     bool   `json:"share_pdf"`
+	ExternalMenu bool   `json:"external_menu"`
 	ContactCount int    `json:"contact_count"`
 	HandoffURL   string `json:"handoff_url"`
 }

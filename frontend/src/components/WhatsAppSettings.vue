@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import ReservationMenu from './ReservationMenu.vue'
+import { computed, onMounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 
 type Contact = { Label: string; Phone: string }
 type Settings = {
   configured: boolean
-  options: { revision: number; share_pdf: boolean; contacts: Contact[] }
+  options: { revision: number; share_pdf: boolean; menu_url: string; contacts: Contact[] }
 }
 
 const props = defineProps<{ path: string }>()
@@ -15,6 +16,30 @@ const error = ref('')
 const saved = ref(false)
 const reviewing = ref(false)
 
+const external = ref(false)
+const upload = ref<InstanceType<typeof ReservationMenu>>()
+const uploadPending = computed(() => Boolean(upload.value?.pending))
+const previewURL = computed(() => {
+  const raw = state.value?.options.menu_url
+  if (!raw || !external.value || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}([/?#]|$)/i.test(raw) || /[\s\\<>"]/.test(raw)) return ''
+  try {
+    const url = new URL(raw)
+    return /\.(local|localhost)$/.test(url.hostname) ? '' : url.href
+  } catch {
+    return ''
+  }
+})
+
+function review() {
+  if (uploadPending.value) return
+  if (state.value?.options.share_pdf && external.value && !previewURL.value) {
+    error.value = 'Ingresá un enlace público que empiece con https://.'
+    return
+  }
+  error.value = ''
+  reviewing.value = true
+}
+
 async function sync(save = false) {
   if (busy.value) return
   busy.value = true
@@ -22,8 +47,9 @@ async function sync(save = false) {
   saved.value = false
   try {
     state.value = await request<Settings>(props.path + '/whatsapp', save
-      ? { method: 'PUT', body: JSON.stringify(state.value!.options) }
+      ? { method: 'PUT', body: JSON.stringify({ ...state.value!.options, menu_url: state.value!.options.share_pdf && external.value ? state.value!.options.menu_url : '' }) }
       : { cache: 'no-store' })
+    external.value = Boolean(state.value.options.menu_url)
     saved.value = save
     reviewing.value = false
   } catch (err) {
@@ -47,12 +73,25 @@ onMounted(() => sync())
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="saved" role="status">Opciones guardadas.</p>
     <p v-if="busy" role="status">Actualizando…</p>
-    <form v-if="state" @submit.prevent="reviewing = true" @input="saved = false">
+    <form v-if="state" @submit.prevent="review" @input="saved = false">
       <p>{{ state.configured ? 'Número configurado. Verificá la conexión en Meta.' : 'Sin número configurado. Podés preparar las opciones antes de conectar WhatsApp.' }}</p>
       <fieldset :disabled="busy || reviewing">
         <legend>Mensaje de bienvenida</legend>
         <label class="pdf"><input v-model="state.options.share_pdf" type="checkbox"> Compartir el enlace público a la carta PDF</label>
-        <p>Subí o retirá la carta en Configurar reservas. El enlace aparece cuando el local está publicado y tiene una carta.</p>
+        <div v-if="state.options.share_pdf" class="source">
+          <div class="pdf">
+            <label class="pdf"><input v-model="external" type="radio" name="menu-source" :value="false"> Subir carta PDF</label>
+            <label class="pdf"><input v-model="external" type="radio" name="menu-source" :value="true"> Usar enlace externo</label>
+          </div>
+          <template v-if="external">
+            <label>Enlace a la carta PDF
+              <input v-model.trim="state.options.menu_url" required type="url" maxlength="1024" placeholder="https://tulocal.com/carta.pdf" autocomplete="off">
+            </label>
+            <p>Usá un enlace público que se abra sin iniciar sesión. Verificá que muestre la carta correcta.</p>
+            <a v-if="previewURL" :href="previewURL" target="_blank" rel="noopener noreferrer">Vista previa de la carta ↗</a>
+          </template>
+          <ReservationMenu v-else ref="upload" :path="path" />
+        </div>
         <h4>Otros chats</h4>
         <p>Cada opción abre otro chat sin reenviar la conversación. El 0 siempre deja al cliente con el equipo del local.</p>
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
@@ -63,8 +102,12 @@ onMounted(() => sync())
         </div>
         <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar destino</button>
       </fieldset>
-      <button v-if="!reviewing" :disabled="busy">Revisar cambios</button>
+      <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
+      <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
       <div v-else>
+        <p v-if="!state.options.share_pdf">Se dejará de compartir la carta por WhatsApp y se quitará el enlace externo guardado. El PDF subido se conserva.</p>
+        <p v-else-if="external">El mensaje incluirá el enlace externo que revisaste.</p>
+        <p v-else>El mensaje incluirá la carta cuando haya un PDF publicado.</p>
         <p>Los clientes verán los números indicados. Los destinos que quitaste dejarán de aparecer en los próximos mensajes.</p>
         <button type="button" :disabled="busy" @click="sync(true)">Guardar opciones</button>
         <button class="secondary" type="button" :disabled="busy" @click="reviewing = false">Seguir editando</button>
@@ -78,7 +121,11 @@ onMounted(() => sync())
 .wa { border-block: 1px solid currentColor; padding: 1rem 0; margin-block: 1rem; }
 .wa fieldset { min-width: 0; padding: 1rem; margin: 1rem 0; border: 1px solid #8894a580; border-radius: .6rem; }
 .wa .pdf, .dest { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
-.wa input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; }
+.source { padding: .9rem 0; display: grid; gap: .8rem; min-width: 0; }
+.source label { min-width: 0; }
+.source input[type=url] { display: block; width: 100%; margin-top: .4rem; }
+.source p { margin: 0; }
+.wa input[type=radio], .wa input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; }
 .dest { align-items: flex-end; margin-bottom: .75rem; }
 .dest label { flex: 1 1 14rem; min-width: 0; }
 .dest input { display: block; width: 100%; }
