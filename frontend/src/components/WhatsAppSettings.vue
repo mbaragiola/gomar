@@ -17,6 +17,8 @@ const saved = ref(false)
 const reviewing = ref(false)
 
 const external = ref(false)
+const upload = ref<InstanceType<typeof ReservationMenu>>()
+const uploadPending = computed(() => Boolean(upload.value?.pending))
 const previewURL = computed(() => {
   const raw = state.value?.options.menu_url
   if (!raw || !external.value || !/^https:\/\/([a-z0-9-]+\.)+[a-z]{2,63}([/?#]|$)/i.test(raw) || /[\s\\<>"]/.test(raw)) return ''
@@ -29,6 +31,7 @@ const previewURL = computed(() => {
 })
 
 function review() {
+  if (uploadPending.value) return
   if (state.value?.options.share_pdf && external.value && !previewURL.value) {
     error.value = 'Ingresá un enlace público que empiece con https://.'
     return
@@ -44,7 +47,7 @@ async function sync(save = false) {
   saved.value = false
   try {
     state.value = await request<Settings>(props.path + '/whatsapp', save
-      ? { method: 'PUT', body: JSON.stringify({ ...state.value!.options, menu_url: external.value ? state.value!.options.menu_url : '' }) }
+      ? { method: 'PUT', body: JSON.stringify({ ...state.value!.options, menu_url: state.value!.options.share_pdf && external.value ? state.value!.options.menu_url : '' }) }
       : { cache: 'no-store' })
     external.value = Boolean(state.value.options.menu_url)
     saved.value = save
@@ -87,7 +90,7 @@ onMounted(() => sync())
             <p>Usá un enlace público que se abra sin iniciar sesión. Verificá que muestre la carta correcta.</p>
             <a v-if="previewURL" :href="previewURL" target="_blank" rel="noopener noreferrer">Vista previa de la carta ↗</a>
           </template>
-          <ReservationMenu v-else :path="path" />
+          <ReservationMenu v-else ref="upload" :path="path" />
         </div>
         <h4>Otros chats</h4>
         <p>Cada opción abre otro chat sin reenviar la conversación. El 0 siempre deja al cliente con el equipo del local.</p>
@@ -99,8 +102,12 @@ onMounted(() => sync())
         </div>
         <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar destino</button>
       </fieldset>
-      <button v-if="!reviewing" :disabled="busy">Revisar cambios</button>
+      <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
+      <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
       <div v-else>
+        <p v-if="!state.options.share_pdf">Se dejará de compartir la carta por WhatsApp y se quitará el enlace externo guardado. El PDF subido se conserva.</p>
+        <p v-else-if="external">El mensaje incluirá el enlace externo que revisaste.</p>
+        <p v-else>El mensaje incluirá la carta cuando haya un PDF publicado.</p>
         <p>Los clientes verán los números indicados. Los destinos que quitaste dejarán de aparecer en los próximos mensajes.</p>
         <button type="button" :disabled="busy" @click="sync(true)">Guardar opciones</button>
         <button class="secondary" type="button" :disabled="busy" @click="reviewing = false">Seguir editando</button>

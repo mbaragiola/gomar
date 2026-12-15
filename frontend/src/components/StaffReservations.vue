@@ -216,6 +216,7 @@ onMounted(load)
         <button :disabled="busy">Agregar turno</button>
       </form>
     </section>
+    <p v-if="showSettings && configured && whatsapp">Cerrá WhatsApp para administrar el PDF desde Configurar reservas.</p>
     <ReservationMenu v-if="showSettings && configured && !whatsapp" :path="path" />
     <form class="gomar-feature-filter" @submit.prevent="load">
       <label>Fecha<input v-model="date" type="date" required :disabled="busy" /></label>
