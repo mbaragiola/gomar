@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/mbaragiola/gomar/app/internal/mcpclient"
@@ -13,8 +15,24 @@ import (
 
 type whatsappOptions struct {
 	Revision int64             `json:"revision"`
+	MenuURL  string            `json:"menu_url"`
 	SharePDF bool              `json:"share_pdf"`
 	Contacts []whatsappContact `json:"contacts"`
+}
+
+var menuDomain = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+
+// Share a public link verbatim. Never fetch an operator-supplied URL on the server.
+func validMenuURL(raw string) bool {
+	if len(raw) > 1024 || !strings.HasPrefix(raw, "https://") || strings.ContainsAny(raw, " \\<>\"") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || !menuDomain.MatchString(u.Host) || len(u.Host) > 253 {
+		return false
+	}
+	host := strings.ToLower(u.Host)
+	return !strings.HasSuffix(host, ".local") && !strings.HasSuffix(host, ".localhost")
 }
 
 func validWhatsAppContacts(contacts []whatsappContact) bool {
@@ -37,8 +55,8 @@ func validWhatsAppContacts(contacts []whatsappContact) bool {
 func loadWhatsAppOptions(ctx context.Context, q sqlQueryRower, outlet int64, defaults whatsappOptions) (whatsappOptions, error) {
 	var raw []byte
 	var o whatsappOptions
-	err := q.QueryRowContext(ctx, `SELECT w.revision,w.share_pdf,w.contacts FROM whatsapp_options w
- JOIN outlets o ON o.record_id=w.outlet_record_id WHERE o.id=$1`, outlet).Scan(&o.Revision, &o.SharePDF, &raw)
+	err := q.QueryRowContext(ctx, `SELECT w.revision,w.share_pdf,w.menu_url,w.contacts FROM whatsapp_options w
+ JOIN outlets o ON o.record_id=w.outlet_record_id WHERE o.id=$1`, outlet).Scan(&o.Revision, &o.SharePDF, &o.MenuURL, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		if defaults.Contacts == nil {
 			defaults.Contacts = []whatsappContact{}
@@ -72,6 +90,7 @@ func (a *app) whatsappSettings(r *http.Request, tx *sql.Tx, outlet int64, body [
 	if r.Method == "PUT" {
 		var in struct {
 			Revision *int64            `json:"revision"`
+			MenuURL  *string           `json:"menu_url"`
 			SharePDF *bool             `json:"share_pdf"`
 			Contacts []whatsappContact `json:"contacts"`
 		}
@@ -84,14 +103,21 @@ func (a *app) whatsappSettings(r *http.Request, tx *sql.Tx, outlet int64, body [
 		if *in.Revision != o.Revision {
 			return 0, nil, problem{409, "Otra persona cambió la configuración. Volvé a abrir WhatsApp."}
 		}
-		o = whatsappOptions{o.Revision + 1, *in.SharePDF, in.Contacts}
+		if in.MenuURL != nil {
+			if *in.MenuURL != "" && !validMenuURL(*in.MenuURL) {
+				return 0, nil, problem{422, "Ingresá un enlace público que empiece con https://."}
+			}
+			o.MenuURL = *in.MenuURL
+		}
+		o.Revision++
+		o.SharePDF, o.Contacts = *in.SharePDF, in.Contacts
 		raw, err := json.Marshal(o.Contacts)
 		if err != nil {
 			return 0, nil, err
 		}
-		_, err = tx.ExecContext(r.Context(), `INSERT INTO whatsapp_options(outlet_record_id,revision,share_pdf,contacts)
- SELECT record_id,$2,$3,$4 FROM outlets WHERE id=$1
- ON CONFLICT(outlet_record_id) DO UPDATE SET revision=excluded.revision,share_pdf=excluded.share_pdf,contacts=excluded.contacts`, outlet, o.Revision, o.SharePDF, string(raw))
+		_, err = tx.ExecContext(r.Context(), `INSERT INTO whatsapp_options(outlet_record_id,revision,share_pdf,contacts,menu_url)
+ SELECT record_id,$2,$3,$4,$5 FROM outlets WHERE id=$1
+ ON CONFLICT(outlet_record_id) DO UPDATE SET revision=excluded.revision,share_pdf=excluded.share_pdf,contacts=excluded.contacts,menu_url=excluded.menu_url`, outlet, o.Revision, o.SharePDF, string(raw), o.MenuURL)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -111,5 +137,5 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
-	return mcpclient.WhatsAppSettings{Configured: configured, SharePDF: o.SharePDF, ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	return mcpclient.WhatsAppSettings{Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }

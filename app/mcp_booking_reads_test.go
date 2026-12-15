@@ -112,7 +112,8 @@ func TestPostgresMCPBookingReadsOmitPrivateDataAndRespectFlags(t *testing.T) {
 		return r
 	}
 	const wa = "/api/v1/entities/1/outlets/1/reservations/whatsapp"
-	const options = `{"revision":0,"share_pdf":true,"contacts":[{"Label":"Eventos","Phone":"+12025550100"}]}`
+	const options = `{"revision":0,"share_pdf":true,"menu_url":"https://menu.example.com/menu.pdf","contacts":[{"Label":"Eventos","Phone":"+12025550100"}]}`
+	invoke(routes, "PUT", wa, strings.Replace(options, "https://", "http://", 1), "", true, 422)
 	invoke(routes, "PUT", wa, options, "", true, 200)
 	invoke(routes, "PUT", wa, options, "", true, 409)
 	invoke(routes, "PUT", wa, strings.Replace(options, "+12025550100", "invalid", 1), "", true, 422)
@@ -121,7 +122,7 @@ func TestPostgresMCPBookingReadsOmitPrivateDataAndRespectFlags(t *testing.T) {
 	}
 	invoke(routes, "PUT", "/api/v1/entities/1/outlets/5/reservations/whatsapp", options, "", true, 404)
 	status := check("/whatsapp-settings", 200).Body.String()
-	if !strings.Contains(status, "/#whatsapp/1/1") || !strings.Contains(status, `"contact_count":1`) || strings.Contains(status, "12025550100") {
+	if !strings.Contains(status, `"external_menu":true`) || strings.Contains(status, "menu.example.com") || !strings.Contains(status, "/#whatsapp/1/1") || !strings.Contains(status, `"contact_count":1`) || strings.Contains(status, "12025550100") {
 		t.Fatal("invalid WhatsApp handoff")
 	}
 	report := check(day, 200)

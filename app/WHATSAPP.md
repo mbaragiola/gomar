@@ -18,7 +18,7 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
    times, cancellation terms and guest privacy notice. The adapter cannot
    publish a venue. Staff confirm pending requests in the normal branch queue
    and tell the guest the outcome manually.
-4. Apply migrations 075 and 076 on an isolated copy first. Run the server behind the
+4. Apply migrations 075 through 077 on an isolated copy first. Run the server behind the
    protected Unix HTTPS proxy without direct public reservation routes. Add
    one `-whatsapp-config /absolute/private/path` per number. Use a regular
    owner-only file (0400 or 0600) with a single compact JSON object, no
@@ -48,6 +48,14 @@ apply to future messages. Server options below supply initial defaults only.
 After the first save the branch settings take precedence, even for an empty
 list. Use `gomar_open_whatsapp_settings` to check status and open the same
 editor from an authorized MCP connection. Keep provider keys on the server.
+
+Under **Mensaje de bienvenida**, choose **Subir carta PDF** for the branch upload
+or **Usar enlace externo** for a public HTTPS link. Preview the link in a browser
+and verify that it opens the correct menu without signing in. The server checks
+the URL format and never downloads the external file. Anyone who receives the
+link can share it. Removing a link from new replies cannot revoke external access.
+Changing to an external link disables the WhatsApp download of the uploaded file.
+It keeps the file for the branch and does not change web reservation settings.
 
 Set `"ShareMenuPDF":true` only for a branch that wants its uploaded menu
 to be public. Allow GET and HEAD to the exact menu path

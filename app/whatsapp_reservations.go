@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -85,13 +86,14 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		reply += staffHint
 		if b.menuURL != "" && strings.Contains(reply, welcome) {
-			var available bool
 			c := b.cfg
-			if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1"+whatsappMenuFrom+")", c.Business, c.Branch, c.Venue, c.ShareMenuPDF).Scan(&available); err != nil {
+			var link string
+			err = tx.QueryRowContext(ctx, `SELECT coalesce(nullif(w.menu_url,''),CASE WHEN length(m.body) BETWEEN 16 AND 4194304 THEN $5::text ELSE '' END)`+whatsappMenuFrom, c.Business, c.Branch, c.Venue, c.ShareMenuPDF, b.menuURL).Scan(&link)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if available {
-				reply += "\n\nVer la carta (PDF): " + b.menuURL
+			if link != "" {
+				reply += "\n\nVer la carta (PDF): " + link
 			}
 		}
 	}
