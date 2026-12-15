@@ -16,6 +16,7 @@ import (
 func (a *app) registerMCPBookingReads(add func(string, string, http.HandlerFunc)) {
 	add(mcpWorkspaceBase+"/reservation-status", http.MethodGet, a.mcpRead(a.mcpReservationStatus))
 	add(mcpWorkspaceBase+"/reservation-setup", http.MethodGet, a.mcpRead(a.mcpReservationSetup))
+	add(mcpWorkspaceBase+"/whatsapp-settings", http.MethodGet, a.mcpRead(a.mcpWhatsAppSettings))
 	add(mcpWorkspaceBase+"/reservation-start-setup", http.MethodGet, a.mcpRead(a.mcpReservationStartSetup))
 	add(mcpWorkspaceBase+"/reservation-table-setup", http.MethodGet, a.mcpRead(mcpReservationTableSetup))
 	add(mcpWorkspaceBase+"/published-menu", http.MethodGet, a.mcpRead(a.mcpPublishedMenu))

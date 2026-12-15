@@ -81,7 +81,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		if b.menuURL != "" && strings.Contains(reply, welcome) {
 			var available bool
 			c := b.cfg
-			if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1"+whatsappMenuFrom+")", c.Business, c.Branch, c.Venue).Scan(&available); err != nil {
+			if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1"+whatsappMenuFrom+")", c.Business, c.Branch, c.Venue, c.ShareMenuPDF).Scan(&available); err != nil {
 				return err
 			}
 			if available {
@@ -154,13 +154,17 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 		}
 		svc.publishedRevision = &reservationPublicationRevision{business: c.Business, branch: c.Branch, revision: branch.revision}
 		catalog := reservationConciergeCatalog{svc, b.key, func() time.Time { return now }, true}
-		return b.chatStep(ctx, catalog, c.Venue, branch, text, selection, event, now)
+		opts, err := loadWhatsAppOptions(ctx, b.db, branch.scope.outlet, whatsappOptions{Contacts: c.Contacts})
+		if err != nil {
+			return "", "", err
+		}
+		return b.chatStep(ctx, catalog, c.Venue, branch, text, selection, event, now, opts.Contacts)
 	}
 	return unavailable, "", nil
 }
 
 // Keep the offered times so a number never changes meaning if a slot fills.
-func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time) (string, string, error) {
+func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
 	menu := welcome
 	if b.openAIKey != "" {
 		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
@@ -169,7 +173,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 	if b.openAIKey != "" {
 		firstContact++
 	}
-	for i, contact := range b.cfg.Contacts {
+	for i, contact := range contacts {
 		menu += fmt.Sprintf("\n%d · %s", firstContact+i, contact.Label)
 	}
 	prev := strings.Fields(selection)
@@ -183,7 +187,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 	}
 	f := strings.Fields(text)
 	if len(prev) == 0 {
-		for i, contact := range b.cfg.Contacts {
+		for i, contact := range contacts {
 			if text == strconv.Itoa(firstContact+i) || strings.EqualFold(text, contact.Label) {
 				return "Para hablar con " + contact.Label + ", abrí este chat de WhatsApp:\nhttps://wa.me/" + strings.TrimPrefix(contact.Phone, "+"), "", nil
 			}

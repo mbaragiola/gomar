@@ -21,6 +21,7 @@ import (
 )
 
 type app struct {
+	whatsappDefaults    map[whatsappMenu]whatsappOptions
 	whatsappMenus       map[string]whatsappMenu
 	enableMCPRemote     bool
 	reservationContacts bool

@@ -39,7 +39,8 @@ const whatsappMenuFrom = ` FROM reservation_menus m
  JOIN reservation_venues v ON v.outlet_id=m.outlet_id AND v.slug=p.venue AND v.enabled
  JOIN outlets o ON o.id=m.outlet_id AND o.entity_id=p.entity_id AND o.active
  JOIN entities e ON e.id=o.entity_id AND e.active
- WHERE p.business_slug=$1 AND p.slug=$2 AND p.venue=$3 AND length(m.body) BETWEEN 16 AND 4194304`
+ LEFT JOIN whatsapp_options w ON w.outlet_record_id=o.record_id
+ WHERE p.business_slug=$1 AND p.slug=$2 AND p.venue=$3 AND coalesce(w.share_pdf,$4) AND length(m.body) BETWEEN 16 AND 4194304`
 
 func (a *app) registerReservationMenus(add func(string, string, http.HandlerFunc), publicEnabled bool) {
 	for _, method := range []string{"GET", "HEAD"} {
@@ -48,7 +49,7 @@ func (a *app) registerReservationMenus(add func(string, string, http.HandlerFunc
 				scope, ok := a.whatsappMenus[reservationMenuPath(r.PathValue("venue"))+"?"+r.URL.RawQuery]
 				if ok {
 					var body []byte
-					err := a.db.QueryRowContext(r.Context(), "SELECT m.body"+whatsappMenuFrom, scope.business, scope.branch, scope.venue).Scan(&body)
+					err := a.db.QueryRowContext(r.Context(), "SELECT m.body"+whatsappMenuFrom, scope.business, scope.branch, scope.venue, a.whatsappDefaults[scope].SharePDF).Scan(&body)
 					serveReservationMenu(w, r, body, err)
 					return
 				}

@@ -90,12 +90,8 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 		c.AppSecret == c.VerifyToken || c.VerifyToken == c.AccessToken || c.VerifyToken == c.ChatKey {
 		return nil, errors.New("invalid WhatsApp config")
 	}
-	for i, contact := range c.Contacts {
-		phone, ok := normalizeReservationPhone(contact.Phone)
-		if !ok || !whatsappContactLabel.MatchString(contact.Label) || askStaff.MatchString(contact.Label) {
-			return nil, errors.New("invalid WhatsApp contact")
-		}
-		c.Contacts[i].Phone = phone
+	if !validWhatsAppContacts(c.Contacts) {
+		return nil, errors.New("invalid WhatsApp contact")
 	}
 	key, _ := base64.RawURLEncoding.DecodeString(c.ChatKey)
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -196,11 +192,11 @@ func (b *whatsappBot) send(ctx context.Context, to, text string) error {
 // Bind old links to their original business and branch even if a venue is renamed.
 func (h *whatsappWebhook) configureMenus(a *app) {
 	a.whatsappMenus = make(map[string]whatsappMenu)
+	a.whatsappDefaults = make(map[whatsappMenu]whatsappOptions)
 	for _, bot := range h.numbers {
 		c := bot.cfg
-		if !c.ShareMenuPDF {
-			continue
-		}
+		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
+		a.whatsappDefaults[scope] = whatsappOptions{SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		query := "business=" + c.Business + "&branch=" + c.Branch
 		path := reservationMenuPath(c.Venue) + "?" + query
 		a.whatsappMenus[path] = whatsappMenu{c.Business, c.Branch, c.Venue}

@@ -1,0 +1,25 @@
+package mcpclient
+
+import (
+	"context"
+	"fmt"
+)
+
+type WhatsAppSettings struct {
+	Configured   bool   `json:"configured"`
+	SharePDF     bool   `json:"share_pdf"`
+	ContactCount int    `json:"contact_count"`
+	HandoffURL   string `json:"handoff_url"`
+}
+
+func WhatsAppURL(entity, outlet int64) string { return fmt.Sprintf("/#whatsapp/%d/%d", entity, outlet) }
+func (c *Client) WhatsAppSettings(ctx context.Context, entity, outlet int64) (WhatsAppSettings, error) {
+	var out WhatsAppSettings
+	if err := c.getWorkspace(ctx, entity, outlet, "/whatsapp-settings", nil, &out); err != nil {
+		return WhatsAppSettings{}, err
+	}
+	if out.HandoffURL != WhatsAppURL(entity, outlet) || out.ContactCount < 0 || out.ContactCount > 8 {
+		return WhatsAppSettings{}, invalidResponse
+	}
+	return out, nil
+}

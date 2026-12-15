@@ -18,7 +18,7 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
    times, cancellation terms and guest privacy notice. The adapter cannot
    publish a venue. Staff confirm pending requests in the normal branch queue
    and tell the guest the outcome manually.
-4. Apply migration 075 on an isolated copy first. Run the server behind the
+4. Apply migrations 075 and 076 on an isolated copy first. Run the server behind the
    protected Unix HTTPS proxy without direct public reservation routes. Add
    one `-whatsapp-config /absolute/private/path` per number. Use a regular
    owner-only file (0400 or 0600) with a single compact JSON object, no
@@ -41,6 +41,13 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
    in Meta. API acceptance does not establish delivery.
 
 ## Branch menu and other chats
+
+Branch admins open **Reservas → WhatsApp** to add, edit, move or remove
+destinations and control the PDF link. Review and save the list. Settings
+apply to future messages. Server options below supply initial defaults only.
+After the first save the branch settings take precedence, even for an empty
+list. Use `gomar_open_whatsapp_settings` to check status and open the same
+editor from an authorized MCP connection. Keep provider keys on the server.
 
 Set `"ShareMenuPDF":true` only for a branch that wants its uploaded menu
 to be public. Allow GET and HEAD to the exact menu path

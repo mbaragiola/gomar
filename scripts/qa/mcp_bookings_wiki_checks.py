@@ -52,7 +52,10 @@ def booking_tools(call, scope, allowed):
     call("gomar_read_knowledge_article", {**scope, "article_id": 2, "outlet_id": 2}, denied=True)
     call("gomar_search_knowledge", {**scope, "entity_id": 2}, denied=True)
     args = {**scope, "date": date}
+    call("gomar_open_whatsapp_settings", {**scope, "outlet_id": 2}, denied=True)
+    call("gomar_open_whatsapp_settings", {**scope, "entity_id": 2}, denied=True)
     if not allowed:
+        call("gomar_open_whatsapp_settings", scope, denied=True)
         call("gomar_list_reservation_requests", args, denied=True)
         return
 
@@ -130,3 +133,27 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert sql("SELECT count(*) FROM gomar.mcp_reservation_confirm_proposals WHERE status='approved'") == "1"
     assert sql("SELECT count(*) FROM gomar.mcp_reservation_confirm_proposals") == "1"
     assert not forbidden, "staff approval attempted public intake or notification"
+
+    handoff = call("gomar_open_whatsapp_settings", scope)
+    assert handoff["handoff_url"] == "/#whatsapp/1/1" and handoff["contact_count"] == 0
+    owner.goto(origin + handoff["handoff_url"])
+    wa = owner.get_by_role("region", name="WhatsApp del local", exact=True)
+    expect(wa).to_be_visible()
+    wa.get_by_role("button", name="Agregar destino").click()
+    wa.get_by_placeholder("Eventos").fill("Eventos")
+    wa.get_by_role("textbox", name="WhatsApp con código de país").fill("+12025550100")
+    wa.get_by_role("checkbox").check()
+    wa.get_by_role("button", name="Revisar cambios").click()
+    wa.get_by_role("button", name="Guardar opciones").click()
+    expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
+    info = call("gomar_open_whatsapp_settings", scope)
+    assert info["contact_count"] == 1 and info["share_pdf"] and "12025550100" not in str(info)
+    owner.set_viewport_size({"width": 390, "height": 844})
+    owner.reload()
+    expect(wa.get_by_placeholder("Eventos")).to_have_value("Eventos")
+    wa.get_by_role("button", name="Quitar").click()
+    wa.get_by_role("checkbox").uncheck()
+    wa.get_by_role("button", name="Revisar cambios").click()
+    wa.get_by_role("button", name="Guardar opciones").click()
+    expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
+    assert call("gomar_open_whatsapp_settings", scope) == handoff
