@@ -23,14 +23,16 @@ type whatsappConfig struct {
 	BusinessID, PhoneNumberID, Business, Branch, Venue string
 	AppSecret, VerifyToken, AccessToken, ChatKey       string
 	SharedInboxVerified                                bool
+	OpenAIKeyFile                                      string
 }
 
 type whatsappBot struct {
-	cfg    whatsappConfig
-	db     *sql.DB
-	key    [32]byte
-	now    func() time.Time
-	client *http.Client
+	openAIKey string
+	cfg       whatsappConfig
+	db        *sql.DB
+	key       [32]byte
+	now       func() time.Time
+	client    *http.Client
 }
 
 type whatsappWebhook struct {
@@ -80,7 +82,14 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 	}
 	key, _ := base64.RawURLEncoding.DecodeString(c.ChatKey)
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &whatsappBot{c, db, [32]byte(key), time.Now, client}, nil
+	bot := &whatsappBot{cfg: c, db: db, key: [32]byte(key), now: time.Now, client: client}
+	if c.OpenAIKeyFile != "" {
+		bot.openAIKey, err = readProviderSecretFile(c.OpenAIKeyFile)
+		if err != nil || !strings.HasPrefix(bot.openAIKey, "sk-") {
+			return nil, errors.New("invalid optional OpenAI key file")
+		}
+	}
+	return bot, nil
 }
 
 func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {

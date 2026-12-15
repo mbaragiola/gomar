@@ -16,8 +16,10 @@ import (
 
 var askStaff = regexp.MustCompile(`(?i)\b(human[oa]|hablar con (una )?persona|asesor[a]?|operador[a]?|recepcionista|atenci[oó]n humana|hablar con alguien|hablar con el local|hablar con el equipo|recepci[oó]n)\b`)
 
-const staffHint = "\nPara hablar con el equipo, escribí humano."
-const welcome = "¡Hola! Soy el asistente de reservas. Escribí la fecha y cuántas personas son, por ejemplo: mañana 4. También podés usar día/mes, como 25/12 4."
+const staffHint = "\n0 · Hablar con una persona"
+const welcome = "¡Hola! Soy el asistente de reservas. Respondé con un número.\n1 · Reservar una mesa\n2 · Ver la política de cancelación"
+const dayPrompt = "¿Para cuándo?\n1 · Hoy\n2 · Mañana\n3 · Otra fecha"
+const sizePrompt = "¿Cuántas personas son? Escribí un número del 1 al 12."
 
 func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) error {
 	now := b.now()
@@ -59,7 +61,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		selection = ""
 	case human && !strings.EqualFold(text, "bot"):
 	// Staff already receive this thread. Never parse a booking in human mode.
-	case askStaff.MatchString(text) || strings.EqualFold(text, "persona"):
+	case text == "0" || askStaff.MatchString(text) || strings.EqualFold(text, "persona"):
 		human = true
 		selection = ""
 		reply = "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot."
@@ -71,6 +73,9 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
 		if err != nil {
 			return err
+		}
+		if !strings.Contains(reply, welcome) {
+			reply += "\nMenú · Volver al inicio"
 		}
 		reply += staffHint
 	}
@@ -139,18 +144,85 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 		}
 		svc.publishedRevision = &reservationPublicationRevision{business: c.Business, branch: c.Branch, revision: branch.revision}
 		catalog := reservationConciergeCatalog{svc, b.key, func() time.Time { return now }, true}
-		return chatStep(ctx, catalog, c.Venue, branch, text, selection, event, now)
+		return b.chatStep(ctx, catalog, c.Venue, branch, text, selection, event, now)
 	}
 	return unavailable, "", nil
 }
 
-// The selection holds only publication revision, date, party size and time.
-// A name is accepted only in the guest's explicit final confirmation.
-func chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time) (string, string, error) {
-	f := strings.Fields(text)
+// Keep the offered times so a number never changes meaning if a slot fills.
+func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time) (string, string, error) {
+	menu := welcome
+	if b.openAIKey != "" {
+		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
+	}
 	prev := strings.Fields(selection)
-	if len(prev) > 0 && prev[0] != branch.Revision {
-		return "Cambió la disponibilidad del local. " + welcome, "", nil
+	rev := branch.Revision
+	switch strings.ToLower(text) {
+	case "bot", "menú", "menu", "inicio":
+		return menu, "", nil
+	}
+	if len(prev) > 0 && prev[0] != rev {
+		return "Cambió la disponibilidad del local. " + menu, "", nil
+	}
+	f := strings.Fields(text)
+	if len(prev) == 0 {
+		switch text {
+		case "1":
+			return dayPrompt, rev + " day", nil
+		case "2":
+			policy := branch.Policy
+			if policy == "" {
+				policy = "Consultá al equipo por la política de cancelación."
+			}
+			return policy + "\n" + menu, "", nil
+		case "3":
+			if b.openAIKey != "" {
+				return "Si querés usar IA, escribí IA y tu consulta de fecha y cantidad. Enviaremos ese texto a OpenAI. No incluyas datos personales. Ejemplo: IA mañana para cuatro.", rev + " ai", nil
+			}
+		}
+	}
+	if len(prev) == 2 {
+		switch prev[1] {
+		case "ai":
+			if b.openAIKey != "" && len(f) > 1 && strings.EqualFold(f[0], "ia") {
+				day, n, ok := b.parseAvailability(ctx, strings.Join(f[1:], " "), now)
+				if ok {
+					f = []string{day, strconv.Itoa(n)}
+					break
+				}
+			}
+			return dayPrompt, rev + " day", nil
+		case "day", "date":
+			switch text {
+			case "1":
+				text = "hoy"
+			case "2":
+				text = "mañana"
+			case "3":
+				return "Escribí el día y el mes, por ejemplo 25/12.", rev + " date", nil
+			}
+			day := bookingDate(text, now)
+			date, err := reservationDay(day)
+			if err != nil || !reservationBookableDay(date, now) {
+				return "Revisá la fecha. " + dayPrompt, rev + " day", nil
+			}
+			return sizePrompt, rev + " " + day, nil
+		default:
+			n, err := strconv.Atoi(text)
+			if err != nil || n < 1 || n > 12 {
+				return sizePrompt, selection, nil
+			}
+			f = []string{prev[1], text}
+		}
+	}
+	if len(prev) >= 5 && prev[3] == "slots" {
+		if n, e := strconv.Atoi(text); e == nil && n >= 1 && n <= len(prev)-4 {
+			text = prev[3+n]
+		}
+		if !strings.Contains(text, ":") {
+			return "Elegí el número de un horario de la lista.", selection, nil
+		}
+		f = []string{text}
 	}
 	if len(prev) == 4 && len(f) >= 2 && strings.EqualFold(f[0], "confirmo") {
 		in := publicwhatsapp.Intent("confirmo reserva " + prev[1] + " " + prev[3] + " " + prev[2] + " | " + strings.Join(f[1:], " "))
@@ -182,7 +254,7 @@ func chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue st
 			}
 		}
 		if !found {
-			return "Ese horario no está disponible. Elegí otro horario o consultá otra fecha.", strings.Join(prev[:3], " "), nil
+			return "Ese horario no está disponible. Elegí otro o volvé al menú.", selection, nil
 		}
 		return fmt.Sprintf("%s · %s a las %s · %s personas. %s\nPara pedir la mesa, escribí confirmo y tu nombre, por ejemplo: confirmo Ana Pérez.", branch.DisplayName, prev[1], when, prev[2], branch.Policy), strings.Join(prev[:3], " ") + " " + when, nil
 	}
@@ -190,12 +262,12 @@ func chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue st
 		f = f[:2]
 	}
 	if len(f) != 2 {
-		return welcome, "", nil
+		return menu, "", nil
 	}
 	day := bookingDate(f[0], now)
 	n, err := strconv.Atoi(f[1])
 	if err != nil || n < 1 || n > 12 {
-		return welcome, "", nil
+		return menu, "", nil
 	}
 	slots, err := catalog.Available(ctx, venue, day, n)
 	if errors.Is(err, publicconcierge.ErrUnavailable) || errors.Is(err, publicconcierge.ErrClosed) {
@@ -211,7 +283,11 @@ func chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue st
 	for _, slot := range slots[:min(len(slots), 12)] {
 		clocks = append(clocks, slot.In(reservationLocation).Format("15:04"))
 	}
-	return "Horarios disponibles: " + strings.Join(clocks, ", ") + ". Escribí el horario que preferís.", fmt.Sprintf("%s %s %d", branch.Revision, day, n), nil
+	options := fmt.Sprintf("Horarios para el %s · %d personas. Elegí un número.", day, n)
+	for i, clock := range clocks {
+		options += fmt.Sprintf("\n%d · %s", i+1, clock)
+	}
+	return options, fmt.Sprintf("%s %s %d slots %s", rev, day, n, strings.Join(clocks, " ")), nil
 }
 
 type whatsappReply string

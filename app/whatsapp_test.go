@@ -144,13 +144,59 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("7a", "staff", "202", "")
 	post("7b", "mañana 4", "202", "")
 	post("7c", "bot", "202", "asistente")
-	post("8", "20/11 4", "202", "12:00")
-	post("9", "12:00", "202", "confirmo")
+	post("7d", "hola", "202", "1 · Reservar")
+	if strings.Contains(replies[len(replies)-1], "con IA") {
+		t.Fatal("AI offered without key")
+	}
+	post("7e", "2", "202", "política")
+	post("7f", "1", "202", "Mañana")
+	post("7g", "3", "202", "día y el mes")
+	post("7h", "20/11", "202", "Cuántas")
+	post("7i", "0", "202", "equipo")
+	post("7j", "1", "202", "")
+	post("7k", "bot", "202", "asistente")
+	post("7l", "1", "202", "Mañana")
+	post("7m", "2", "202", "Cuántas")
+	post("7n", "13", "202", "Cuántas")
+	post("8", "4", "202", "1 · 12:00")
+	post("8a", "2", "202", "lista")
+	post("9", "1", "202", "confirmo")
 	fail = true
 	post("10", "confirmo Ana Pérez", "202", "todavía no está confirmada")
 	fail = false
 	post("10", "confirmo Ana Pérez", "202", "Ya recibimos")
 	post("10", "confirmo Ana Pérez", "202", "")
+	bot := b.numbers["202"]
+	bot.openAIKey = "sk-fixture"
+	calls := 0
+	meta := bot.client.Transport
+	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "graph.facebook.com" {
+			return meta.RoundTrip(r)
+		}
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.String() != "https://api.openai.com/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sk-fixture" || strings.Contains(string(body), "111222333") || strings.Contains(string(body), "Ana Pérez") || !strings.Contains(string(body), "mañana para cuatro") {
+			t.Fatal("unexpected model request")
+		}
+		status := 200
+		if calls > 1 {
+			status = 503
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+	})
+	post("ai0", "menú", "202", "con IA")
+	post("ai1", "3", "202", "OpenAI")
+	post("ai2", "mañana para cuatro", "202", "Mañana")
+	post("ai3", "menú", "202", "asistente")
+	post("ai4", "3", "202", "OpenAI")
+	post("ai5", "IA mañana para cuatro", "202", "12:00")
+	post("ai6", "menú", "202", "asistente")
+	post("ai7", "3", "202", "OpenAI")
+	post("ai8", "IA mañana para cuatro", "202", "Mañana")
+	if calls != 2 {
+		t.Fatal(calls)
+	}
 	if _, err := db.ExecContext(ctx, "UPDATE reservation_public_branches SET enabled=false,revision=2"); err != nil {
 		t.Fatal(err)
 	}
@@ -162,5 +208,38 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	var total, correct int
 	if err := db.QueryRowContext(ctx, "SELECT count(*),count(*) FILTER (WHERE outlet_id=1 AND status='pending' AND guest_name='Ana Pérez') FROM reservation_requests").Scan(&total, &correct); err != nil || total != 1 || correct != 1 {
 		t.Fatal(total, correct, err)
+	}
+}
+
+func TestWhatsAppOptionalKeyPerNumber(t *testing.T) {
+	path := whatsappFixture(t, true)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg whatsappConfig
+	if err = json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.OpenAIKeyFile = t.TempDir() + "/key"
+	if err = os.WriteFile(cfg.OpenAIKeyFile, []byte("sk-fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := loadWhatsAppNumber(nil, path)
+	if err != nil || b.openAIKey != "sk-fixture" {
+		t.Fatal("failed to load local key")
+	}
+	if err = os.Chmod(cfg.OpenAIKeyFile, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = loadWhatsAppNumber(nil, path); err == nil {
+		t.Fatal("accepted shared key file")
 	}
 }

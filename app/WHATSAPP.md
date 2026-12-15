@@ -40,9 +40,30 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
    Check access to Graph v27.0. Monitor failed callbacks and message delivery
    in Meta. API acceptance does not establish delivery.
 
+## Fixed menu and optional date parsing
+
+The default numbered menu works without an LLM. Guests choose 1 to reserve,
+2 for the cancellation policy, or 0 to reach staff. They can type `menú`
+to restart the booking steps. Numbers refer to the times the guest saw,
+even if availability changes.
+
+To add optional date and party-size parsing for one number, set
+`OpenAIKeyFile` in its configuration to an absolute path to a separate
+0400 or 0600 file containing that branch's OpenAI API key. Restart the
+server. Omit the field to disable AI. Check the guest notice and provider
+budget first. The operator supplies the file outside the dashboard.
+
+Only option 3 on the main menu followed by `IA mañana para cuatro` or
+another explicitly prefixed query sends the query text to OpenAI. The
+prompt includes today's local date. Do not include personal data in the
+query. The bot adds no guest identifier or chat history. It uses
+`gpt-4.1-mini` with storage disabled, checks the parsed date and party size,
+and falls back to the fixed date menu if the call fails. Only the booking
+service lists slots and accepts the guest's explicit request.
+
 ## Acceptance check
 
-Use an approved test guest. Send `mañana 4`, pick a returned time, then
+Use an approved test guest. Choose 1, then 2 for tomorrow, then 4 guests. Pick a listed time and
 send `confirmo Ana Pérez`. Check for one pending request in the right
 branch. A repeated delivery of the same message must not add a request.
 Selection expires after 30 minutes of inactivity. Dates use Argentina time.
