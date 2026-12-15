@@ -792,3 +792,12 @@ shift are native-only. Packaged MCP already supports scoped workspace
 discovery and authorized POS reads/proposals through its existing grant
 and validation. This UI adds no new MCP credential, route, tool, write
 permission, or POS grant.
+
+### WhatsApp guest intake
+
+Only Meta can deliver signed guest messages and staff app echoes to the
+optional WhatsApp webhook. MCP cannot impersonate the guest, send replies
+or take over a chat. Staff answer in the branch WhatsApp Business inbox.
+The normal scoped reservation queue and detail tools cover pending requests.
+The existing proposal flags and native approval rules still apply. No
+phone, chat text, provider credential or inbox link goes to MCP.

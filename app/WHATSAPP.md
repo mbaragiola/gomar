@@ -1,0 +1,60 @@
+# WhatsApp Business reservations
+
+This opt-in adapter serves one Meta app and multiple restaurants. Each Cloud
+API phone number maps to one published branch. Guests and staff stay in the
+same WhatsApp chat. The adapter does not assign an agent or run an inbox.
+
+## Before enabling a number
+
+1. Check [Meta's Coexistence requirements](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users/).
+   Use Embedded Signup through a Tech Provider or Solution Partner for an
+   existing WhatsApp Business app number. A phone app login alone cannot send
+   Cloud API messages. Keep the phone registration. Do not import history.
+2. Use a test number first. Check that branch staff see incoming chats and
+   can answer from the phone. Assign someone to watch the inbox. Disable
+   conflicting automated replies. Verify both guest messages and staff echoes
+   on the devices staff actually use.
+3. Check the business, branch and venue mapping, available tables, service
+   times, cancellation terms and guest privacy notice. The adapter cannot
+   publish a venue. Staff confirm pending requests in the normal branch queue
+   and tell the guest the outcome manually.
+4. Apply migration 075 on an isolated copy first. Run the server behind the
+   protected Unix HTTPS proxy without direct public reservation routes. Add
+   one `-whatsapp-config /absolute/private/path` per number. Use a regular
+   owner-only file (0400 or 0600) with a single compact JSON object, no
+   spaces or line breaks inside, at most 4096 bytes. Keep it out of Git.
+
+| Field | Value |
+| --- | --- |
+| BusinessID, PhoneNumberID | Meta WhatsApp Business Account ID and phone number ID as digit strings |
+| Business, Branch, Venue | Published business slug, branch slug and venue slug |
+| AppSecret, VerifyToken | Meta app secret and a separate random callback verification token of at least 32 characters. Common to the app |
+| AccessToken | Cloud API messaging token for the number |
+| ChatKey | Independent random 32-byte key in unpadded base64url. Keep stable across restarts and access token changes |
+| SharedInboxVerified | Boolean true only after testing the staff inbox |
+
+5. Expose only the exact HTTPS path `/webhooks/whatsapp` for GET and POST.
+   Keep query strings, headers and bodies out of logs. Preserve the raw
+   request body and signature. Subscribe to `messages` and
+   `smb_message_echoes` and connect the correct WhatsApp Business Account.
+   Check access to Graph v27.0. Monitor failed callbacks and message delivery
+   in Meta. API acceptance does not establish delivery.
+
+## Acceptance check
+
+Use an approved test guest. Send `mañana 4`, pick a returned time, then
+send `confirmo Ana Pérez`. Check for one pending request in the right
+branch. A repeated delivery of the same message must not add a request.
+Selection expires after 30 minutes of inactivity. Dates use Argentina time.
+
+Send `humano` midway through a new request. Confirm that staff see the
+request in the app, can answer there and the bot stays silent on further
+guest messages. A staff message echo also pauses automation. The guest
+can send `bot` to start again. The pause ends after 24 hours of inactivity.
+The adapter ignores media and status updates. It does not forward transcripts.
+The local message and chat tables hold keyed digests, times, a pause flag
+and the current selection. The next accepted message clears rows older
+than 24 hours. The normal reservation record includes the guest name.
+
+Remove the number's flag and restart to stop automatic replies. Leave the
+staff inbox available. Do not remove shared subscriptions for other numbers.

@@ -53,6 +53,11 @@ func main() {
 	enableReservationTableAddProposals := flag.Bool("enable-mcp-reservation-table-add-proposals", false, "allow proposing one table for a disabled reservation venue")
 	enableReservationConfirmProposals := flag.Bool("enable-mcp-reservation-confirm-proposals", false, "allow proposing confirmation of one pending reservation for browser approval")
 	publicationOriginSecretFile := flag.String("reservation-publication-secret-file", "", "serve published reservations through protected HTTPS ingress")
+	var whatsappFiles []string
+	flag.Func("whatsapp-config", "private WhatsApp Business config file per number (repeatable, protected Unix ingress only)", func(path string) error {
+		whatsappFiles = append(whatsappFiles, path)
+		return nil
+	})
 	publicReservations := flag.Bool("public-reservations", false, "enable the guest reservation routes for explicitly enabled venues")
 	reservationContacts := flag.Bool("enable-reservation-contacts", false, "collect reservation contacts only at configured public venues")
 	enableReconciliationDraftProposals := flag.Bool("enable-mcp-reconciliation-draft-proposals", false, "allow an empty single-branch draft proposal for browser approval")
@@ -128,6 +133,9 @@ func main() {
 	}
 	if *state == "" || flag.NArg() != 0 || modes > 1 || modes != 0 && (explicitTCP || unixMode || *publicReservations || *reservationContacts || *enableReservationConfirmProposals || *enableReservationTableAddProposals || *enableReservationSlotAddProposals || *enableReservationPolicyNoticeProposals || *enableOutletDisplayLabelProposals || *enableReservationCancelProposals || *enablePOSCreateProposals || *enableStockMinimumProposals || *enableStockTrackingProposals || *enableStockProductSetupProposals || *enableSupplierNameProposals || *enablePOS || *enableDelivery || *enableMCP || *enableWikiProposals || *enableDocumentProposals || *enableWikiEditProposals || *enableStockReceiptProposals || *enableProposalSessions || *enableDocumentReviewProposals || *enableDocumentEditProposals || *enableDocumentNumberProposals || *enableDocumentPointOfSaleProposals || *enableStockAdjustmentProposals || *enablePOSCatalogProposals || *enableReconciliationDraftProposals || *enableProviderAuth || *enableAdminRecovery || *providerOnly || *googleOnly || *providerEmployee || *employeeOnboarding) {
 		log.Fatal("provide -state; choose at most one of -init, -check and -create-admin without server flags")
+	}
+	if len(whatsappFiles) > 0 && (modes != 0 || !unixMode || *publicReservations) {
+		log.Fatal("WhatsApp requires protected Unix serving without direct public reservation routes")
 	}
 	var publicationOriginSecret string
 	if *publicationOriginSecretFile != "" {
@@ -252,6 +260,20 @@ func main() {
 				log.Fatal(err)
 			}
 			handler = withReservationPublicationOrigin(handler, guest)
+		}
+		if len(whatsappFiles) > 0 {
+			bot, err := newWhatsApp(db, whatsappFiles...)
+			if err != nil {
+				log.Fatal("invalid WhatsApp reservation configuration")
+			}
+			ordinary := handler
+			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/webhooks/whatsapp" {
+					bot.ServeHTTP(w, r)
+					return
+				}
+				ordinary.ServeHTTP(w, r)
+			})
 		}
 		server.Handler = ingress.wrapHTTPS(*unixAuthority, handler)
 	} else {
