@@ -20,7 +20,7 @@ For everyday examples, see the [Spanish prompt guide](MCP-GUIA-DE-CONSULTAS.md).
 | Reconciliation | Scoped counts, paged run list, metadata and setup by ID and a read-only close eligibility check; propose one empty single-outlet draft | Native only: private files, source rows, preparing matches, decisions and closing review. Setup metadata does not prove readiness. |
 | Reservations and menus | Daily counts, setup flags, one exact configured future start and one numbered table check, staff queue and detail, public candidate times, published menu metadata; propose confirmation or cancellation of an existing request and prepare a table, future slot, or fixed informational cancellation notice for an existing disabled venue | Native only: public booking, guest and contact details, custom venue settings and enablement, actual menu files and publication. Preparation never enables or books anything. |
 
-The packaged live server registers 45 baseline read tools. Discovery does not
+The packaged live server registers 46 baseline read tools. Discovery does not
 guarantee access: app flags and current permissions determine which queries
 can run. There are also 26 distinct opt-in proposal actions, not 26
 simultaneous writes. Of those, 22 are named actions and four use distinct older
@@ -792,3 +792,25 @@ shift are native-only. Packaged MCP already supports scoped workspace
 discovery and authorized POS reads/proposals through its existing grant
 and validation. This UI adds no new MCP credential, route, tool, write
 permission, or POS grant.
+
+### WhatsApp guest intake
+
+Only Meta can deliver signed guest messages and staff app echoes to the
+optional WhatsApp webhook. MCP cannot impersonate the guest, send replies
+or take over a chat. Staff answer in the branch WhatsApp Business inbox.
+The normal scoped reservation queue and detail tools cover pending requests.
+The existing proposal flags and native approval rules still apply. No
+phone, chat text, provider credential or inbox link goes to MCP.
+
+WhatsApp can link to the branch's public menu PDF with explicit operator
+opt-in. Staff use the existing menu metadata tools. The file stays on the
+public download route. Opening a different team's WhatsApp chat is a guest
+action. MCP receives no contact numbers and sends no guest messages.
+
+`gomar_open_whatsapp_settings` checks the selected business, branch grant
+and administration role. It reports whether a number is configured, the
+PDF preference and destination count. It returns a branch-specific link
+to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
+Destination edits and PDF publication stay native because they disclose
+phone numbers or files to guests. The link carries no authority. The
+packaged booking journey tests the link, browser edits and scope denials.

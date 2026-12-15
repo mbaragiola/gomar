@@ -1,0 +1,353 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
+)
+
+type whatsappTransport func(*http.Request) (*http.Response, error)
+
+func (f whatsappTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func whatsappFixture(t *testing.T, verified bool) string {
+	t.Helper()
+	c := whatsappConfig{BusinessID: "101", PhoneNumberID: "202", Business: "fixture-bakery", Branch: "centro", Venue: "fiction-bakery-north", AppSecret: strings.Repeat("s", 32), VerifyToken: strings.Repeat("v", 32), AccessToken: strings.Repeat("x", 40), ChatKey: strings.Repeat("A", 42) + "E", SharedInboxVerified: verified}
+	raw, _ := json.Marshal(c)
+	path := t.TempDir() + "/config"
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestWhatsAppIngress(t *testing.T) {
+	if _, err := newWhatsApp(nil, whatsappFixture(t, false)); err == nil {
+		t.Fatal("no human inbox")
+	}
+	path := whatsappFixture(t, true)
+	if _, err := newWhatsApp(nil, path, path); err == nil {
+		t.Fatal("ambiguous number")
+	}
+	other := whatsappFixture(t, true)
+	data, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte(strings.Replace(string(data), "202", "303", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newWhatsApp(nil, path, other); err == nil {
+		t.Fatal("ambiguous branch defaults")
+	}
+	b, err := newWhatsApp(nil, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", "?hub.mode=subscribe&hub.challenge=123&hub.verify_token=" + url.QueryEscape(b.verifyToken), 200},
+		{"GET", "?hub.mode=subscribe&hub.challenge=123&hub.verify_token=wrong", 403},
+		{"POST", "", 403}, {"PUT", "", 405},
+	} {
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, httptest.NewRequest(tc.method, "/webhooks/whatsapp"+tc.path, nil))
+		if w.Code != tc.code || tc.code == 200 && w.Body.String() != "123" {
+			t.Fatal(w.Code)
+		}
+	}
+}
+
+func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seedPublishedReservationScope(t, ctx, db)
+	_, err := db.ExecContext(ctx, `INSERT INTO reservation_public_businesses VALUES ('fixture-bakery',1,'Bakery'),('fixture-cafe',2,'Cafe');
+ INSERT INTO reservation_public_branches VALUES ('fixture-bakery','centro',1,1,'fiction-bakery-north',1,true),('fixture-cafe','centro',2,3,'fiction-cafe-east',1,true)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := whatsappFixture(t, true)
+	other := whatsappFixture(t, true)
+	data, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.NewReplacer("fixture-bakery", "fixture-cafe", "fiction-bakery-north", "fiction-cafe-east", "202", "404", "101", "505").Replace(string(data)))
+	if err = os.WriteFile(other, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
+	var replies []string
+	fail := false
+	start := func() *whatsappWebhook {
+		b, err := newWhatsApp(db, path, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for phone, bot := range b.numbers {
+			bot.now = func() time.Time { return now }
+			bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+				var d publicwhatsapp.Draft
+				if r.Method != "POST" || r.URL.String() != "https://graph.facebook.com/v27.0/"+phone+"/messages" || r.Header.Get("Authorization") != "Bearer "+bot.cfg.AccessToken || json.NewDecoder(r.Body).Decode(&d) != nil || d.To != "111222333" || d.Text == nil {
+					t.Fatal("wrong recipient or request")
+				}
+				replies = append(replies, d.Text.Body)
+				status := 200
+				if fail {
+					status = 500
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.test"}]}`))}, nil
+			})
+		}
+		return b
+	}
+	b := start()
+	post := func(id, body, phone, want string) {
+		t.Helper()
+		old := len(replies)
+		raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"%s"},"messages":[{"from":"111222333","timestamp":"%d","id":"wamid.%s","type":"text","text":{"body":%q}}]}}]}]}`, phone, now.Unix(), id, body)
+		if body == "other business" {
+			raw = strings.NewReplacer(`"id":"101"`, `"id":"505"`, body, "mañana 4").Replace(raw)
+		}
+		if body == "staff" {
+			raw = strings.NewReplacer(`"field":"messages"`, `"field":"smb_message_echoes"`, `"messages":[`, `"message_echoes":[`, `"from":`, `"to":`).Replace(raw)
+		}
+		mac := hmac.New(sha256.New, []byte(b.appSecret))
+		mac.Write([]byte(raw))
+		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
+		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, r)
+		if (!fail && w.Code != 200) || (fail && w.Code != 503) || want == "" && len(replies) != old || want != "" && (len(replies) != old+1 || !strings.Contains(replies[old], want)) {
+			t.Fatalf("%s got %d %q", id, w.Code, replies[old:])
+		}
+	}
+	post("0", "mañana 4", "303", "")
+	post("1", "mañana 4", "202", "12:00")
+	post("1b", "13:00", "202", "no está disponible")
+	post("2", "12:00", "202", "confirmo")
+	post("3", "quiero hablar con una persona", "202", "equipo")
+	b = start()
+	post("3", "quiero hablar con una persona", "202", "")
+	post("3a", "mañana 4", "404", "")
+	post("3b", "other business", "404", "15:00")
+	post("4", "confirmo Ana Pérez", "202", "")
+	post("5", "mañana 4", "202", "")
+	post("6", "bot", "202", "asistente")
+	post("7", "confirmo Ana Pérez", "202", "asistente")
+	post("7a", "staff", "202", "")
+	post("7b", "mañana 4", "202", "")
+	post("7c", "bot", "202", "asistente")
+	now = now.Add(5 * time.Second)
+	post("recent", "hola", "202", "asistente")
+	now = now.Add(-time.Second)
+	post("late-staff", "staff", "202", "")
+	post("stale-resume", "bot", "202", "")
+	now = now.Add(2 * time.Second)
+	post("paused", "hola", "202", "")
+	post("resume", "bot", "202", "asistente")
+	now = now.Add(-time.Second)
+	post("obsolete", "staff", "202", "")
+	now = now.Add(3 * time.Second)
+	post("active", "hola", "202", "asistente")
+	now = now.Add(-time.Second)
+	post("late-human", "0", "202", "equipo")
+	now = now.Add(2 * time.Second)
+	post("paused-again", "hola", "202", "")
+	post("resume-again", "bot", "202", "asistente")
+	post("7d", "hola", "202", "1 · Reservar")
+	if strings.Contains(replies[len(replies)-1], "con IA") {
+		t.Fatal("AI offered without key")
+	}
+	a := &app{db: db, host: "example.com"}
+	handler := a.routes()
+	const link = "https://example.com/api/v1/public/reservas/fiction-bakery-north/menu.pdf?business=fixture-bakery&branch=centro"
+	const pdf = "%PDF-1.6\n%%synthetic\n%%EOF"
+	download := func(method, target string, status int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(method, target, nil).WithContext(ctx))
+		if w.Code != status || status == 200 && (w.Header().Get("Content-Type") != "application/pdf" || method == "GET" && w.Body.String() != pdf || method == "HEAD" && w.Body.Len() != 0) {
+			t.Fatalf("menu %d %s", w.Code, w.Body)
+		}
+	}
+	b.numbers["202"].cfg.ShareMenuPDF = true
+	b.configureMenus(a)
+	post("pdf-missing", "hola", "202", "asistente")
+	if strings.Contains(replies[len(replies)-1], "https://") {
+		t.Fatal("offered missing PDF")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO users(id,username,password,active,staff,superuser) VALUES(1,'menu-fixture','unused',true,false,false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_menus(outlet_id,body,updated_at,updated_by) VALUES(1,$1,$2,1),(3,$1,$2,1)`, []byte(pdf), now.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	post("pdf-live", "hola", "202", "Ver la carta (PDF): "+link)
+	download("GET", link, 200)
+	download("HEAD", link, 200)
+	download("GET", strings.Replace(link, "fixture-bakery", "fixture-cafe", 1), 404)
+	download("GET", "https://example.com/api/v1/public/reservas/fiction-cafe-east/menu.pdf?business=fixture-cafe&branch=centro", 404)
+	if _, err := db.ExecContext(ctx, "DELETE FROM reservation_menus WHERE outlet_id=1"); err != nil {
+		t.Fatal(err)
+	}
+	download("GET", link, 404)
+	post("pdf-removed", "menú", "202", "asistente")
+	if strings.Contains(replies[len(replies)-1], "https://") {
+		t.Fatal("offered deleted or other tenant's PDF")
+	}
+	b.numbers["202"].cfg.Contacts = []whatsappContact{{"Eventos", "+12025550100"}}
+	post("events-menu", "hola", "202", "3 · Eventos")
+	post("events-number", "3", "202", "https://wa.me/12025550100")
+	post("events-label", "eventos", "202", "https://wa.me/12025550100")
+	if strings.Contains(replies[len(replies)-1], "?") {
+		t.Fatal("unexpected forwarded text")
+	}
+	post("7e", "2", "202", "política")
+	post("7f", "1", "202", "Mañana")
+	post("7g", "3", "202", "día y el mes")
+	post("7h", "20/11", "202", "Cuántas")
+	post("7i", "0", "202", "equipo")
+	post("7j", "1", "202", "")
+	post("7k", "bot", "202", "asistente")
+	post("7l", "1", "202", "Mañana")
+	post("7m", "2", "202", "Cuántas")
+	post("7n", "13", "202", "Cuántas")
+	post("8", "4", "202", "1 · 12:00")
+	post("8a", "2", "202", "lista")
+	post("9", "1", "202", "confirmo")
+	fail = true
+	post("10", "confirmo Ana Pérez", "202", "todavía no está confirmada")
+	fail = false
+	post("10-retyped", "confirmo Ana Pérez", "202", "Ya recibimos")
+	post("10", "confirmo Ana Pérez", "202", "asistente")
+	post("10", "confirmo Ana Pérez", "202", "")
+	bot := b.numbers["202"]
+	bot.openAIKey = "sk-fixture"
+	calls := 0
+	meta := bot.client.Transport
+	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "graph.facebook.com" {
+			return meta.RoundTrip(r)
+		}
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.String() != "https://api.openai.com/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sk-fixture" || strings.Contains(string(body), "111222333") || strings.Contains(string(body), "Ana Pérez") || !strings.Contains(string(body), "mañana para cuatro") {
+			t.Fatal("unexpected model request")
+		}
+		status := 200
+		if calls > 1 {
+			status = 503
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+	})
+	post("ai0", "menú", "202", "con IA")
+	post("events-ai", "4", "202", "https://wa.me/12025550100")
+	post("ai1", "3", "202", "OpenAI")
+	post("ai2", "mañana para cuatro", "202", "Mañana")
+	post("ai3", "menú", "202", "asistente")
+	post("ai4", "3", "202", "OpenAI")
+	post("ai5", "IA mañana para cuatro", "202", "12:00")
+	post("ai6", "menú", "202", "asistente")
+	post("ai7", "3", "202", "OpenAI")
+	post("ai8", "IA mañana para cuatro", "202", "Mañana")
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE reservation_public_branches SET enabled=false,revision=2"); err != nil {
+		t.Fatal(err)
+	}
+	post("11", "mañana 4", "202", "no tomamos")
+	fail = true
+	post("12", "humano", "202", "equipo")
+	fail = false
+	post("13", "mañana 4", "202", "")
+	var total, correct int
+	if err := db.QueryRowContext(ctx, "SELECT count(*),count(*) FILTER (WHERE outlet_id=1 AND status='pending' AND guest_name='Ana Pérez') FROM reservation_requests").Scan(&total, &correct); err != nil || total != 1 || correct != 1 {
+		t.Fatal(total, correct, err)
+	}
+}
+
+func TestWhatsAppOptionalKeyPerNumber(t *testing.T) {
+	path := whatsappFixture(t, true)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg whatsappConfig
+	if err = json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.OpenAIKeyFile = t.TempDir() + "/key"
+	if err = os.WriteFile(cfg.OpenAIKeyFile, []byte("sk-fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := loadWhatsAppNumber(nil, path)
+	if err != nil || b.openAIKey != "sk-fixture" {
+		t.Fatal("failed to load local key")
+	}
+	if err = os.Chmod(cfg.OpenAIKeyFile, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = loadWhatsAppNumber(nil, path); err == nil {
+		t.Fatal("accepted shared key file")
+	}
+}
+
+func TestWhatsAppContactConfig(t *testing.T) {
+	path := whatsappFixture(t, true)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c whatsappConfig
+	if err = json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		label, phone string
+		ok           bool
+	}{
+		{"Eventos", "+12025550100", true},
+		{"Fiestas", "https://example.com", false},
+		{"Eventos", "+12025550100?text=oops", false},
+		{"Eventos\n0", "+12025550100", false},
+	} {
+		c.Contacts = []whatsappContact{{tc.label, tc.phone}}
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = loadWhatsAppNumber(nil, path)
+		if (err == nil) != tc.ok {
+			t.Fatal(tc.label, err)
+		}
+	}
+}

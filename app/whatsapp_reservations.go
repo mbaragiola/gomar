@@ -1,0 +1,331 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mbaragiola/gomar/app/internal/publicconcierge"
+	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
+)
+
+var askStaff = regexp.MustCompile(`(?i)\b(human[oa]|hablar con (una )?persona|asesor[a]?|operador[a]?|recepcionista|atenci[oó]n humana|hablar con alguien|hablar con el local|hablar con el equipo|recepci[oó]n)\b`)
+
+const staffHint = "\n0 · Hablar con una persona"
+const welcome = "¡Hola! Soy el asistente de reservas. Respondé con un número.\n1 · Reservar una mesa\n2 · Ver la política de cancelación"
+const dayPrompt = "¿Para cuándo?\n1 · Hoy\n2 · Mañana\n3 · Otra fecha"
+const sizePrompt = "¿Cuántas personas son? Escribí un número del 1 al 12."
+
+func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) error {
+	now := b.now()
+	chat, event := b.digest("chat", m.Guest), b.digest("event", m.ID)
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_events WHERE sent_at<$1", now.Add(-24*time.Hour).Unix()); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE last_message<$1", now.Add(-24*time.Hour).Unix()); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO whatsapp_events VALUES($1,$2) ON CONFLICT DO NOTHING", event, m.Sent.Unix())
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return nil
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key,last_message) VALUES($1,$2) ON CONFLICT DO NOTHING", chat, m.Sent.Unix()); err != nil {
+		return err
+	}
+	var human bool
+	var last, resumed int64
+	var selection string
+	if err = tx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).Scan(&human, &last, &resumed, &selection); err != nil {
+		return err
+	}
+	text := strings.TrimSpace(m.Text)
+	var reply string
+	handoff := text == "0" || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
+	// A delayed handoff still pauses automation unless the guest has since resumed.
+	sent := m.Sent.Unix()
+	switch {
+	case sent < resumed || (sent < last && !m.Staff && !handoff):
+		return tx.Commit()
+	case m.Staff:
+		human = true
+		selection = ""
+	case human && !strings.EqualFold(text, "bot"):
+	// Staff already receive this thread. Never parse a booking in human mode.
+	case handoff:
+		human = true
+		selection = ""
+		reply = "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot."
+	default:
+		if strings.EqualFold(text, "bot") {
+			resumed = sent
+		}
+		human = false
+		if m.Sent.Unix()-last > 1800 {
+			selection = ""
+		}
+		reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(reply, welcome) {
+			reply += "\nMenú · Volver al inicio"
+		}
+		reply += staffHint
+		if b.menuURL != "" && strings.Contains(reply, welcome) {
+			var available bool
+			c := b.cfg
+			if err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1"+whatsappMenuFrom+")", c.Business, c.Branch, c.Venue, c.ShareMenuPDF).Scan(&available); err != nil {
+				return err
+			}
+			if available {
+				reply += "\n\nVer la carta (PDF): " + b.menuURL
+			}
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4,resumed_at=$5 WHERE chat_key=$1", chat, human, max(last, sent), selection, resumed); err != nil {
+		return err
+	}
+	if human {
+		// Persist the pause even if Meta times out receiving the acknowledgement.
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		if reply != "" {
+			return b.send(ctx, m.Guest, reply)
+		}
+		return nil
+	}
+	if reply != "" {
+		if err = b.send(ctx, m.Guest, reply); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func bookingDate(s string, now time.Time) string {
+	today := now.In(reservationLocation)
+	switch strings.ToLower(s) {
+	case "hoy":
+		return today.Format(time.DateOnly)
+	case "mañana", "manana":
+		return today.AddDate(0, 0, 1).Format(time.DateOnly)
+	}
+	if strings.Contains(s, "/") {
+		d, err := time.Parse("2/1/2006", s+"/"+strconv.Itoa(today.Year()))
+		if err != nil {
+			return ""
+		}
+		if d.Format(time.DateOnly) < today.Format(time.DateOnly) {
+			d, err = time.Parse("2/1/2006", s+"/"+strconv.Itoa(today.Year()+1))
+			if err != nil {
+				return ""
+			}
+		}
+		return d.Format(time.DateOnly)
+	}
+	return s
+}
+
+func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, event string, now time.Time) (string, string, error) {
+	c := b.cfg
+	unavailable := "Por ahora no tomamos reservas por acá."
+	business, err := loadPublishedReservationBusiness(ctx, b.db, c.Business)
+	if errors.Is(err, reservationUnavailable) {
+		return unavailable, "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	for _, branch := range business.Branches {
+		if branch.Slug != c.Branch || branch.scope.venue != c.Venue {
+			continue
+		}
+		svc, err := publishedReservations(b.db, branch.scope)
+		if err != nil {
+			return "", "", err
+		}
+		svc.publishedRevision = &reservationPublicationRevision{business: c.Business, branch: c.Branch, revision: branch.revision}
+		catalog := reservationConciergeCatalog{svc, b.key, func() time.Time { return now }, true}
+		opts, err := loadWhatsAppOptions(ctx, b.db, branch.scope.outlet, whatsappOptions{Contacts: c.Contacts})
+		if err != nil {
+			return "", "", err
+		}
+		return b.chatStep(ctx, catalog, c.Venue, branch, text, selection, event, now, opts.Contacts)
+	}
+	return unavailable, "", nil
+}
+
+// Keep the offered times so a number never changes meaning if a slot fills.
+func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
+	menu := welcome
+	if b.openAIKey != "" {
+		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
+	}
+	firstContact := 3
+	if b.openAIKey != "" {
+		firstContact++
+	}
+	for i, contact := range contacts {
+		menu += fmt.Sprintf("\n%d · %s", firstContact+i, contact.Label)
+	}
+	prev := strings.Fields(selection)
+	rev := branch.Revision
+	switch strings.ToLower(text) {
+	case "bot", "menú", "menu", "inicio":
+		return menu, "", nil
+	}
+	if len(prev) > 0 && prev[0] != rev {
+		return "Cambió la disponibilidad del local. " + menu, "", nil
+	}
+	f := strings.Fields(text)
+	if len(prev) == 0 {
+		for i, contact := range contacts {
+			if text == strconv.Itoa(firstContact+i) || strings.EqualFold(text, contact.Label) {
+				return "Para hablar con " + contact.Label + ", abrí este chat de WhatsApp:\nhttps://wa.me/" + strings.TrimPrefix(contact.Phone, "+"), "", nil
+			}
+		}
+		switch text {
+		case "1":
+			return dayPrompt, rev + " day", nil
+		case "2":
+			policy := branch.Policy
+			if policy == "" {
+				policy = "Consultá al equipo por la política de cancelación."
+			}
+			return policy + "\n" + menu, "", nil
+		case "3":
+			if b.openAIKey != "" {
+				return "Si querés usar IA, escribí IA y tu consulta de fecha y cantidad. Enviaremos ese texto a OpenAI. No incluyas datos personales. Ejemplo: IA mañana para cuatro.", rev + " ai", nil
+			}
+		}
+	}
+	if len(prev) == 2 {
+		switch prev[1] {
+		case "ai":
+			if b.openAIKey != "" && len(f) > 1 && strings.EqualFold(f[0], "ia") {
+				day, n, ok := b.parseAvailability(ctx, strings.Join(f[1:], " "), now)
+				if ok {
+					f = []string{day, strconv.Itoa(n)}
+					break
+				}
+			}
+			return dayPrompt, rev + " day", nil
+		case "day", "date":
+			switch text {
+			case "1":
+				text = "hoy"
+			case "2":
+				text = "mañana"
+			case "3":
+				return "Escribí el día y el mes, por ejemplo 25/12.", rev + " date", nil
+			}
+			day := bookingDate(text, now)
+			date, err := reservationDay(day)
+			if err != nil || !reservationBookableDay(date, now) {
+				return "Revisá la fecha. " + dayPrompt, rev + " day", nil
+			}
+			return sizePrompt, rev + " " + day, nil
+		default:
+			n, err := strconv.Atoi(text)
+			if err != nil || n < 1 || n > 12 {
+				return sizePrompt, selection, nil
+			}
+			f = []string{prev[1], text}
+		}
+	}
+	if len(prev) >= 5 && prev[3] == "slots" {
+		if n, e := strconv.Atoi(text); e == nil && n >= 1 && n <= len(prev)-4 {
+			text = prev[3+n]
+		}
+		if !strings.Contains(text, ":") {
+			return "Elegí el número de un horario de la lista.", selection, nil
+		}
+		f = []string{text}
+	}
+	if len(prev) == 5 && prev[3] != "slots" && len(f) >= 2 && strings.EqualFold(f[0], "confirmo") {
+		in := publicwhatsapp.Intent("confirmo reserva " + prev[1] + " " + prev[3] + " " + prev[2] + " | " + strings.Join(f[1:], " "))
+		if in.Kind != publicconcierge.BookingRequest {
+			return "Revisá el nombre y volvé a confirmar.", selection, nil
+		}
+		// Reuse the slot choice if sending the receipt failed and the guest confirms again.
+		in.EventID = prev[4]
+		in.Venue = venue
+		var reply whatsappReply
+		err := (publicconcierge.Concierge{Catalog: catalog, Sink: &reply}).Handle(ctx, in)
+		return string(reply), "", err
+	}
+	if len(prev) >= 3 && len(f) == 1 && strings.Contains(text, ":") {
+		clock, err := time.Parse("15:04", text)
+		if err != nil {
+			return "Escribí el horario como 21:00.", selection, nil
+		}
+		when := clock.Format("15:04")
+		n, _ := strconv.Atoi(prev[2])
+		slots, err := catalog.Available(ctx, venue, prev[1], n)
+		if err != nil && !errors.Is(err, publicconcierge.ErrUnavailable) && !errors.Is(err, publicconcierge.ErrClosed) {
+			return "", "", err
+		}
+		found := false
+		for _, slot := range slots {
+			if slot.In(reservationLocation).Format("15:04") == when {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return "Ese horario no está disponible. Elegí otro o volvé al menú.", selection, nil
+		}
+		return fmt.Sprintf("%s · %s a las %s · %s personas. %s\nPara pedir la mesa, escribí confirmo y tu nombre, por ejemplo: confirmo Ana Pérez.", branch.DisplayName, prev[1], when, prev[2], branch.Policy), strings.Join(prev[:3], " ") + " " + when + " " + event, nil
+	}
+	if len(f) == 3 && (strings.EqualFold(f[2], "personas") || strings.EqualFold(f[2], "persona")) {
+		f = f[:2]
+	}
+	if len(f) != 2 {
+		return menu, "", nil
+	}
+	day := bookingDate(f[0], now)
+	n, err := strconv.Atoi(f[1])
+	if err != nil || n < 1 || n > 12 {
+		return menu, "", nil
+	}
+	slots, err := catalog.Available(ctx, venue, day, n)
+	if errors.Is(err, publicconcierge.ErrUnavailable) || errors.Is(err, publicconcierge.ErrClosed) {
+		return "Revisá la fecha o probá con otro día.", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if len(slots) == 0 {
+		return "No hay mesas para esa fecha y cantidad. Probá con otro día.", "", nil
+	}
+	var clocks []string
+	for _, slot := range slots[:min(len(slots), 12)] {
+		clocks = append(clocks, slot.In(reservationLocation).Format("15:04"))
+	}
+	options := fmt.Sprintf("Horarios para el %s · %d personas. Elegí un número.", day, n)
+	for i, clock := range clocks {
+		options += fmt.Sprintf("\n%d · %s", i+1, clock)
+	}
+	return options, fmt.Sprintf("%s %s %d slots %s", rev, day, n, strings.Join(clocks, " ")), nil
+}
+
+type whatsappReply string
+
+func (w *whatsappReply) Publish(_ context.Context, r publicconcierge.Reply) error {
+	*w = whatsappReply(r.Text)
+	return nil
+}

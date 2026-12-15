@@ -111,6 +111,19 @@ func TestPostgresMCPBookingReadsOmitPrivateDataAndRespectFlags(t *testing.T) {
 		}
 		return r
 	}
+	const wa = "/api/v1/entities/1/outlets/1/reservations/whatsapp"
+	const options = `{"revision":0,"share_pdf":true,"contacts":[{"Label":"Eventos","Phone":"+12025550100"}]}`
+	invoke(routes, "PUT", wa, options, "", true, 200)
+	invoke(routes, "PUT", wa, options, "", true, 409)
+	invoke(routes, "PUT", wa, strings.Replace(options, "+12025550100", "invalid", 1), "", true, 422)
+	if !strings.Contains(invoke(routes, "GET", wa, "", "", true, 200).Body.String(), "12025550100") {
+		t.Fatal("missing contact")
+	}
+	invoke(routes, "PUT", "/api/v1/entities/1/outlets/5/reservations/whatsapp", options, "", true, 404)
+	status := check("/whatsapp-settings", 200).Body.String()
+	if !strings.Contains(status, "/#whatsapp/1/1") || !strings.Contains(status, `"contact_count":1`) || strings.Contains(status, "12025550100") {
+		t.Fatal("invalid WhatsApp handoff")
+	}
 	report := check(day, 200)
 	var results mcpclient.ReservationStatus
 	decode(report, &results)
@@ -296,7 +309,7 @@ func TestPostgresMCPBookingReadsOmitPrivateDataAndRespectFlags(t *testing.T) {
 		summary.EndDateExclusive != "2030-11-21" {
 		t.Fatal("unexpected grouped stock balances")
 	}
-	for _, path := range []string{day, setup, "/published-menu", "/pos-catalog", movements} {
+	for _, path := range []string{day, setup, "/whatsapp-settings", "/published-menu", "/pos-catalog", movements} {
 		invoke(routes, "GET", "/api/v1/mcp/entities/1/outlets/2"+path, "", token, false, 404)
 		invoke(routes, "GET", "/api/v1/mcp/entities/2/outlets/3"+path, "", token, false, 404)
 	}
@@ -308,6 +321,9 @@ func TestPostgresMCPBookingReadsOmitPrivateDataAndRespectFlags(t *testing.T) {
 	}
 	check(day, 403)
 	check(setup, 403)
+	check("/whatsapp-settings", 403)
+	invoke(routes, "PUT", wa, options, "", true, 403)
+	invoke(routes, "GET", wa, "", "", true, 403)
 	startRead("1", startQuery, token, 403, false)
 	tableRead("1", number7, token, 403, "")
 	check("/published-menu", 403)

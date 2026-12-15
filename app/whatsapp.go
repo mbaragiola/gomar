@@ -1,0 +1,211 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
+)
+
+var whatsappContactLabel = regexp.MustCompile(`^[\p{L}][\p{L}0-9_-]{0,31}$`)
+
+type whatsappContact struct {
+	Label string
+	Phone string
+}
+
+type whatsappConfig struct {
+	Contacts                                           []whatsappContact
+	BusinessID, PhoneNumberID, Business, Branch, Venue string
+	AppSecret, VerifyToken, AccessToken, ChatKey       string
+	ShareMenuPDF                                       bool
+	SharedInboxVerified                                bool
+	OpenAIKeyFile                                      string
+}
+
+type whatsappBot struct {
+	menuURL   string
+	openAIKey string
+	cfg       whatsappConfig
+	db        *sql.DB
+	key       [32]byte
+	now       func() time.Time
+	client    *http.Client
+}
+
+type whatsappWebhook struct {
+	appSecret, verifyToken string
+	numbers                map[string]*whatsappBot
+	workers                chan struct{}
+}
+
+func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
+	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 2)}
+	scopes := make(map[whatsappMenu]bool)
+	for _, path := range paths {
+		b, err := loadWhatsAppNumber(db, path)
+		if err != nil {
+			return nil, err
+		}
+		c := b.cfg
+		if len(h.numbers) == 0 {
+			h.appSecret = c.AppSecret
+			h.verifyToken = c.VerifyToken
+		}
+		if h.numbers[c.PhoneNumberID] != nil || c.AppSecret != h.appSecret || c.VerifyToken != h.verifyToken {
+			return nil, errors.New("duplicate WhatsApp number or inconsistent app")
+		}
+		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
+		if scopes[scope] {
+			return nil, errors.New("duplicate WhatsApp branch mapping")
+		}
+		scopes[scope] = true
+		h.numbers[c.PhoneNumberID] = b
+	}
+	if len(h.numbers) == 0 {
+		return nil, errors.New("no WhatsApp numbers")
+	}
+	return h, nil
+}
+
+func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
+	raw, err := readProviderSecretFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c whatsappConfig
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	digits := regexp.MustCompile("^[0-9]{1,24}$")
+	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || !c.SharedInboxVerified ||
+		!digits.MatchString(c.BusinessID) || !digits.MatchString(c.PhoneNumberID) ||
+		!reservationValidSlug(c.Venue) || !reservationValidSlug(c.Business) || !reservationValidSlug(c.Branch) ||
+		!validReservationPublicationSecret(c.ChatKey) || len(c.AppSecret) < 32 || len(c.VerifyToken) < 32 || len(c.AccessToken) < 32 ||
+		c.AppSecret == c.VerifyToken || c.VerifyToken == c.AccessToken || c.VerifyToken == c.ChatKey {
+		return nil, errors.New("invalid WhatsApp config")
+	}
+	if !validWhatsAppContacts(c.Contacts) {
+		return nil, errors.New("invalid WhatsApp contact")
+	}
+	key, _ := base64.RawURLEncoding.DecodeString(c.ChatKey)
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	bot := &whatsappBot{cfg: c, db: db, key: [32]byte(key), now: time.Now, client: client}
+	if c.OpenAIKeyFile != "" {
+		bot.openAIKey, err = readProviderSecretFile(c.OpenAIKeyFile)
+		if err != nil || !strings.HasPrefix(bot.openAIKey, "sk-") {
+			return nil, errors.New("invalid optional OpenAI key file")
+		}
+	}
+	return bot, nil
+}
+
+func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		if q.Get("hub.mode") != "subscribe" || !hmac.Equal([]byte(q.Get("hub.verify_token")), []byte(h.verifyToken)) || q.Get("hub.challenge") == "" {
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		io.WriteString(w, q.Get("hub.challenge"))
+		return
+	case http.MethodPost:
+	default:
+		w.WriteHeader(405)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		w.WriteHeader(400)
+		return
+	}
+	mac := hmac.New(sha256.New, []byte(h.appSecret))
+	mac.Write(raw)
+	if !hmac.Equal([]byte(r.Header.Get("X-Hub-Signature-256")), []byte("sha256="+hex.EncodeToString(mac.Sum(nil)))) {
+		w.WriteHeader(403)
+		return
+	}
+	for _, m := range publicwhatsapp.Messages(raw) {
+		b := h.numbers[m.PhoneNumberID]
+		if b == nil || b.cfg.BusinessID != m.BusinessID {
+			continue
+		}
+		age := b.now().Sub(m.Sent)
+		if age < -time.Minute || age >= 23*time.Hour {
+			continue
+		}
+		// Each worker can use one chat transaction and one reservation connection.
+		select {
+		case h.workers <- struct{}{}:
+		default:
+			w.WriteHeader(503)
+			return
+		}
+		err = b.process(r.Context(), m)
+		<-h.workers
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+	}
+	w.WriteHeader(200)
+}
+
+func (b *whatsappBot) digest(kind, id string) []byte {
+	h := hmac.New(sha256.New, b.key[:])
+	io.WriteString(h, strings.Join([]string{kind, b.cfg.BusinessID, b.cfg.PhoneNumberID, b.cfg.Business, b.cfg.Branch, id}, "\x00"))
+	return h.Sum(nil)
+}
+
+func (b *whatsappBot) send(ctx context.Context, to, text string) error {
+	payload, err := json.Marshal(publicwhatsapp.Draft{MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}})
+	if err != nil {
+		return err
+	}
+	r, err := http.NewRequestWithContext(ctx, "POST", "https://graph.facebook.com/v27.0/"+b.cfg.PhoneNumberID+"/messages", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+b.cfg.AccessToken)
+	resp, err := b.client.Do(r)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var result struct{ Messages []struct{ ID string } }
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&result) != nil || len(result.Messages) != 1 || result.Messages[0].ID == "" {
+		return errors.New("WhatsApp did not accept reply")
+	}
+	return nil
+}
+
+// Use the configured HTTPS authority, never an incoming Host header.
+// Bind old links to their original business and branch even if a venue is renamed.
+func (h *whatsappWebhook) configureMenus(a *app) {
+	a.whatsappMenus = make(map[string]whatsappMenu)
+	a.whatsappDefaults = make(map[whatsappMenu]whatsappOptions)
+	for _, bot := range h.numbers {
+		c := bot.cfg
+		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
+		a.whatsappDefaults[scope] = whatsappOptions{SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		query := "business=" + c.Business + "&branch=" + c.Branch
+		path := reservationMenuPath(c.Venue) + "?" + query
+		a.whatsappMenus[path] = whatsappMenu{c.Business, c.Branch, c.Venue}
+		bot.menuURL = "https://" + a.host + path
+	}
+}

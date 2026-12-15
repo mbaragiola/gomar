@@ -1,5 +1,4 @@
-// Package publicwhatsapp replays one Meta-shaped guest event offline.
-// It has no HTTP handler, callback authentication, credentials, or network.
+// Package publicwhatsapp parses guest messages. Callers authenticate the raw body first.
 package publicwhatsapp
 
 import (
@@ -51,11 +50,17 @@ type previewEnvelope struct {
 				Metadata         struct {
 					PhoneNumberID string `json:"phone_number_id"`
 				} `json:"metadata"`
+				Echoes []struct {
+					To        string `json:"to"`
+					ID        string `json:"id"`
+					Timestamp string `json:"timestamp"`
+				} `json:"message_echoes"`
 				Messages []struct {
-					ID   string `json:"id"`
-					From string `json:"from"`
-					Type string `json:"type"`
-					Text struct {
+					Timestamp string `json:"timestamp"`
+					ID        string `json:"id"`
+					From      string `json:"from"`
+					Type      string `json:"type"`
+					Text      struct {
 						Body string `json:"body"`
 					} `json:"text"`
 				} `json:"messages"`
@@ -93,7 +98,7 @@ func Replay(ctx context.Context, payload []byte, route Route, run func(context.C
 	// Hash the validated account and event before handing the ID to the app.
 	// No recipient or provider event ID is included in the concierge Intent.
 	digest := sha256.Sum256([]byte(route.BusinessID + "\x00" + route.PhoneNumberID + "\x00" + msg.ID))
-	in := intent(msg.Text.Body)
+	in := Intent(msg.Text.Body)
 	in.Venue = route.Venue
 	in.EventID = hex.EncodeToString(digest[:])
 	capture := draftSink{to: msg.From, includeHelp: in.Kind == publicconcierge.Help || in.Kind == publicconcierge.Availability && in.Date == ""}
@@ -106,7 +111,7 @@ func Replay(ctx context.Context, payload []byte, route Route, run func(context.C
 	return capture.draft, nil
 }
 
-func intent(raw string) publicconcierge.Intent {
+func Intent(raw string) publicconcierge.Intent {
 	left, name, hasName := strings.Cut(raw, "|")
 	fields := strings.Fields(strings.ToLower(left))
 	if !hasName && len(fields) == 3 && fields[0] == "disponibilidad" {
@@ -175,4 +180,48 @@ func (d Draft) JSON() ([]byte, error) {
 		return nil, err
 	}
 	return output.Bytes(), nil
+}
+
+type Message struct {
+	BusinessID, PhoneNumberID, Guest, ID, Text string
+	Sent                                       time.Time
+	Staff                                      bool
+}
+
+// Messages ignores delivery statuses. A staff echo identifies the guest by
+// recipient and only pauses the bot. Never copy the staff message body.
+func Messages(raw []byte) []Message {
+	var env previewEnvelope
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &env) != nil || env.Object != "whatsapp_business_account" {
+		return nil
+	}
+	var out []Message
+	for _, entry := range env.Entry {
+		for _, ch := range entry.Changes {
+			v := ch.Value
+			if v.MessagingProduct != "whatsapp" {
+				continue
+			}
+			add := func(guest, id, ts, text string, staff bool) {
+				stamp, err := strconv.ParseInt(ts, 10, 64)
+				if err != nil || !accountID.MatchString(guest) || !wamid.MatchString(id) {
+					return
+				}
+				out = append(out, Message{entry.ID, v.Metadata.PhoneNumberID, guest, id, text, time.Unix(stamp, 0), staff})
+			}
+			switch ch.Field {
+			case "messages":
+				for _, m := range v.Messages {
+					if m.Type == "text" && strings.TrimSpace(m.Text.Body) != "" {
+						add(m.From, m.ID, m.Timestamp, m.Text.Body, false)
+					}
+				}
+			case "smb_message_echoes":
+				for _, e := range v.Echoes {
+					add(e.To, e.ID, e.Timestamp, "", true)
+				}
+			}
+		}
+	}
+	return out
 }

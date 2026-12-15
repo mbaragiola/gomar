@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import WhatsAppSettings from './WhatsAppSettings.vue'
 import { ApiError, request } from '../api'
 import { reservationSlotUTC, reservationTimes } from '../reservation-format'
 import { localDateTime, todayInBuenosAires } from '../format'
@@ -25,7 +26,8 @@ interface Settings {
   enabled: boolean
 }
 
-const props = defineProps<{ entity: number; outlet: number; canEdit: boolean }>()
+const props = defineProps<{ entity: number; outlet: number; canEdit: boolean; openWhatsApp?: boolean }>()
+const whatsapp = ref(props.openWhatsApp)
 const path = computed(() => `/entities/${props.entity}/outlets/${props.outlet}/reservations`)
 const date = ref(todayInBuenosAires())
 const rows = ref<Booking[]>([])
@@ -234,6 +236,10 @@ onMounted(load)
         {{ showSettings ? 'Cerrar configuración' : 'Configurar reservas' }}
       </button>
     </div>
+    <button v-if="canEdit" type="button" class="secondary" :aria-expanded="whatsapp" @click="whatsapp = !whatsapp">
+      {{ whatsapp ? 'Cerrar WhatsApp' : 'WhatsApp' }}
+    </button>
+    <WhatsAppSettings v-if="canEdit && whatsapp" :path="path" />
     <p v-if="busy" role="status">Cargando…</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="problem" class="error" role="alert">{{ problem }}</p>

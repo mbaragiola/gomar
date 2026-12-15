@@ -1,0 +1,106 @@
+# WhatsApp Business reservations
+
+This opt-in adapter serves one Meta app and multiple restaurants. Each Cloud
+API phone number maps to one published branch. Guests and staff stay in the
+same WhatsApp chat. The adapter does not assign an agent or run an inbox.
+
+## Before enabling a number
+
+1. Check [Meta's Coexistence requirements](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users/).
+   Use Embedded Signup through a Tech Provider or Solution Partner for an
+   existing WhatsApp Business app number. A phone app login alone cannot send
+   Cloud API messages. Keep the phone registration. Do not import history.
+2. Use a test number first. Check that branch staff see incoming chats and
+   can answer from the phone. Assign someone to watch the inbox. Disable
+   conflicting automated replies. Verify both guest messages and staff echoes
+   on the devices staff actually use.
+3. Check the business, branch and venue mapping, available tables, service
+   times, cancellation terms and guest privacy notice. The adapter cannot
+   publish a venue. Staff confirm pending requests in the normal branch queue
+   and tell the guest the outcome manually.
+4. Apply migrations 075 and 076 on an isolated copy first. Run the server behind the
+   protected Unix HTTPS proxy without direct public reservation routes. Add
+   one `-whatsapp-config /absolute/private/path` per number. Use a regular
+   owner-only file (0400 or 0600) with a single compact JSON object, no
+   spaces or line breaks inside, at most 4096 bytes. Keep it out of Git.
+
+| Field | Value |
+| --- | --- |
+| BusinessID, PhoneNumberID | Meta WhatsApp Business Account ID and phone number ID as digit strings |
+| Business, Branch, Venue | Published business slug, branch slug and venue slug |
+| AppSecret, VerifyToken | Meta app secret and a separate random callback verification token of at least 32 characters. Common to the app |
+| AccessToken | Cloud API messaging token for the number |
+| ChatKey | Independent random 32-byte key in unpadded base64url. Keep stable across restarts and access token changes |
+| SharedInboxVerified | Boolean true only after testing the staff inbox |
+
+5. Expose only the exact HTTPS path `/webhooks/whatsapp` for GET and POST.
+   Keep query strings, headers and bodies out of logs. Preserve the raw
+   request body and signature. Subscribe to `messages` and
+   `smb_message_echoes` and connect the correct WhatsApp Business Account.
+   Check access to Graph v27.0. Monitor failed callbacks and message delivery
+   in Meta. API acceptance does not establish delivery.
+
+## Branch menu and other chats
+
+Branch admins open **Reservas → WhatsApp** to add, edit, move or remove
+destinations and control the PDF link. Review and save the list. Settings
+apply to future messages. Server options below supply initial defaults only.
+After the first save the branch settings take precedence, even for an empty
+list. Use `gomar_open_whatsapp_settings` to check status and open the same
+editor from an authorized MCP connection. Keep provider keys on the server.
+
+Set `"ShareMenuPDF":true` only for a branch that wants its uploaded menu
+to be public. Allow GET and HEAD to the exact menu path
+`/api/v1/public/reservas/{venue}/menu.pdf` on the configured HTTPS host.
+Preserve the query string and disable caching. The welcome reply includes
+the link only while the branch and venue are enabled and the PDF exists.
+Check the download from a signed-out phone. Removing the PDF disables
+existing links. This setting does not enable web reservations.
+
+To offer another team’s public WhatsApp number, add a field like
+`"Contacts":[{"Label":"Eventos","Phone":"+12025550100"}]` to that number's
+configuration. Replace the fictional number with the approved international
+destination. Use short one-word labels. Guests can type the option number
+or label at the main menu. The link opens another chat. The guest sends
+the first message. The bot shares no conversation or booking details.
+Option 0 still pauses automation in the original chat.
+
+## Fixed menu and optional date parsing
+
+The default numbered menu works without an LLM. Guests choose 1 to reserve,
+2 for the cancellation policy, or 0 to reach staff. They can type `menú`
+to restart the booking steps. Numbers refer to the times the guest saw,
+even if availability changes.
+
+To add optional date and party-size parsing for one number, set
+`OpenAIKeyFile` in its configuration to an absolute path to a separate
+0400 or 0600 file containing that branch's OpenAI API key. Restart the
+server. Omit the field to disable AI. Check the guest notice and provider
+budget first. The operator supplies the file outside the dashboard.
+
+Only option 3 on the main menu followed by `IA mañana para cuatro` or
+another explicitly prefixed query sends the query text to OpenAI. The
+prompt includes today's local date. Do not include personal data in the
+query. The bot adds no guest identifier or chat history. It uses
+`gpt-4.1-mini` with storage disabled, checks the parsed date and party size,
+and falls back to the fixed date menu if the call fails. Only the booking
+service lists slots and accepts the guest's explicit request.
+
+## Acceptance check
+
+Use an approved test guest. Choose 1, then 2 for tomorrow, then 4 guests. Pick a listed time and
+send `confirmo Ana Pérez`. Check for one pending request in the right
+branch. A repeated delivery of the same message must not add a request.
+Selection expires after 30 minutes of inactivity. Dates use Argentina time.
+
+Send `humano` midway through a new request. Confirm that staff see the
+request in the app, can answer there and the bot stays silent on further
+guest messages. A staff message echo also pauses automation. The guest
+can send `bot` to start again. The pause ends after 24 hours of inactivity.
+The adapter ignores media and status updates. It does not forward transcripts.
+The local message and chat tables hold keyed digests, times, a pause flag
+and the current selection. The next accepted message clears rows older
+than 24 hours. The normal reservation record includes the guest name.
+
+Remove the number's flag and restart to stop automatic replies. Leave the
+staff inbox available. Do not remove shared subscriptions for other numbers.

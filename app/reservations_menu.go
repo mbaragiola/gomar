@@ -31,11 +31,28 @@ type reservationMenuStatus struct {
 	Updated   string `json:"actualizado_en,omitempty"`
 }
 
-// registerReservationMenus attaches the same explicit public reservation gate. The public service has no private file access.
+type whatsappMenu struct{ business, branch, venue string }
+
+// Use the same publication checks when offering a link and downloading it.
+const whatsappMenuFrom = ` FROM reservation_menus m
+ JOIN reservation_public_branches p ON p.outlet_id=m.outlet_id AND p.enabled
+ JOIN reservation_venues v ON v.outlet_id=m.outlet_id AND v.slug=p.venue AND v.enabled
+ JOIN outlets o ON o.id=m.outlet_id AND o.entity_id=p.entity_id AND o.active
+ JOIN entities e ON e.id=o.entity_id AND e.active
+ LEFT JOIN whatsapp_options w ON w.outlet_record_id=o.record_id
+ WHERE p.business_slug=$1 AND p.slug=$2 AND p.venue=$3 AND coalesce(w.share_pdf,$4) AND length(m.body) BETWEEN 16 AND 4194304`
+
 func (a *app) registerReservationMenus(add func(string, string, http.HandlerFunc), publicEnabled bool) {
 	for _, method := range []string{"GET", "HEAD"} {
 		add(publicMenuPrefix+"{venue}/menu.pdf", method, func(w http.ResponseWriter, r *http.Request) {
 			if !publicEnabled {
+				scope, ok := a.whatsappMenus[reservationMenuPath(r.PathValue("venue"))+"?"+r.URL.RawQuery]
+				if ok {
+					var body []byte
+					err := a.db.QueryRowContext(r.Context(), "SELECT m.body"+whatsappMenuFrom, scope.business, scope.branch, scope.venue, a.whatsappDefaults[scope].SharePDF).Scan(&body)
+					serveReservationMenu(w, r, body, err)
+					return
+				}
 				w.Header().Set("Cache-Control", "no-store")
 				failure(w, errNoMenu)
 				return
@@ -180,6 +197,11 @@ func (a *app) publicReservationMenu(w http.ResponseWriter, r *http.Request) {
   JOIN reservation_venues v ON v.outlet_id=m.outlet_id JOIN outlets o ON o.id=v.outlet_id
   JOIN entities e ON e.id=o.entity_id WHERE v.slug=$1 AND v.enabled AND o.active AND e.active
   AND length(m.body) BETWEEN 16 AND 4194304`, slug).Scan(&body)
+	serveReservationMenu(w, r, body, err)
+}
+
+func serveReservationMenu(w http.ResponseWriter, r *http.Request, body []byte, err error) {
+	w.Header().Set("Cache-Control", "no-store")
 	if errors.Is(err, sql.ErrNoRows) {
 		failure(w, errNoMenu)
 		return

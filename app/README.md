@@ -8,6 +8,8 @@ PostgreSQL or a public server. POS, optional stock, guest reservations and the
 delivery inbox are disabled unless enabled explicitly. The delivery adapters
 in this repository are offline previews; there is no live intake by default.
 
+See [WhatsApp Business reservations](WHATSAPP.md) for guest requests and staff handoff.
+
 ## Build and test
 
 Use Go 1.27 and a Node version supported by the locked frontend dependencies.
