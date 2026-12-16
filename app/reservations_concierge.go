@@ -18,6 +18,7 @@ type reservationConciergeCatalog struct {
 	key     [32]byte
 	now     func() time.Time
 	enabled bool
+	thread  *bookingThread
 }
 
 func (c reservationConciergeCatalog) currentTime() time.Time {
@@ -132,6 +133,11 @@ func (c reservationConciergeCatalog) Request(ctx context.Context, slug string, i
 	if _, err = tx.ExecContext(ctx, `INSERT INTO reservation_concierge_events(outlet_id,fingerprint,reservation_id) VALUES($1,$2,$3)`, outlet, digest, result.ID); err != nil {
 		return out, err
 	}
+	if c.thread != nil && strings.HasPrefix(in.EventID, "wa-") {
+		if err = c.thread.link(ctx, tx, result.ID, in.StartAt); err != nil {
+			return out, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return out, err
 	}
@@ -150,6 +156,6 @@ func validConciergeEventID(id string) bool {
 // runReservationConcierge is a local integration seam, not an HTTP handler.
 // No real sink, provider, route, background job, or key loader is registered.
 func (a *app) runReservationConcierge(ctx context.Context, enabled bool, key [32]byte, now func() time.Time, origin string, sink publicconcierge.Sink, in publicconcierge.Intent) error {
-	catalog := reservationConciergeCatalog{reservationsService{db: a.db}, key, now, enabled}
+	catalog := reservationConciergeCatalog{reservationsService{db: a.db}, key, now, enabled, nil}
 	return (publicconcierge.Concierge{Catalog: catalog, Sink: sink, PublicOrigin: origin}).Handle(ctx, in)
 }

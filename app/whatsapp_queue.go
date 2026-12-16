@@ -38,6 +38,21 @@ func (b *whatsappBot) enqueue(ctx context.Context, m publicwhatsapp.Message) err
 	if err != nil || duplicate {
 		return err
 	}
+	if err = b.recordGuest(ctx, tx, m); err != nil {
+		return err
+	}
+	if isOptOut(m) {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_events(event_key,sent_at) VALUES($1,$2) ON CONFLICT DO NOTHING", event, m.Sent.Unix()); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		if b.now().Sub(m.Sent) >= 23*time.Hour || b.cfg.TestNumber || b.cfg.ConnectionOffline || !b.cfg.PrivacyNoticeChecked {
+			return nil
+		}
+		return b.sendReply(ctx, event, m.Guest, "Listo, eliminamos el vínculo de este chat con tus reservas.")
+	}
 	if size >= 256 {
 		return errWhatsAppEventInProgress
 	}
@@ -138,6 +153,9 @@ func (a *app) sweepWhatsAppQueue(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
+		if err := a.pruneBookingLinks(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Print("WhatsApp booking link cleanup failed")
+		}
 		if _, err := a.db.ExecContext(ctx, "DELETE FROM whatsapp_handoffs WHERE requested<=$1", time.Now().Add(-24*time.Hour).Unix()); err != nil && ctx.Err() == nil {
 			log.Print("WhatsApp handoff cleanup failed")
 		}

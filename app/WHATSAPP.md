@@ -17,8 +17,8 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
 3. Check the business, branch and venue mapping, available tables, service
    times, cancellation terms and guest privacy notice. The adapter cannot
    publish a venue. Staff confirm pending requests in the normal branch queue
-   and tell the guest the outcome manually.
-4. Apply migrations 075 through 077 on an isolated copy first. Run the server behind the
+   and review a separate notice under **Avisar al cliente**.
+4. Apply migrations 075 through 087 on an isolated copy first. Run the server behind the
    protected Unix HTTPS proxy without direct public reservation routes. Add
    one `-whatsapp-config /absolute/private/path` per number. Use a regular
    owner-only file (0400 or 0600) with a single compact JSON object, no
@@ -246,3 +246,28 @@ the business phone, then send hola from the second phone. Refresh after
 each step. Only an administrator can approve a live number after the
 staff echo and silence check. Pause stops new replies. A request already
 sent to the provider may still arrive. Repeat the test to resume.
+
+## One reservation notice
+
+Only a guest who starts the conversation, sees the link notice and
+confirms the slot with a name can create a link. The booking transaction
+stores an encrypted recipient tied to that reservation and a keyed chat
+identifier. Names never select a recipient. BAJA deletes links for that
+chat at intake, even during a handoff. The minute cleanup removes links
+90 days after the booking date at midnight in Buenos Aires. Staff cannot
+use expired links between sweeps. Keep the chat key stable while links
+exist. Include this retention rule in backup and recovery procedures.
+
+After confirming or cancelling, open **Avisar al cliente** in Reservas.
+Check the branch, Argentina date and time, party size and decision. Only
+**Aprobar y enviar por WhatsApp** sends the reviewed text. Refresh to
+check delivery separately. If delivery is uncertain, check the phone.
+A second approval cannot repeat that decision.
+
+[Meta policy](https://business.whatsapp.com/policy) limits free-form
+replies to the 24 hours after the last customer message.
+[Meta pricing](https://whatsappbusiness.com/products/platform-pricing/)
+lists service replies as free. Check both before activation. Gomar stops
+ten seconds early and never sends a paid message or a template for a
+decision. If blocked, ask the guest to message first. Without a link,
+answer on the phone after checking the conversation.

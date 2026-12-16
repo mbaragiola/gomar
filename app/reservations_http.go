@@ -23,6 +23,8 @@ func (a *app) registerReservations(add func(string, string, http.HandlerFunc), p
 	add(reservationStaffBase+"/ziggy-answers", "PUT", a.scopedMutation(a.ziggyAnswers))
 	add(reservationStaffBase+"/ai-budget", "PUT", a.scopedMutation(a.aiBudget))
 	add(reservationStaffBase+"/connection", "PUT", a.scopedMutation(a.connection))
+	add(reservationStaffBase+"/{id}/notice", "GET", a.reservationStaff(a.previewNotice, false))
+	add(reservationStaffBase+"/{id}/notice", "POST", a.protected(a.approveNotice))
 	add(reservationStaffBase+"/staff-requests", "GET", a.scoped("", staffRequests))
 	add(reservationStaffBase+"/staff-requests", "POST", a.scopedRequest("", staffRequests, true))
 	add(reservationStaffBase+"/whatsapp", "GET", a.reservationStaff(a.whatsappSettings, false))

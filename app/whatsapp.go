@@ -209,7 +209,7 @@ func (h *whatsappWebhook) receive(w http.ResponseWriter, r *http.Request, accept
 			continue
 		}
 		age := b.now().Sub(m.Sent)
-		if age < -time.Minute || age >= 23*time.Hour {
+		if age < -time.Minute || (age >= 23*time.Hour && (b.cfg.StaffOutletUUID != "" || !isOptOut(m))) {
 			continue
 		}
 		// Bound concurrent webhook handlers; DB work runs in short transactions outside HTTP calls.
@@ -294,7 +294,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 			continue
 		}
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{ai: bot.openAIKey != "", number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{bot: bot, ai: bot.openAIKey != "", number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		if bot.ziggy != nil {
 			opts := a.whatsappDefaults[scope]
 			opts.facts = bot.ziggy.facts

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BookingNotice from "./BookingNotice.vue"
 import { computed, onMounted, reactive, ref } from 'vue'
 import ReservationMenu from './ReservationMenu.vue'
 import WhatsAppSettings from './WhatsAppSettings.vue'
@@ -236,6 +237,7 @@ onMounted(load)
           <button v-if="row.status === 'pending'" type="button" :disabled="busy" @click="action(row, 'confirm')">Confirmar reserva</button>
           <button type="button" :disabled="busy" @click="cancellation = row">Cancelar reserva</button>
         </div>
+        <BookingNotice v-if="canEdit && (row.status === 'confirmed' || row.status === 'cancelled')" :key="path + row.id + row.status" :path="`${path}/${row.id}/notice`" />
       </li>
     </ul>
     <div v-if="cancellation" class="gomar-feature-article" role="group" aria-label="Confirmar cancelación">

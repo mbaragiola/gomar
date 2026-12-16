@@ -915,3 +915,14 @@ cancellation, activation and emergency pause in the signed-in app. These
 steps verify phone control or change live replies. MCP receives no code,
 provider identity or phone number. The browser journey checks cancellation
 and MCP readback plus denied roles, outlets and businesses.
+
+## Reservation notices
+
+Use `gomar_open_whatsapp_settings` for the authorized business and outlet.
+Follow its link to Reservas and select the date. Only a branch administrator
+in Gomar can preview and approve one decision under **Avisar al cliente**.
+The native GET and POST on `reservations/{id}/notice` keep consent,
+delivery and the approval token out of MCP. Approval can contact a guest.
+The packaged journey denies other roles, businesses and outlets and opens
+a confirmed booking with no link. The app blocks the send. The PostgreSQL
+journey checks the approved text with a fake transport.
