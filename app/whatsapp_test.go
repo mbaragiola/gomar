@@ -300,6 +300,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	if _, err := db.Exec("UPDATE whatsapp_ai_budget SET cents=0"); err != nil {
 		t.Fatal(err)
 	}
+	post("pre-ai-choice", "3", "202", "Cambió o venció la opción")
 	post("no-budget", "3", "202", "La IA no está disponible")
 	if !strings.Contains(replies[len(replies)-1], welcome) || !strings.Contains(replies[len(replies)-1], staffHint) || calls != 0 {
 		t.Fatal("fixed menu missing")
