@@ -818,7 +818,9 @@ guest requests only. It cannot use staff MCP tools or approve reservations.
 Admins preview and approve the public link or PDF in the same branch editor.
 The tool checks the selected business, branch grant
 and administration role. It reports whether a number is configured, the
-PDF preference and destination count. It returns a branch-specific link
+PDF preference, destination count and first destination number
+(3 without AI, 4 with either AI mode). The full draft preview stays in the
+editor because it includes unsaved changes and may include a private URL. It returns a branch-specific link
 to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
