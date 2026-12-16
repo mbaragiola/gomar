@@ -31,6 +31,7 @@ it('manages an older employee and returns to the first page', async () => {
     await click('Más empleados')
     await click('Reemitir contraseña de turno-anterior')
     await click('Confirmar reemplazo de contraseña')
+    expect(page.get('[role="status"]').text()).toBe('Contraseña temporal disponible.')
     expect(page.text()).toContain('Mostrar contraseña temporal')
     await click('Desactivar a turno-anterior')
     await click('Confirmar desactivación')
