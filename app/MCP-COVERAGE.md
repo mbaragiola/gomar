@@ -904,3 +904,14 @@ timestamp and status as GET `ai-budget`. PUT stays native because it changes
 the amount a branch authorizes the service to spend. The handoff opens the
 review and approval form. The packaged booking journey checks readback
 before and after approval, role denial and business and outlet isolation.
+
+### WhatsApp connection
+
+The packaged `gomar_open_whatsapp_settings` tool returns the selected
+branch's state, next action, last check and test flag. The approved
+administrator follows the scoped link. Pairing uses the actual phone.
+GET and PUT `connection` keep the private test code, consent to test,
+cancellation, activation and emergency pause in the signed-in app. These
+steps verify phone control or change live replies. MCP receives no code,
+provider identity or phone number. The browser journey checks cancellation
+and MCP readback plus denied roles, outlets and businesses.

@@ -15,6 +15,7 @@ type DeliverySummary struct {
 	LastFailure int64 `json:"last_failure"`
 }
 type WhatsAppSettings struct {
+	Connection      Connection      `json:"connection"`
 	Budget          AIBudget        `json:"budget"`
 	AnswersRevision int64           `json:"answers_revision"`
 	DietaryReview   bool            `json:"dietary_review"`
@@ -51,6 +52,13 @@ type AIBudget struct {
 	Enabled   bool   `json:"enabled"`
 	Priced    bool   `json:"priced"`
 	Exhausted bool   `json:"exhausted"`
+}
+
+type Connection struct {
+	State   string `json:"state"`
+	Next    string `json:"next"`
+	Test    bool   `json:"test"`
+	Checked int64  `json:"checked"`
 }
 
 type StaffInbox struct {

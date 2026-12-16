@@ -15,7 +15,7 @@ it.each([
     options: { revision: 1, share_pdf: false, menu_url: '', contacts: [] },
   })))
   vi.stubGlobal('fetch', fetch)
-  const panel = mount(WhatsAppSettings, { props: { path: '/reservations' }, global: { stubs: { WhatsAppBudget: true } } })
+  const panel = mount(WhatsAppSettings, { props: { path: '/reservations' }, global: { stubs: { WhatsAppConnection: true, WhatsAppBudget: true } } })
   await flushPromises()
   const preview = () => panel.get('.greeting').text()
   const click = (name: string) => panel.findAll('button').find(b => b.text() === name)!.trigger('click')
@@ -47,7 +47,7 @@ it('keeps availability unknown while loading the PDF and after a failed lookup',
       options: { revision: 1, share_pdf: true, menu_url: '', contacts: [] },
     })))
     .mockReturnValueOnce(menu))
-  const panel = mount(WhatsAppSettings, { props: { path: '/reservations' }, global: { stubs: { WhatsAppBudget: true } } })
+  const panel = mount(WhatsAppSettings, { props: { path: '/reservations' }, global: { stubs: { WhatsAppConnection: true, WhatsAppBudget: true } } })
   await flushPromises()
   const preview = panel.get('.preview')
   expect(preview.text()).toContain('No sabemos si hay un PDF disponible')

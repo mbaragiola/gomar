@@ -49,6 +49,12 @@ func TestPostgresWhatsAppQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := h.numbers["202"]
+	if _, err = db.Exec(`INSERT INTO users(id,username,password,active,staff,superuser) VALUES(88,'tester','unused',true,false,false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO whatsapp_connection(outlet,binding,phase,changed,author) SELECT o.record_id,$1,'active',0,u.record_id FROM outlets o,users u WHERE o.id=1 AND u.id=88`, b.number().binding); err != nil {
+		t.Fatal(err)
+	}
 	var sends atomic.Int32
 	transport := whatsappTransport(func(r *http.Request) (*http.Response, error) {
 		sends.Add(1)
@@ -144,6 +150,9 @@ func TestPostgresWhatsAppQueue(t *testing.T) {
 	}
 	other.cfg.Business, other.cfg.Venue, other.cfg.PhoneNumberID = "fixture-cafe", "fiction-cafe-east", "404"
 	other.client.Transport = transport
+	if _, err = db.Exec(`INSERT INTO whatsapp_connection(outlet,binding,phase,changed,author) SELECT o.record_id,$1,'active',0,u.record_id FROM outlets o,users u WHERE o.id=3 AND u.id=88`, other.number().binding); err != nil {
+		t.Fatal(err)
+	}
 	if err = other.enqueue(ctx, publicwhatsapp.Message{Guest: "123456789", Text: "hola", ID: "wamid.idle", Sent: now}); err != nil {
 		t.Fatal(err)
 	}

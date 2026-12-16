@@ -221,3 +221,28 @@ Valid usage replaces the reservation. Unknown usage, failures and timeouts
 keep the full amount and discard the model answer. A retry cannot dispatch
 that event again. The ledger stores keyed event and chat digests and amounts,
 without question text, phone numbers or keys.
+
+### Connect and test each branch
+
+Migration 086 starts each number without approval, including existing
+numbers. Arrange phone coverage before upgrading. Staff keep their phone
+registration and answer there during setup. In Reservas open WhatsApp,
+follow the connection step and refresh after each change. Canceling a
+step does not unlink the phone. The service team handles eligibility,
+official Meta pairing and callbacks. Resolve duplicate mappings in the
+private number files before restarting. Never move a number to resolve
+a duplicate without checking ownership.
+
+Set TestNumber true on a rehearsal number. Set PrivacyNoticeChecked true
+only after verifying the branch notice. The service team can mark a lost
+connection with ConnectionOffline true and restart. Restore the same
+mapping after recovery. The panel reports the last recorded step, not a
+live provider probe. A new number, venue, chat key or test mode requires
+another test. Keep at least one future service time and a table.
+
+Use a controlled second phone with permission. Prepare a test and send
+the private code within 15 minutes. Check the delivered reply, answer from
+the business phone, then send hola from the second phone. Refresh after
+each step. Only an administrator can approve a live number after the
+staff echo and silence check. Pause stops new replies. A request already
+sent to the provider may still arrive. Repeat the test to resume.

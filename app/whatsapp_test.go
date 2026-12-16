@@ -27,7 +27,7 @@ func (f whatsappTransport) RoundTrip(r *http.Request) (*http.Response, error) { 
 
 func whatsappFixture(t *testing.T, verified bool) string {
 	t.Helper()
-	c := whatsappConfig{BusinessID: "101", PhoneNumberID: "202", Business: "fixture-bakery", Branch: "centro", Venue: "fiction-bakery-north", AppSecret: strings.Repeat("s", 32), VerifyToken: strings.Repeat("v", 32), AccessToken: strings.Repeat("x", 40), ChatKey: strings.Repeat("A", 42) + "E", SharedInboxVerified: verified}
+	c := whatsappConfig{BusinessID: "101", PhoneNumberID: "202", Business: "fixture-bakery", Branch: "centro", Venue: "fiction-bakery-north", AppSecret: strings.Repeat("s", 32), VerifyToken: strings.Repeat("v", 32), AccessToken: strings.Repeat("x", 40), ChatKey: strings.Repeat("A", 42) + "E", PrivacyNoticeChecked: true, SharedInboxVerified: verified}
 	raw, _ := json.Marshal(c)
 	path := t.TempDir() + "/config"
 	if err := os.WriteFile(path, raw, 0600); err != nil {

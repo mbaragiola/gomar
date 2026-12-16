@@ -21,8 +21,9 @@ func (b *whatsappBot) sendReply(ctx context.Context, event []byte, to, text stri
  SELECT $1,o.record_id,$2,$3 FROM reservation_public_branches p JOIN outlets o ON o.id=p.outlet_id
  JOIN entities e ON e.id=o.entity_id
  WHERE p.business_slug=$4 AND p.slug=$5 AND p.venue=$6 AND p.enabled AND o.active AND e.active
+ AND NOT EXISTS (SELECT 1 FROM whatsapp_connection c WHERE c.outlet=o.record_id AND (c.binding IS DISTINCT FROM $7 OR (c.phase<>'active' AND c.attempt IS DISTINCT FROM $1)))
  AND NOT EXISTS (SELECT 1 FROM whatsapp_queue q WHERE q.event_key=$1 AND q.expires<=$3)
- ON CONFLICT DO NOTHING`, event, b.digest("recipient", to), b.now().Unix(), c.Business, c.Branch, c.Venue)
+ ON CONFLICT DO NOTHING`, event, b.digest("recipient", to), b.now().Unix(), c.Business, c.Branch, c.Venue, b.number().binding)
 	if err != nil {
 		return err
 	}
