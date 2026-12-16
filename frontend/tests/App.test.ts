@@ -1170,7 +1170,7 @@ describe('aplicación', () => {
     await wrapper.find('.document-row').trigger('click')
     await flushPromises()
 
-    const picker = wrapper.get('input[aria-label="Archivo adjunto"]')
+    const picker = wrapper.get('input[data-picker="document-attachment"]')
     expect(picker.attributes('accept')?.split(',')).toEqual(['.png', '.jpg', '.jpeg', 'image/png', 'image/jpeg'])
     const hint = wrapper.get('#' + picker.attributes('aria-describedby')).text()
     expect(hint).toBe('Una imagen PNG o JPEG por carga. Máximo 10 MiB y 40 megapíxeles por imagen.')
@@ -1221,7 +1221,7 @@ describe('aplicación', () => {
     await wrapper.find('.new-button').trigger('click')
     expect(wrapper.text()).toContain('OCR no está habilitado, aprobado o configurado')
     expect(wrapper.text()).toContain('Cargá los datos a mano')
-    expect(wrapper.find('input[aria-label="Archivo para OCR"]').exists()).toBe(false)
+    expect(wrapper.find('input[data-picker="ocr-intake"]').exists()).toBe(false)
     expect(wrapper.find('.form-grid').exists()).toBe(true)
   })
 
@@ -1259,7 +1259,7 @@ describe('aplicación', () => {
     await flushPromises()
     await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
-    const input = wrapper.find('input[aria-label="Archivo para OCR"]')
+    const input = wrapper.find('input[data-picker="ocr-intake"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['sintético'], 'factura.pdf', { type: 'application/pdf' })] })
     await input.trigger('change')
     await wrapper.find('.ocr-intake form.upload').trigger('submit')
@@ -1332,7 +1332,7 @@ describe('aplicación', () => {
     await enterModule(wrapper, 'documentos')
 
     await wrapper.find('.new-button').trigger('click')
-    let input = wrapper.find('input[aria-label="Archivo para OCR"]')
+    let input = wrapper.find('input[data-picker="ocr-intake"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['uno'], 'uno.pdf', { type: 'application/pdf' })] })
     await input.trigger('change')
     await wrapper.find('.ocr-intake form.upload').trigger('submit')
@@ -1348,7 +1348,7 @@ describe('aplicación', () => {
     await enterModule(wrapper, 'documentos')
 
     await wrapper.find('.new-button').trigger('click')
-    input = wrapper.find('input[aria-label="Archivo para OCR"]')
+    input = wrapper.find('input[data-picker="ocr-intake"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['dos'], 'dos.pdf', { type: 'application/pdf' })] })
     await input.trigger('change')
     await wrapper.find('.ocr-intake form.upload').trigger('submit')
@@ -1401,7 +1401,7 @@ describe('aplicación', () => {
     await flushPromises()
     await enterModule(wrapper, 'documentos')
     await wrapper.find('.new-button').trigger('click')
-    const input = wrapper.find('input[aria-label="Archivo para OCR"]')
+    const input = wrapper.find('input[data-picker="ocr-intake"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['foto'], 'foto.png', { type: 'image/png' })] })
     await input.trigger('change')
     await wrapper.find('.ocr-intake form.upload').trigger('submit')

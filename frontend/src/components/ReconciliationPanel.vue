@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
         <div class="reconciliation-mapping">
           <label>Lado<select v-model="side"><option value="payments">Base de pagos</option><option value="cash_flow">Movimientos de caja</option></select></label>
           <label>Separador<select v-model="delimiter"><option value=",">Coma</option><option value=";">Punto y coma</option></select></label>
-          <label class="file-picker">{{ file?.name ?? 'Elegir CSV' }}<input :key="fileInputKey" aria-label="Archivo CSV" type="file" accept=".csv,text/csv" @change="resetFile" /></label>
+          <label class="file-picker"><span>{{ file?.name ?? 'Elegir CSV' }}</span><span class="sr-only"> (archivo CSV)</span><input :key="fileInputKey" data-picker="reconciliation-csv" type="file" accept=".csv,text/csv" @change="resetFile" /></label>
           <button class="secondary" :disabled="!file || busy" @click="inspectFile">Inspeccionar</button>
         </div>
         <div v-if="headers.length" class="reconciliation-mapping fields">
