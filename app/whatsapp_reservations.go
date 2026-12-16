@@ -206,7 +206,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			text = "menú"
 		}
 	}
-	reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), chat, now)
+	reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), chat, now, bookingThread{b, m.Guest, m.Sent})
 	if err != nil {
 		b.releaseEventClaim(event, claimToken)
 		return err
@@ -383,7 +383,7 @@ func bookingDate(s string, now time.Time) string {
 	return s
 }
 
-func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, event string, chat []byte, now time.Time) (string, string, error) {
+func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, event string, chat []byte, now time.Time, thread bookingThread) (string, string, error) {
 	c := b.cfg
 	unavailable := "Por ahora no tomamos reservas por acá."
 	business, err := loadPublishedReservationBusiness(ctx, b.db, c.Business)
@@ -402,7 +402,7 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 			return "", "", err
 		}
 		svc.publishedRevision = &reservationPublicationRevision{business: c.Business, branch: c.Branch, revision: branch.revision}
-		catalog := reservationConciergeCatalog{svc, b.key, func() time.Time { return now }, true}
+		catalog := reservationConciergeCatalog{svc, b.key, func() time.Time { return now }, true, &thread}
 		opts, err := loadWhatsAppOptions(ctx, b.db, branch.scope.outlet, whatsappOptions{Contacts: c.Contacts})
 		if err != nil {
 			return "", "", err
@@ -584,7 +584,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 		if !found {
 			return "Ese horario no está disponible. Elegí otro o volvé al menú.", selection, nil
 		}
-		return fmt.Sprintf("%s · %s a las %s · %s personas. %s\nPara pedir la mesa, escribí confirmo y tu nombre, por ejemplo: confirmo Ana Pérez.", branch.DisplayName, prev[1], when, prev[2], branch.Policy), strings.Join(prev[:3], " ") + " " + when + " " + event, nil
+		return fmt.Sprintf("%s · %s a las %s · %s personas. %s\n%s\nPara pedir la mesa, escribí confirmo y tu nombre, por ejemplo: confirmo Ana Pérez.", branch.DisplayName, prev[1], when, prev[2], branch.Policy, strings.ReplaceAll(bookingConsent, "{restaurante}", branch.DisplayName)), strings.Join(prev[:3], " ") + " " + when + " wa-" + event, nil
 	}
 	if len(f) == 3 && (strings.EqualFold(f[2], "personas") || strings.EqualFold(f[2], "persona")) {
 		f = f[:2]

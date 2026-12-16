@@ -260,7 +260,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 	for _, bot := range h.numbers {
 		c := bot.cfg
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{bot: bot, number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		if bot.ziggy != nil {
 			opts := a.whatsappDefaults[scope]
 			opts.facts = bot.ziggy.facts

@@ -15,6 +15,7 @@ import (
 )
 
 type whatsappOptions struct {
+	bot      *whatsappBot
 	number   connectionNumber
 	pricing  aiPrices
 	facts    ziggyFacts
@@ -87,6 +88,7 @@ func (a *app) whatsappOptionsFor(r *http.Request, tx *sql.Tx, outlet int64) (wha
 	o.ziggy = defaults.ziggy
 	o.pricing = defaults.pricing
 	o.number = defaults.number
+	o.bot = defaults.bot
 	o.facts = defaults.facts
 	return o, configured, err
 }

@@ -1,0 +1,168 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
+)
+
+func TestBookingNoticeWindow(t *testing.T) {
+	now := time.Date(2030, 11, 21, 1, 0, 0, 0, time.UTC)
+	if !eligibleReply(now, now.Unix()-60) || eligibleReply(now, 0) || eligibleReply(now, now.Unix()+1) || eligibleReply(now, now.Unix()-86400) || eligibleReply(now, now.Unix()-86399) {
+		t.Fatal("reply window")
+	}
+	if bookingExpiry(now).Format(time.RFC3339) != "2031-02-18T00:00:00-03:00" {
+		t.Fatal(bookingExpiry(now))
+	}
+}
+
+func TestPostgresWhatsAppBookingNotice(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seedPublishedReservationScope(t, ctx, db)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO reservation_public_businesses VALUES ('fixture-bakery',1,'Bakery');
+ INSERT INTO reservation_public_branches VALUES ('fixture-bakery','centro',1,1,'fiction-bakery-north',1,true);
+ INSERT INTO users(id,username,password,active,staff,superuser) VALUES(1,'admin','unused',true,false,false);
+ INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(1,1,1,'administration',true);
+ INSERT INTO outlet_grants VALUES(1,1)`)
+	h, err := newWhatsApp(db, whatsappFixture(t, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	h.configureMenus(a)
+	b := h.numbers["202"]
+	now := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	exec(`INSERT INTO whatsapp_connection(outlet,binding,phase,changed,author)
+ SELECT o.record_id,$1,'active',1,u.record_id FROM outlets o,users u WHERE o.id=1`, b.number().binding)
+	var sends []publicwhatsapp.Draft
+	b.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		var d publicwhatsapp.Draft
+		if json.NewDecoder(r.Body).Decode(&d) != nil || d.Type != "text" || d.Text == nil {
+			t.Fatal("unexpected template or payload")
+		}
+		sends = append(sends, d)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"messages":[{"id":"wamid.%d"}]}`, len(sends))))}, nil
+	})
+	book := func(guest string) string {
+		for i, text := range []string{"mañana 2", "12:00", "confirmo Ana Pérez"} {
+			if err := b.process(ctx, publicwhatsapp.Message{Guest: guest, Text: text, ID: fmt.Sprintf("wamid.%s.%d", guest, i), Sent: now}); err != nil {
+				t.Fatal(err)
+			}
+			if i == 1 && !strings.Contains(sends[len(sends)-1].Text.Body, strings.ReplaceAll(bookingConsent, "{restaurante}", "Bakery North")) {
+				t.Fatal("missing notice")
+			}
+		}
+		var id string
+		if err := db.QueryRow(`SELECT replace(reservation::text,'-','') FROM whatsapp_booking_links WHERE chat=$1 AND recipient<>$2`, b.digest("chat", guest), []byte(guest)).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	id := book("111222333")
+	second := book("111222444")
+	if id == second {
+		t.Fatal("matched by name")
+	}
+	request := func(method, review, outlet string) *http.Request {
+		r := httptest.NewRequest(method, "/", strings.NewReader(fmt.Sprintf(`{"review":%q}`, review))).WithContext(ctx)
+		r.SetPathValue("entity", "1")
+		r.SetPathValue("outlet", outlet)
+		r.SetPathValue("id", id)
+		return r
+	}
+	preview := func() bookingNotice {
+		t.Helper()
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		v, err := a.readNotice(request("GET", "", "1"), tx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	approve := func(review, outlet string) error {
+		return a.approveNotice(httptest.NewRecorder(), request("POST", review, outlet), user{id: 1})
+	}
+	exec("UPDATE reservation_requests SET status='confirmed',table_label='Mesa 1' WHERE id=$1", id)
+	v := preview()
+	if v.Review == "" || !strings.Contains(v.Text, "Bakery North para el 20/11/2030 a las 12:00 (2 personas) está confirmada") {
+		t.Fatal(v.Text, v.Status)
+	}
+	before := len(sends)
+	if approve(v.Review, "2") == nil {
+		t.Fatal("other outlet")
+	}
+	exec("UPDATE memberships SET role='read_only'")
+	if approve(v.Review, "1") == nil {
+		t.Fatal("wrong role")
+	}
+	exec("UPDATE memberships SET role='administration'")
+	exec("UPDATE whatsapp_connection SET phase='pause'")
+	if approve(v.Review, "1") == nil {
+		t.Fatal("paused number")
+	}
+	exec("UPDATE whatsapp_connection SET phase='active'")
+	now = now.Add(24 * time.Hour)
+	if preview().Review != "" || approve(v.Review, "1") == nil || len(sends) != before {
+		t.Fatal("late approval")
+	}
+	if err = b.enqueue(ctx, publicwhatsapp.Message{ID: "new", Guest: "111222333", Sent: now, Text: "hola"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = approve(preview().Review, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if approve(v.Review, "1") == nil || len(sends) != before+1 || sends[before].To != "111222333" || sends[before].Text.Body != v.Text {
+		t.Fatal("duplicate or wrong guest")
+	}
+	exec("UPDATE whatsapp_receipts SET state='failed' WHERE attempt=$1", v.attempt)
+	if !strings.Contains(preview().Status, "No se pudo entregar") {
+		t.Fatal("missing failure")
+	}
+	exec("UPDATE reservation_requests SET status='cancelled',table_label=NULL WHERE id=$1", id)
+	if approve(v.Review, "1") == nil || preview().Review == "" {
+		t.Fatal("decision change")
+	}
+	if err = b.enqueue(ctx, publicwhatsapp.Message{ID: "stop", Guest: "111222333", Sent: now, Text: " BAJA "}); err != nil {
+		t.Fatal(err)
+	}
+	if preview().Review != "" || !strings.Contains(sends[len(sends)-1].Text.Body, "eliminamos") {
+		t.Fatal("opt out")
+	}
+	count := func(want int) {
+		t.Helper()
+		var n int
+		if err := db.QueryRow("SELECT count(*) FROM whatsapp_booking_links").Scan(&n); err != nil || n != want {
+			t.Fatal(n, err)
+		}
+	}
+	expiry := bookingExpiry(now)
+	if err = a.pruneBookingLinks(ctx, expiry.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	if err = a.pruneBookingLinks(ctx, expiry); err != nil {
+		t.Fatal(err)
+	}
+	count(0)
+}
