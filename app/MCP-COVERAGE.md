@@ -831,3 +831,8 @@ The signed callback queues inbound guest work. Only Meta can originate
 that workflow. The settings tool returns the same branch delay warning
 as the reservation panel. The packaged journey tests an authorized branch,
 a different business or outlet, and a caller without permission.
+
+Guest list replies enter only through the signed provider callback.
+Only the guest can select an offer in their chat. No staff action is
+required. The packaged settings handoff still checks the selected branch
+and never returns private destination numbers or choice identifiers.

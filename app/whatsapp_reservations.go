@@ -200,9 +200,9 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		b.releaseEventClaim(event, claimToken)
 		return err
 	}
-	requestedMenu := selection == "menu"
+	remaining, requestedMenu := strings.CutPrefix(selection, "menu|")
 	if requestedMenu {
-		selection = ""
+		selection = remaining
 		reply = "La carta no está disponible por acá. Podés pedírsela al equipo."
 	}
 	if selection == "human" {
@@ -387,7 +387,7 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 		if err != nil {
 			return "", "", err
 		}
-		return b.chatStep(ctx, catalog, c.Venue, branch, text, selection, event, now, opts.Contacts)
+		return b.offeredStep(ctx, catalog, branch, text, selection, event, now, opts)
 	}
 	return unavailable, "", nil
 }
@@ -577,9 +577,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 		clocks = append(clocks, slot.In(reservationLocation).Format("15:04"))
 	}
 	options := fmt.Sprintf("Horarios para el %s · %d personas. Elegí un número.", day, n)
-	for i, clock := range clocks {
-		options += fmt.Sprintf("\n%d · %s", i+1, clock)
-	}
+	options += slotChoices(clocks, 0)
 	return options, fmt.Sprintf("%s %s %d slots %s", rev, day, n, strings.Join(clocks, " ")), nil
 }
 

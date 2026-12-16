@@ -153,3 +153,17 @@ after an ambiguous dispatch.
 After 30 seconds, branch settings and the packaged MCP settings tool
 show a delay warning. The support log reports oldest age and retry count
 without message content. Check the phone inbox before replying.
+
+## Guest choices
+
+Lists keep the numbered reply in the message body. Guests can tap a day,
+an offered time, a named destination or human help. With eight destinations,
+the list keeps all eight, human help and the reservation action. Type the
+other fixed options using the numbers in the message. **Más horarios** opens
+the rest of a long time list. Messages longer than the interactive limit
+use text only.
+
+Each reply replaces the chat's previous offer. A changed menu, a forwarded
+or repeated tap or an expired offer asks the guest to choose again.
+Availability is checked again before the guest confirms a booking.
+No staff endpoint or MCP action can answer for a guest.

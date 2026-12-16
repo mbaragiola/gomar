@@ -24,7 +24,26 @@ var wamid = regexp.MustCompile(`^[A-Za-z0-9._=-]{1,160}$`)
 var slug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type Route struct{ BusinessID, PhoneNumberID, Venue string }
+type Row struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+}
+type Section struct {
+	Rows []Row `json:"rows"`
+}
+type List struct {
+	Type string `json:"type"`
+	Body struct {
+		Text string `json:"text"`
+	} `json:"body"`
+	Action struct {
+		Button   string    `json:"button"`
+		Sections []Section `json:"sections"`
+	} `json:"action"`
+}
 type Draft struct {
+	Interactive      *List          `json:"interactive,omitempty"`
 	Callback         string         `json:"biz_opaque_callback_data,omitempty"`
 	MessagingProduct string         `json:"messaging_product"`
 	To               string         `json:"to"`
@@ -67,6 +86,12 @@ type previewEnvelope struct {
 					Timestamp string `json:"timestamp"`
 				} `json:"message_echoes"`
 				Messages []struct {
+					Interactive struct {
+						Type  string `json:"type"`
+						Reply struct {
+							ID string `json:"id"`
+						} `json:"list_reply"`
+					} `json:"interactive"`
 					Timestamp string `json:"timestamp"`
 					ID        string `json:"id"`
 					From      string `json:"from"`
@@ -223,7 +248,9 @@ func Messages(raw []byte) []Message {
 			switch ch.Field {
 			case "messages":
 				for _, m := range v.Messages {
-					if m.Type == "text" && strings.TrimSpace(m.Text.Body) != "" {
+					if m.Type == "interactive" && m.Interactive.Type == "list_reply" && strings.HasPrefix(m.Interactive.Reply.ID, "choice.") && len(m.Interactive.Reply.ID) <= 64 {
+						add(m.From, m.ID, m.Timestamp, m.Interactive.Reply.ID, false)
+					} else if m.Type == "text" && strings.TrimSpace(m.Text.Body) != "" {
 						add(m.From, m.ID, m.Timestamp, m.Text.Body, false)
 					}
 				}

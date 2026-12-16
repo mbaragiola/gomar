@@ -227,7 +227,11 @@ func (b *whatsappBot) digest(kind, id string) []byte {
 }
 
 func (b *whatsappBot) sendMessage(ctx context.Context, to, text, callback string) (string, error) {
-	payload, err := json.Marshal(publicwhatsapp.Draft{Callback: callback, MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}})
+	draft := publicwhatsapp.Draft{Callback: callback, MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}}
+	if list := b.choiceList(callback, text); list != nil {
+		draft.Type, draft.Text, draft.Interactive = "interactive", nil, list
+	}
+	payload, err := json.Marshal(draft)
 	if err != nil {
 		return "", err
 	}

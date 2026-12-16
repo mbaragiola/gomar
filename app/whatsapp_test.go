@@ -98,6 +98,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	}
 	now := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
 	var replies []string
+	var lastList *publicwhatsapp.List
 	fail := false
 	start := func() *whatsappWebhook {
 		b, err := newWhatsApp(db, path, other)
@@ -108,10 +109,15 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 			bot.now = func() time.Time { return now }
 			bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
 				var d publicwhatsapp.Draft
-				if r.Method != "POST" || r.URL.String() != "https://graph.facebook.com/v27.0/"+phone+"/messages" || r.Header.Get("Authorization") != "Bearer "+bot.cfg.AccessToken || json.NewDecoder(r.Body).Decode(&d) != nil || d.To != "111222333" || d.Text == nil {
+				if r.Method != "POST" || r.URL.String() != "https://graph.facebook.com/v27.0/"+phone+"/messages" || r.Header.Get("Authorization") != "Bearer "+bot.cfg.AccessToken || json.NewDecoder(r.Body).Decode(&d) != nil || d.To != "111222333" || d.Text == nil && d.Interactive == nil {
 					t.Fatal("wrong recipient or request")
 				}
-				replies = append(replies, d.Text.Body)
+				lastList = d.Interactive
+				if d.Interactive != nil {
+					replies = append(replies, d.Interactive.Body.Text)
+				} else {
+					replies = append(replies, d.Text.Body)
+				}
 				status := 200
 				if fail {
 					status = 500
@@ -126,6 +132,9 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 		t.Helper()
 		old := len(replies)
 		raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"%s"},"messages":[{"from":"111222333","timestamp":"%d","id":"wamid.%s","type":"text","text":{"body":%q}}]}}]}]}`, phone, now.Unix(), id, body)
+		if strings.HasPrefix(body, "choice.") {
+			raw = strings.Replace(raw, fmt.Sprintf(`"type":"text","text":{"body":%q}`, body), fmt.Sprintf(`"type":"interactive","interactive":{"type":"list_reply","list_reply":{"id":%q}}`, body), 1)
+		}
 		if body == "other business" {
 			raw = strings.NewReplacer(`"id":"101"`, `"id":"505"`, body, "mañana 4").Replace(raw)
 		}
@@ -235,6 +244,15 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	}
 	b.numbers["202"].cfg.Contacts = []whatsappContact{{"Eventos", "+12025550100"}}
 	post("events-menu", "hola", "202", "3 · Eventos")
+	tap := lastList.Action.Sections[0].Rows[2].ID
+	b.numbers["202"].cfg.Contacts = []whatsappContact{{"Pedidos", "+12025550101"}, {"Eventos", "+12025550100"}}
+	post("events-stale", "3", "202", "Elegí de nuevo")
+	post("events-forwarded", tap, "202", "Elegí de nuevo")
+	b.numbers["202"].cfg.Contacts = []whatsappContact{{"Eventos", "+12025550100"}}
+	post("events-refresh", "menú", "202", "3 · Eventos")
+	tap = lastList.Action.Sections[0].Rows[2].ID
+	post("events-tap", tap, "202", "https://wa.me/12025550100")
+	post("events-repeat", tap, "202", "Elegí de nuevo")
 	post("events-number", "3", "202", "https://wa.me/12025550100")
 	post("events-label", "eventos", "202", "https://wa.me/12025550100")
 	if strings.Contains(replies[len(replies)-1], "?") {
