@@ -210,7 +210,7 @@ without question text, phone numbers or keys.
 
 ### Connect and test each branch
 
-Migration 085 starts each number without approval, including existing
+Migration 086 starts each number without approval, including existing
 numbers. Arrange phone coverage before upgrading. Staff keep their phone
 registration and answer there during setup. In Reservas open WhatsApp,
 follow the connection step and refresh after each change. Canceling a
