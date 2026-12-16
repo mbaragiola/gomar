@@ -326,6 +326,10 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 			t.Fatal("missing menu option", option)
 		}
 	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE chat_key=$1", bot.digest("chat", "111222333")); err != nil {
+		t.Fatal(err)
+	}
+	post("ziggy-new", "3", "202", welcome)
 	post("ziggy2", "3", "202", "OpenAI")
 	post("ziggy3", "hay patio", "202", "Patio disponible")
 	post("ziggy-person", "quiero que me atienda una persona real", "202", "equipo")

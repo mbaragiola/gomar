@@ -45,7 +45,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	if n, _ := result.RowsAffected(); n == 0 {
 		return nil
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key,last_message) VALUES($1,$2) ON CONFLICT DO NOTHING", chat, m.Sent.Unix()); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key) VALUES($1) ON CONFLICT DO NOTHING", chat); err != nil {
 		return err
 	}
 	var human bool
