@@ -821,3 +821,10 @@ to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
 packaged booking journey tests the link, browser edits and scope denials.
+
+## Radio groups and table headers
+
+The browser handles arrow keys within each reconciliation group and the
+WhatsApp menu source picker. Assistive technology reads the table headers
+for each cell. These browser steps need no operator handoff. They do not
+change reconciliation decisions, menu settings, admin access or MCP data.

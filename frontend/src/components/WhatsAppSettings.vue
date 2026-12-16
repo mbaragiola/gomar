@@ -81,10 +81,11 @@ onMounted(() => sync())
         <legend>Mensaje de bienvenida</legend>
         <label class="pdf"><input v-model="state.options.share_pdf" type="checkbox"> Compartir el enlace público a la carta PDF</label>
         <div v-if="state.options.share_pdf" class="source">
-          <div class="pdf">
+          <fieldset class="pdf">
+            <legend>Origen de la carta PDF</legend>
             <label class="pdf"><input v-model="external" type="radio" name="menu-source" :value="false"> Subir carta PDF</label>
             <label class="pdf"><input v-model="external" type="radio" name="menu-source" :value="true"> Usar enlace externo</label>
-          </div>
+          </fieldset>
           <template v-if="external">
             <label>Enlace a la carta PDF
               <input v-model.trim="state.options.menu_url" required type="url" maxlength="1024" placeholder="https://tulocal.com/carta.pdf" autocomplete="off">

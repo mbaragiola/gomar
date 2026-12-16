@@ -137,7 +137,9 @@
         <button name="_save" value="Guardar">Guardar</button>
     </form>
     {{end}}
-    {{if .Rows}}<table aria-label="{{.Title}}"><tbody>{{range .Rows}}<tr><td>{{if .Href}}<a href="{{.Href}}">{{.First}}</a>{{else}}{{.First}}{{end}}</td>{{if not $.SingleColumn}}<td>{{.Second}}</td>{{end}}</tr>{{end}}</tbody></table>{{end}}
+    {{if .Rows}}<table aria-label="{{.Title}}">
+        <thead><tr><th scope="col">{{.FirstHeader}}</th>{{if .SecondHeader}}<th scope="col">{{.SecondHeader}}</th>{{end}}</tr></thead>
+        <tbody>{{range .Rows}}<tr><th scope="row">{{if .Href}}<a href="{{.Href}}">{{.First}}</a>{{else}}{{.First}}{{end}}</th>{{if $.SecondHeader}}<td>{{.Second}}</td>{{end}}</tr>{{end}}</tbody></table>{{end}}
     {{with .CatalogPager}}
     {{if or .Previous .Next}}<nav class="admin-pages" aria-label="Páginas de {{$.Title}}">
         {{if .Previous}}<a href="?p={{.Previous}}" rel="prev">Anterior</a>{{end}}
@@ -182,9 +184,9 @@
     {{with .OutletHistory}}
     <div id="change-history">
         {{if .Rows}}
-        <table>
-          <thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th></tr></thead>
-          <tbody>{{range .Rows}}<tr><th><time datetime="{{.Timestamp}}">{{.DateDisplay}}</time></th><td>{{.Actor}}</td><td>{{.Action}}</td></tr>{{end}}</tbody>
+        <table aria-label="Historial de cambios">
+          <thead><tr><th scope="col">Fecha y hora</th><th scope="col">Usuario</th><th scope="col">Acción</th></tr></thead>
+          <tbody>{{range .Rows}}<tr><th scope="row"><time datetime="{{.Timestamp}}">{{.DateDisplay}}</time></th><td>{{.Actor}}</td><td>{{.Action}}</td></tr>{{end}}</tbody>
         </table>
         <p>{{.Total}} registro{{if ne .Total 1}}s{{end}}</p>
         {{if or .Previous .Next}}<nav class="admin-pages" aria-label="Páginas de historial">
