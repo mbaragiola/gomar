@@ -107,7 +107,7 @@ async function journey(browser, device, denied, useUUID) {
       await caja.waitFor()
       assert.equal(await page.getByRole('button', { name: 'Instalar app', exact: true }).count(), 0)
       assert.equal(await page.locator('.topbar strong').textContent(), brand)
-      assert.equal(await page.title(), `${brand} · Compras`)
+      assert.equal(await page.title(), `${brand} · Inicio`)
       const manifestURL = '/static/pwa/gomar.webmanifest' + (brand === 'Turnate' ? '?brand=turnate' : '')
       assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'), manifestURL)
       assert.equal(await caja.getAttribute('href'), pos)
