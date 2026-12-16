@@ -1,0 +1,92 @@
+{
+  "standard": "WCAG 2.2 Level AA SC 2.4.7 Focus Visible & SC 1.4.11 Non-text Contrast",
+  "allPassed": true,
+  "measurements": [
+    {
+      "theme": "light",
+      "control": ".module-tile",
+      "borderVsCard": 3.97,
+      "borderVsGround": 3.73,
+      "focusOutlineWidth": 2,
+      "focusOutlineStyle": "solid"
+    },
+    {
+      "theme": "light",
+      "control": "select (staff-context)",
+      "borderVsControl": 3.78,
+      "borderVsPanel": 3.78,
+      "focusOutlineWidth": 2,
+      "focusOutlineContrast": 7.87
+    },
+    {
+      "theme": "light",
+      "control": ".file-picker (OCR upload)",
+      "borderVsControl": 3.78,
+      "borderVsPanel": 3.45,
+      "focusOutlineWidth": 2,
+      "focusOutlineContrast": 7.18
+    },
+    {
+      "theme": "light",
+      "control": "input (.form-grid)",
+      "focusOutlineWidth": 2,
+      "focusOutlineContrast": 7.87
+    },
+    {
+      "theme": "light",
+      "control": "textarea (.form-grid)",
+      "focusOutlineWidth": 2,
+      "focusOutlineStyle": "solid"
+    },
+    {
+      "theme": "dark",
+      "control": ".module-tile",
+      "borderVsCard": 4.52,
+      "borderVsGround": 5.05,
+      "focusOutlineWidth": 2,
+      "focusOutlineStyle": "solid"
+    },
+    {
+      "theme": "dark",
+      "control": "select (staff-context)",
+      "borderVsControl": 3.78,
+      "borderVsPanel": 3.69,
+      "focusOutlineWidth": 2,
+      "focusOutlineContrast": 9.07
+    },
+    {
+      "theme": "dark",
+      "control": ".file-picker (OCR upload)",
+      "borderVsControl": 3.78,
+      "borderVsPanel": 3.26,
+      "focusOutlineWidth": 2,
+      "focusOutlineContrast": 8.02
+    },
+    {
+      "theme": "dark",
+      "control": "input (.form-grid)",
+      "focusOutlineWidth": 2,
+      "focusOutlineContrast": 8.98
+    },
+    {
+      "theme": "dark",
+      "control": "textarea (.form-grid)",
+      "focusOutlineWidth": 2,
+      "focusOutlineStyle": "solid"
+    },
+    {
+      "theme": "forced-colors",
+      "control": ".file-picker (OCR upload)",
+      "focusOutlineWidth": 2,
+      "focusOutlineStyle": "solid",
+      "focusOutlineColor": "rgba(5, 0, 73, 0.8)"
+    },
+    {
+      "theme": "forced-colors",
+      "control": "input (.form-grid)",
+      "focusOutlineWidth": 2,
+      "focusOutlineStyle": "solid",
+      "focusOutlineColor": "rgba(5, 0, 73, 0.8)"
+    }
+  ]
+}
