@@ -230,31 +230,67 @@ func readPrepareRows(tx *sql.Tx, run reconciliationReadRun) ([]reconciliationRef
 	return data, categories, nil
 }
 
+type reconciliationPrepareMemberRow struct {
+	groupOrdinal int64
+	rowID        int64
+	ordinal      int64
+}
+
 func writePrepareGroups(tx *sql.Tx, id int64, groups []reconciliationReferenceGroup, categories map[int64]reconciliationComparables) error {
-	groupWrite, err := tx.Prepare("INSERT INTO reconciliation_detail_groups(run_id,ordinal,payload) VALUES($1,$2,$3)")
-	if err != nil {
-		return err
+	if len(groups) == 0 {
+		return nil
 	}
-	defer groupWrite.Close()
-	memberWrite, err := tx.Prepare("INSERT INTO reconciliation_detail_members(run_id,group_ordinal,row_id,ordinal) VALUES($1,$2,$3,$4)")
-	if err != nil {
-		return err
+	totalMembers := 0
+	for _, group := range groups {
+		totalMembers += len(group.Payments) + len(group.CashFlow)
 	}
-	defer memberWrite.Close()
-	for i, group := range groups {
-		raw, err := prepareGroupPayload(group, categories)
-		if err != nil {
-			return err
-		}
-		if _, err := groupWrite.Exec(id, i+1, string(raw)); err != nil {
-			return err
-		}
-		for _, members := range [][]int64{group.Payments, group.CashFlow} {
-			for j, row := range members {
-				if _, err := memberWrite.Exec(id, i+1, row, j+1); err != nil {
-					return err
+	members := make([]reconciliationPrepareMemberRow, 0, totalMembers)
+	for start := 0; start < len(groups); start += reconciliationInsertBatchSize {
+		end := min(start+reconciliationInsertBatchSize, len(groups))
+		batchLen := end - start
+		ordinals := make([]int64, batchLen)
+		payloads := make([]string, batchLen)
+		for idx, group := range groups[start:end] {
+			groupOrdinal := int64(start + idx + 1)
+			raw, err := prepareGroupPayload(group, categories)
+			if err != nil {
+				return err
+			}
+			ordinals[idx] = groupOrdinal
+			payloads[idx] = string(raw)
+			for _, sideMembers := range [][]int64{group.Payments, group.CashFlow} {
+				for j, row := range sideMembers {
+					members = append(members, reconciliationPrepareMemberRow{
+						groupOrdinal: groupOrdinal,
+						rowID:        row,
+						ordinal:      int64(j + 1),
+					})
 				}
 			}
+		}
+		if _, err := tx.Exec(`INSERT INTO reconciliation_detail_groups(run_id,ordinal,payload)
+			SELECT $1,u.ordinal,u.payload
+			FROM unnest($2::bigint[],$3::text[]) AS u(ordinal,payload)`,
+			id, ordinals, payloads); err != nil {
+			return err
+		}
+	}
+	for start := 0; start < len(members); start += reconciliationInsertBatchSize {
+		end := min(start+reconciliationInsertBatchSize, len(members))
+		batchLen := end - start
+		groupOrdinals := make([]int64, batchLen)
+		rowIDs := make([]int64, batchLen)
+		ordinals := make([]int64, batchLen)
+		for idx, member := range members[start:end] {
+			groupOrdinals[idx] = member.groupOrdinal
+			rowIDs[idx] = member.rowID
+			ordinals[idx] = member.ordinal
+		}
+		if _, err := tx.Exec(`INSERT INTO reconciliation_detail_members(run_id,group_ordinal,row_id,ordinal)
+			SELECT $1,u.group_ordinal,u.row_id,u.ordinal
+			FROM unnest($2::bigint[],$3::bigint[],$4::bigint[]) AS u(group_ordinal,row_id,ordinal)`,
+			id, groupOrdinals, rowIDs, ordinals); err != nil {
+			return err
 		}
 	}
 	return nil

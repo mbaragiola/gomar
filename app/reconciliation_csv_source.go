@@ -15,6 +15,41 @@ import (
 
 var importConflict = problem{409, "La clave de operación ya se usó con otros datos."}
 
+const reconciliationInsertBatchSize = 1000
+
+func insertReconciliationDetailRows(tx *sql.Tx, runID, sourceID, startRowID int64, label, side string, stamp time.Time, parsed []reconciliationPreviewRow) (int64, error) {
+	rowID := startRowID
+	for start := 0; start < len(parsed); start += reconciliationInsertBatchSize {
+		end := min(start+reconciliationInsertBatchSize, len(parsed))
+		batchLen := end - start
+		ids := make([]int64, batchLen)
+		outlets := make([]int64, batchLen)
+		records := make([]int64, batchLen)
+		payloads := make([]string, batchLen)
+		recordIDs := make([]string, batchLen)
+		for idx, row := range parsed[start:end] {
+			rowID++
+			payload, err := reconciliationSourceRowJSON(rowID, label, side, row)
+			if err != nil {
+				return 0, err
+			}
+			ids[idx] = rowID
+			outlets[idx] = row.Outlet
+			records[idx] = int64(row.Record)
+			payloads[idx] = payload
+			recordIDs[idx] = newRecordUUIDv7(stamp)
+		}
+		if _, err := tx.Exec(`INSERT INTO reconciliation_detail_rows(run_id,id,source_id,outlet_id,record_number,payload,record_id)
+			SELECT $1,u.id,$2,u.outlet_id,u.record_number,u.payload,u.record_id
+			FROM unnest($3::bigint[],$4::bigint[],$5::bigint[],$6::text[],$7::uuid[])
+			AS u(id,outlet_id,record_number,payload,record_id)`,
+			runID, sourceID, ids, outlets, records, payloads, recordIDs); err != nil {
+			return 0, err
+		}
+	}
+	return rowID, nil
+}
+
 func (a *app) importReconciliationSource(w http.ResponseWriter, r *http.Request, u user) error {
 	entity, err := pathID(r, "entity")
 	if err != nil {
@@ -133,20 +168,8 @@ func (a *app) importReconciliationSource(w http.ResponseWriter, r *http.Request,
 		optionalReconciliationOutlet(config.outlet), len(parsed), key, u.id, a.reconciliationRowTime(), newRecordUUIDv7(stamp)); err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare("INSERT INTO reconciliation_detail_rows(run_id,id,source_id,outlet_id,record_number,payload,record_id) VALUES($1,$2,$3,$4,$5,$6,$7)")
-	if err != nil {
+	if _, err := insertReconciliationDetailRows(tx, id, sourceID, rowID, label, side, stamp, parsed); err != nil {
 		return err
-	}
-	defer stmt.Close()
-	for _, row := range parsed {
-		rowID++
-		payload, err := reconciliationSourceRowJSON(rowID, label, side, row)
-		if err != nil {
-			return err
-		}
-		if _, err := stmt.Exec(id, rowID, sourceID, row.Outlet, row.Record, payload, newRecordUUIDv7(stamp)); err != nil {
-			return err
-		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := reconciliationWireTime(&now); err != nil {
