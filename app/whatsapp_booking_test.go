@@ -57,7 +57,10 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 	var sends []publicwhatsapp.Draft
 	b.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
 		var d publicwhatsapp.Draft
-		if json.NewDecoder(r.Body).Decode(&d) != nil || d.Type != "text" || d.Text == nil {
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			t.Fatal(err)
+		}
+		if !(d.Type == "text" && d.Text != nil || d.Type == "interactive" && d.Interactive != nil && d.Interactive.Type == "list") {
 			t.Fatal("unexpected template or payload")
 		}
 		sends = append(sends, d)
@@ -68,7 +71,8 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 			if err := b.process(ctx, publicwhatsapp.Message{Guest: guest, Text: text, ID: fmt.Sprintf("wamid.%s.%d", guest, i), Sent: now}); err != nil {
 				t.Fatal(err)
 			}
-			if i == 1 && !strings.Contains(sends[len(sends)-1].Text.Body, strings.ReplaceAll(bookingConsent, "{restaurante}", "Bakery North")) {
+			last := sends[len(sends)-1]
+			if i == 1 && (last.Interactive == nil || !strings.Contains(last.Interactive.Body.Text, strings.ReplaceAll(bookingConsent, "{restaurante}", "Bakery North"))) {
 				t.Fatal("missing notice")
 			}
 		}
@@ -161,7 +165,7 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 	if err = approve(v.Review, "1"); err != nil {
 		t.Fatal(err)
 	}
-	if approve(v.Review, "1") == nil || len(sends) != before+1 || sends[before].To != "111222333" || sends[before].Text.Body != v.Text {
+	if approve(v.Review, "1") == nil || len(sends) != before+1 || sends[before].To != "111222333" || sends[before].Text == nil || sends[before].Text.Body != v.Text {
 		t.Fatal("duplicate or wrong guest")
 	}
 	exec("UPDATE whatsapp_receipts SET state='failed' WHERE attempt=$1", v.attempt)
@@ -175,7 +179,7 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 	if err = b.enqueue(ctx, publicwhatsapp.Message{ID: "stop", Guest: "111222333", Sent: now, Text: " BAJA "}); err != nil {
 		t.Fatal(err)
 	}
-	if preview().Review != "" || !strings.Contains(sends[len(sends)-1].Text.Body, "eliminamos") {
+	if preview().Review != "" || sends[len(sends)-1].Text == nil || !strings.Contains(sends[len(sends)-1].Text.Body, "eliminamos") {
 		t.Fatal("opt out")
 	}
 	count := func(want int) {
