@@ -6,6 +6,8 @@
     <title>{{if and .PasswordForm .PasswordForm.ErrorCount}}Error: {{end}}{{.Title}} | Gomar</title>
     <style>
         body { font: 1rem/1.5 system-ui, sans-serif; color: #172235; background: #f5f7fa; margin: 0; }
+        .skip-link { position: absolute; padding: 1rem; background: white; }
+        .skip-link:not(:focus) { transform: translateY(-150%); }
         header { background: #18384a; color: white; padding: 1rem max(1.25rem, calc((100% - 64rem) / 2)); }
         header a { color: inherit; font-size: 1.125rem; }
         main { max-width: 64rem; margin: 2rem auto; padding: 0 1.25rem; }
@@ -31,8 +33,9 @@
     </style>
 </head>
 <body>
+<a class="skip-link" href="#contenido">Saltar al contenido principal</a>
 <header><a href="/admin/">Administración de Gomar</a></header>
-<main>
+<main id="contenido" tabindex="-1">
     <p>Versión experimental</p>
     <h1>{{.Title}}</h1>
     {{if .Login}}

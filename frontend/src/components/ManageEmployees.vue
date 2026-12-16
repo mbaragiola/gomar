@@ -18,6 +18,7 @@ const selected = ref<number[]>([])
 const confirming = ref<{ employee: Employee; action: 'reset' | 'disable' } | null>(null)
 const busy = ref(false)
 const error = ref('')
+const status = ref('')
 const lifetime = new AbortController()
 const path = '/entities/' + props.organization + '/employees'
 let generation = 0
@@ -25,6 +26,7 @@ let revealTimer: ReturnType<typeof setTimeout> | undefined
 function hide() {
   visible.value = false
   invite.value = null
+  status.value = ''
   if (revealTimer !== undefined) clearTimeout(revealTimer)
 }
 function leave() {
@@ -56,6 +58,7 @@ async function run(endpoint?: string, data?: unknown, pages = cursors.value) {
   hide()
   busy.value = true
   error.value = ''
+  status.value = ''
   const current = ++generation
   try {
     if (endpoint && data) {
@@ -65,6 +68,7 @@ async function run(endpoint?: string, data?: unknown, pages = cursors.value) {
         if (!valid(result)) throw new Error('invalid invite receipt')
         invite.value = result
       }
+      status.value = invite.value ? 'Contraseña temporal disponible.' : 'Acceso desactivado.'
       if (endpoint === path) {
         username.value = ''
         selected.value = []
@@ -92,6 +96,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="management-section stack" aria-label="Empleados de la organización">
     <h3>Empleados de la organización</h3>
+    <span class="sr-only" role="status">{{ busy ? 'Actualizando empleados…' : status }}</span>
     <form class="stack" @submit.prevent="run(path, { username, role, outlet_ids: selected })">
       <label>Usuario de empleado<input v-model="username" autocomplete="off" maxlength="48" required /></label>
       <label>Rol de empleado<select v-model="role"><option v-for="(label, value) in roles" :key="value" :value="value">{{ label }}</option></select></label>
