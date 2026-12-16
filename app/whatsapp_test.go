@@ -319,9 +319,20 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	if !a.whatsappDefaults[whatsappMenu{"fixture-bakery", "centro", "fiction-bakery-north"}].ziggy || a.whatsappDefaults[whatsappMenu{"fixture-cafe", "centro", "fiction-cafe-east"}].ziggy {
 		t.Fatal("branch status")
 	}
-	post("ziggy1", "menú", "202", "Ziggy")
+	now = now.Add(31 * time.Minute)
+	post("ziggy1", "mañana 4", "202", "3 · Hablar con Ziggy")
+	for _, option := range []string{welcome, "1 · Reservar", "2 · Ver", "4 · Eventos", staffHint} {
+		if !strings.Contains(replies[len(replies)-1], option) {
+			t.Fatal("missing menu option", option)
+		}
+	}
 	post("ziggy2", "3", "202", "OpenAI")
-	post("ziggy3", "IA hay patio", "202", "Patio disponible")
+	post("ziggy3", "hay patio", "202", "Patio disponible")
+	post("ziggy-person", "quiero que me atienda una persona real", "202", "equipo")
+	post("ziggy-paused", "3", "202", "")
+	post("ziggy-insist", "quiero un humano", "202", "")
+	post("ziggy-resume", "bot", "202", "3 · Hablar con Ziggy")
+	post("ziggy-rejoin", "3", "202", "OpenAI")
 	post("ziggy4", "IA alergia", "202", "equipo")
 	post("ziggy5", "mañana 4", "202", "")
 	post("ziggy6", "bot", "202", "Ziggy")
@@ -333,7 +344,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("ziggy-menu3", "3", "202", "OpenAI")
 	post("ziggy-menu4", "IA carta", "202", link)
 	post("ziggy7", "3", "202", "OpenAI")
-	post("ziggy8", "IA mañana para cuatro", "202", "12:00")
+	post("ziggy8", "mañana para cuatro", "202", "12:00")
 	post("ziggy9", "menú", "202", "Ziggy")
 	if calls != expectedCalls {
 		t.Fatal("unexpected extra model call")

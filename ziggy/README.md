@@ -67,11 +67,12 @@ availability-only assistant. Remove both paths to return to fixed options.
 
 ## Test a guest turn
 
-Choose 3 and send **IA ¿Tienen patio?**. Check the branch answer. Send
-**IA mañana para cuatro** and check the times against that branch's live
+A new conversation opens with the fixed menu. Choose **3 · Hablar con
+Ziggy** and send **¿Tienen patio?** without a prefix. Check the branch answer. Send
+**mañana para cuatro** and check the times against that branch's live
 inventory. Only a guest who chooses a time and explicitly confirms with
 a name can create a pending request. Staff must still confirm it.
-Test **0**, a staff reply and **bot** on both devices before enabling
+Use **menú** to leave the AI conversation. Test **0**, **quiero hablar con una persona**, a staff reply and **bot** on both devices before enabling
 the number. Repeat with a second branch that has different public facts.
 
 The executable reads one JSON turn from stdin and returns one JSON action.

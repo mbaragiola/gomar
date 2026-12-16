@@ -102,7 +102,7 @@ func ziggyRunner(binary string) func(context.Context, ziggyTurn) ziggyResult {
 }
 
 const ziggyHandoff = "Te paso con el equipo del local para que te responda en este chat. Para volver al asistente, escribí bot."
-const ziggyPrompt = "Respondé con IA y tu consulta sobre el local o la disponibilidad. Podemos enviar esa consulta a OpenAI. No incluyas datos personales ni de salud. Por ejemplo, IA mañana para cuatro."
+const ziggyPrompt = "Soy Ziggy, el asistente de IA del local. ¿En qué te puedo ayudar? Podés preguntarme por el local o pedir una mesa. Podemos enviar tu consulta a OpenAI. No incluyas datos personales ni de salud."
 const ziggyUnavailable = "No pude resolver la consulta. Podés usar el menú o escribir 0 para hablar con el equipo."
 
 func (b *whatsappBot) ziggyReply(ctx context.Context, query string, now time.Time) ziggyResult {

@@ -15,6 +15,8 @@ import (
 	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
 )
 
+var askPerson = regexp.MustCompile(`(?i)\b(persona real|persona de verdad|alguien real|ser humano|un empleado|una empleada|encargad[oa]|atenci[oó]n personal|quiero (una )?persona|pas[aá]me con alguien|no quiero (un |el )?bot|hablar con (un |una )?agente)\b`)
+
 var askStaff = regexp.MustCompile(`(?i)\b(human[oa]|hablar con (una )?persona|asesor[a]?|operador[a]?|recepcionista|atenci[oó]n humana|hablar con alguien|hablar con el local|hablar con el equipo|recepci[oó]n)\b`)
 
 const staffHint = "\n0 · Hablar con una persona"
@@ -54,7 +56,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	}
 	text := strings.TrimSpace(m.Text)
 	var reply string
-	handoff := text == "0" || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
+	handoff := text == "0" || askPerson.MatchString(text) || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
 	// A delayed handoff still pauses automation unless the guest has since resumed.
 	sent := m.Sent.Unix()
 	switch {
@@ -74,8 +76,11 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			resumed = sent
 		}
 		human = false
-		if m.Sent.Unix()-last > 1800 {
+		if last == 0 || m.Sent.Unix()-last > 1800 {
 			selection = ""
+			if b.ziggy != nil {
+				text = "menú"
+			}
 		}
 		reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
 		if err != nil {
@@ -187,7 +192,7 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
 	menu := welcome
 	if b.ziggy != nil {
-		menu += "\n3 · Consultar a Ziggy con IA"
+		menu += "\n3 · Hablar con Ziggy (IA de OpenAI)"
 	} else if b.openAIKey != "" {
 		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
 	}
@@ -225,7 +230,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 			return policy + "\n" + menu, "", nil
 		case "3":
 			if b.ziggy != nil {
-				return ziggyPrompt, rev + " ai", nil
+				return ziggyPrompt, rev + " ziggy", nil
 			}
 			if b.openAIKey != "" {
 				return "Si querés usar IA, escribí IA y tu consulta de fecha y cantidad. Enviaremos ese texto a OpenAI. No incluyas datos personales. Ejemplo: IA mañana para cuatro.", rev + " ai", nil
@@ -234,36 +239,40 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 	}
 	if len(prev) == 2 {
 		switch prev[1] {
-		case "ai":
-			if b.openAIKey != "" && len(f) > 1 && strings.EqualFold(f[0], "ia") {
-				if b.ziggy != nil {
-					result := b.ziggyReply(ctx, strings.Join(f[1:], " "), now)
-					switch result.Action {
-					case "human":
-						return ziggyHandoff, "human", nil
-					case "answer":
-						return result.Text, rev + " ai", nil
-					case "menu":
-						return "", "menu", nil
-					case "policy":
-						if branch.Policy == "" {
-							return ziggyHandoff, "human", nil
-						}
-						return branch.Policy, rev + " ai", nil
-					case "availability":
-						day, err := reservationDay(result.Text)
-						if err == nil && reservationBookableDay(day, now) && result.People >= 1 && result.People <= 12 {
-							f = []string{result.Text, strconv.Itoa(result.People)}
-							break
-						}
-						return dayPrompt, rev + " day", nil
-					case "refuse":
-						return "Solo puedo ayudarte con el local y las reservas.", rev + " ai", nil
-					default:
-						return ziggyUnavailable, "", nil
-					}
+		case "ziggy":
+			if b.ziggy == nil || b.openAIKey == "" {
+				return menu, "", nil
+			}
+			if len(f) > 1 && strings.EqualFold(f[0], "ia") {
+				f = f[1:]
+			}
+			result := b.ziggyReply(ctx, strings.Join(f, " "), now)
+			switch result.Action {
+			case "human":
+				return ziggyHandoff, "human", nil
+			case "answer":
+				return result.Text, rev + " ziggy", nil
+			case "menu":
+				return "", "menu", nil
+			case "policy":
+				if branch.Policy == "" {
+					return ziggyHandoff, "human", nil
+				}
+				return branch.Policy, rev + " ziggy", nil
+			case "availability":
+				day, err := reservationDay(result.Text)
+				if err == nil && reservationBookableDay(day, now) && result.People >= 1 && result.People <= 12 {
+					f = []string{result.Text, strconv.Itoa(result.People)}
 					break
 				}
+				return dayPrompt, rev + " day", nil
+			case "refuse":
+				return "Solo puedo ayudarte con el local y las reservas.", rev + " ziggy", nil
+			default:
+				return ziggyUnavailable, "", nil
+			}
+		case "ai":
+			if b.openAIKey != "" && len(f) > 1 && strings.EqualFold(f[0], "ia") {
 				day, n, ok := b.parseAvailability(ctx, strings.Join(f[1:], " "), now)
 				if ok {
 					f = []string{day, strconv.Itoa(n)}
