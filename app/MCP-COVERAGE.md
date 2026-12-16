@@ -828,3 +828,11 @@ The browser handles arrow keys within each reconciliation group and the
 WhatsApp menu source picker. Assistive technology reads the table headers
 for each cell. These browser steps need no operator handoff. They do not
 change reconciliation decisions, menu settings, admin access or MCP data.
+
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
