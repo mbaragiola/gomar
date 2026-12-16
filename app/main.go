@@ -53,6 +53,8 @@ func main() {
 	enableReservationTableAddProposals := flag.Bool("enable-mcp-reservation-table-add-proposals", false, "allow proposing one table for a disabled reservation venue")
 	enableReservationConfirmProposals := flag.Bool("enable-mcp-reservation-confirm-proposals", false, "allow proposing confirmation of one pending reservation for browser approval")
 	publicationOriginSecretFile := flag.String("reservation-publication-secret-file", "", "serve published reservations through protected HTTPS ingress")
+	mailDomain := flag.String("staff-email-domain", "", "dedicated incoming mail subdomain")
+	mailKey := flag.String("staff-email-key-file", "", "private relay signing key file")
 	var whatsappFiles []string
 	flag.Func("whatsapp-config", "private WhatsApp Business config file per number (repeatable, protected Unix ingress only)", func(path string) error {
 		whatsappFiles = append(whatsappFiles, path)
@@ -136,6 +138,17 @@ func main() {
 	}
 	if len(whatsappFiles) > 0 && (modes != 0 || !unixMode || *publicReservations) {
 		log.Fatal("WhatsApp requires protected Unix serving without direct public reservation routes")
+	}
+	var relayKey string
+	if *mailDomain != "" || *mailKey != "" {
+		if modes != 0 || !unixMode || !menuDomain.MatchString(*mailDomain) || strings.ToLower(*mailDomain) != *mailDomain {
+			log.Fatal("staff mail needs a dedicated domain and protected Unix listener")
+		}
+		var err error
+		relayKey, err = readProviderSecretFile(*mailKey)
+		if err != nil || len(relayKey) < 32 {
+			log.Fatal("invalid staff mail key file")
+		}
 	}
 	var publicationOriginSecret string
 	if *publicationOriginSecretFile != "" {
@@ -253,7 +266,18 @@ func main() {
 		server.BaseContext = ingress.baseContext
 		server.ConnContext = ingress.connContext
 		application.host = *unixAuthority
+		application.mailDomain, application.mailKey = *mailDomain, relayKey
 		handler := application.routes()
+		if relayKey != "" {
+			ordinary := handler
+			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/webhooks/staff-email" {
+					application.staffMail(w, r)
+					return
+				}
+				ordinary.ServeHTTP(w, r)
+			})
+		}
 		if publicationOriginSecret != "" {
 			guest, err := reservationPublicationOrigin(db, publicationOriginSecret, time.Now)
 			if err != nil {
@@ -290,6 +314,7 @@ func main() {
 	defer stopPruning()
 	go application.pruneWikiProposalsLoop(pruneContext)
 	go application.stagedIntakeSweepLoop(pruneContext)
+	go application.sweepInbox(pruneContext)
 	go application.credentialPruneLoop(pruneContext)
 	go application.reservationExpiryLoop(pruneContext)
 	if ingress != nil {

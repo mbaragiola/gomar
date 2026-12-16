@@ -52,9 +52,12 @@ def booking_tools(call, scope, allowed):
     call("gomar_read_knowledge_article", {**scope, "article_id": 2, "outlet_id": 2}, denied=True)
     call("gomar_search_knowledge", {**scope, "entity_id": 2}, denied=True)
     args = {**scope, "date": date}
+    call("gomar_open_staff_inbox", {**scope, "outlet_id": 2}, denied=True)
+    call("gomar_open_staff_inbox", {**scope, "entity_id": 2}, denied=True)
     call("gomar_open_whatsapp_settings", {**scope, "outlet_id": 2}, denied=True)
     call("gomar_open_whatsapp_settings", {**scope, "entity_id": 2}, denied=True)
     if not allowed:
+        call("gomar_open_staff_inbox", scope, denied=True)
         call("gomar_open_whatsapp_settings", scope, denied=True)
         call("gomar_list_reservation_requests", args, denied=True)
         return
@@ -180,3 +183,19 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     wa.get_by_role("button", name="Guardar opciones").click()
     expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
     assert call("gomar_open_whatsapp_settings", scope) == handoff
+
+    inbox = call("gomar_open_staff_inbox", scope)
+    assert inbox == {"handoff_url": "/#inbox/1/1", "pending": 0, "can_manage": True}
+    owner.goto(origin + inbox["handoff_url"])
+    field = owner.get_by_label("Correo de origen")
+    expect(field).to_be_visible()
+    field.fill("qa@example.org")
+    owner.once("dialog", lambda d: d.accept())
+    owner.get_by_role("button", name="Guardar canales").click()
+    expect(owner.get_by_role("button", name="Retirar canales")).to_be_enabled()
+    assert call("gomar_open_staff_inbox", scope) == inbox
+    owner.reload()
+    expect(field).to_have_value("qa@example.org")
+    owner.once("dialog", lambda d: d.accept())
+    owner.get_by_role("button", name="Retirar canales").click()
+    expect(field).to_have_value("")

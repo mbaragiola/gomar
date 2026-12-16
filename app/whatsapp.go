@@ -27,6 +27,7 @@ type whatsappContact struct {
 }
 
 type whatsappConfig struct {
+	StaffOutletUUID                                    string
 	Contacts                                           []whatsappContact
 	BusinessID, PhoneNumberID, Business, Branch, Venue string
 	AppSecret, VerifyToken, AccessToken, ChatKey       string
@@ -68,6 +69,9 @@ func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
 			return nil, errors.New("duplicate WhatsApp number or inconsistent app")
 		}
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
+		if c.StaffOutletUUID != "" {
+			scope = whatsappMenu{branch: c.StaffOutletUUID}
+		}
 		if scopes[scope] {
 			return nil, errors.New("duplicate WhatsApp branch mapping")
 		}
@@ -91,7 +95,8 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 	digits := regexp.MustCompile("^[0-9]{1,24}$")
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || !c.SharedInboxVerified ||
 		!digits.MatchString(c.BusinessID) || !digits.MatchString(c.PhoneNumberID) ||
-		!reservationValidSlug(c.Venue) || !reservationValidSlug(c.Business) || !reservationValidSlug(c.Branch) ||
+		(c.StaffOutletUUID == "" && (!reservationValidSlug(c.Venue) || !reservationValidSlug(c.Business) || !reservationValidSlug(c.Branch))) ||
+		(c.StaffOutletUUID != "" && (canonicalRecordUUID(c.StaffOutletUUID) == "" || c.Venue != "" || c.Branch != "" || c.Business != "" || c.ShareMenuPDF || len(c.Contacts) > 0)) ||
 		!validReservationPublicationSecret(c.ChatKey) || len(c.AppSecret) < 32 || len(c.VerifyToken) < 32 || len(c.AccessToken) < 32 ||
 		c.AppSecret == c.VerifyToken || c.VerifyToken == c.AccessToken || c.VerifyToken == c.ChatKey {
 		return nil, errors.New("invalid WhatsApp config")
@@ -155,7 +160,11 @@ func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		err = b.process(r.Context(), m)
+		if b.cfg.StaffOutletUUID != "" {
+			err = b.processStaff(r.Context(), m)
+		} else if m.MediaID == "" {
+			err = b.process(r.Context(), m)
+		}
 		<-h.workers
 		if err != nil {
 			w.WriteHeader(503)
@@ -197,10 +206,15 @@ func (b *whatsappBot) send(ctx context.Context, to, text string) error {
 // Use the configured HTTPS authority, never an incoming Host header.
 // Bind old links to their original business and branch even if a venue is renamed.
 func (h *whatsappWebhook) configureMenus(a *app) {
+	a.staffNumbers = make(map[string]bool)
 	a.whatsappMenus = make(map[string]whatsappMenu)
 	a.whatsappDefaults = make(map[whatsappMenu]whatsappOptions)
 	for _, bot := range h.numbers {
 		c := bot.cfg
+		if c.StaffOutletUUID != "" {
+			a.staffNumbers[c.StaffOutletUUID] = true
+			continue
+		}
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
 		a.whatsappDefaults[scope] = whatsappOptions{SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		query := "business=" + c.Business + "&branch=" + c.Branch
