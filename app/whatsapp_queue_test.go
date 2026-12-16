@@ -71,12 +71,21 @@ func TestPostgresWhatsAppQueue(t *testing.T) {
 	}
 	post("wamid.start", "3")
 	post("wamid.start", "3")
-	post("wamid.next", "mañana para cuatro")
+	post("wamid.next", "IA mañana para cuatro")
 	var n int
 	if err = db.QueryRow("SELECT count(*) FROM whatsapp_queue").Scan(&n); err != nil || n != 2 || sends.Load() != 0 {
 		t.Fatal(n, err, sends.Load())
 	}
-	// A fresh process can recover the oldest job after a worker lease expires.
+	// A restart must wait for a crashed worker's lease without passing it.
+	if _, err = db.Exec("UPDATE whatsapp_queue SET available=$1 WHERE id=(SELECT min(id) FROM whatsapp_queue)", now.Add(time.Minute).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := b.runQueued(ctx); ok || err != nil {
+		t.Fatal("overtook an active lease", ok, err)
+	}
+	if _, err = db.Exec("UPDATE whatsapp_queue SET available=0"); err != nil {
+		t.Fatal(err)
+	}
 	b, err = loadWhatsAppNumber(db, path)
 	if err != nil {
 		t.Fatal(err)

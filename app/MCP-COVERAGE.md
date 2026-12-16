@@ -826,3 +826,8 @@ The signed WhatsApp status callback runs only at provider ingress.
 Administrators see the same 24-hour delivery counts and last failure time
 in branch settings and through `gomar_open_whatsapp_settings`. The packaged
 journey checks branch separation, other businesses and denied roles.
+
+The signed callback queues inbound guest work. Only Meta can originate
+that workflow. The settings tool returns the same branch delay warning
+as the reservation panel. The packaged journey tests an authorized branch,
+a different business or outlet, and a caller without permission.

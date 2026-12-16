@@ -133,3 +133,23 @@ or provider error details in this table. Only the numeric error code
 reaches the support log for a matched failure. An hourly sweep deletes expired
 rows. An ambiguous response leaves the attempt unknown and blocks a
 second dispatch for that event.
+
+## Processing inbound messages
+
+After checking the signature and number, Gomar commits guest messages to
+PostgreSQL before acknowledging them. Each number has two workers and room
+for 256 pending jobs. A full queue returns 503 so Meta can retry. Staff
+echoes pause the chat immediately, even while a worker waits for AI.
+Other messages run in arrival order within a chat. Workers release the
+database connection before provider calls.
+
+The queue encrypts each message with a key derived from the number's
+ChatKey. Keep this key stable while work remains. Each job expires after
+30 minutes or at the end of the 23-hour reply window, whichever comes
+first. A minute sweep removes expired ciphertext. A stopped worker's
+lease expires after 45 seconds. The delivery record blocks a second send
+after an ambiguous dispatch.
+
+After 30 seconds, branch settings and the packaged MCP settings tool
+show a delay warning. The support log reports oldest age and retry count
+without message content. Check the phone inbox before replying.
