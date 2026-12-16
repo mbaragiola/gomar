@@ -2,7 +2,7 @@
 
 Open **Comprobantes → Facturas y pagos por correo y WhatsApp** for the
 selected outlet. The MCP tool `gomar_open_staff_inbox` opens the same page.
-An administrator chooses an existing member and saves their email address,
+An administrator verifies the identity and contact details with the member, chooses an existing member and saves their email address,
 international phone number or both. Saving replaces the private address and
 clears the phone link. Remove both channels before reassigning a number.
 
@@ -15,7 +15,7 @@ Send a PDF, JPEG or PNG up to 4 MiB. Prefix the subject or caption with
 `[pago]` for a payment receipt. Use a separate message for each kind.
 The inbox accepts up to 100 files per member per branch in seven days.
 It shows the oldest 100 pending files first. Identical bytes count once per
-member and outlet. The server rejects a duplicate under another kind or
+outlet. The inbox flags duplicate files and conflicts between kinds. It rejects repeats
 after removal until cleanup. Save records elsewhere before review.
 Review removes file contents. Access ends after seven days and an hourly
 job removes expired rows. Account for backups separately.
@@ -63,3 +63,17 @@ Run `node examples/staff-email/worker.test.mjs`, the PostgreSQL suite
 `--with-bookings-wiki`. Before live intake, check migration 080, runtime
 table grants, provider delivery, file retrieval and revocation with test
 accounts. The synthetic tests use a fake provider transport.
+
+Suspension blocks new deposits and invalidates pairing. Verify the member
+again before reactivating. Saving rotates the address. Unknown destinations
+and mismatched senders cannot deposit files. Matching email still carries
+no authority. All accepted files wait for signed-in human review. Staff
+attachments trigger no outbound WhatsApp message.
+
+**Leer datos** runs on demand on the host. Install Bubblewrap, util-linux
+(prlimit), Poppler (pdftoppm), Tesseract and its English language data.
+Allow unprivileged user namespaces. The reader sees the first page only
+and looks for Spanish labels followed by a colon. It never executes text
+or sends it to a model. Treat all values as low-confidence suggestions.
+If isolation or reading fails, review the original manually. The app
+does not store extracted text.

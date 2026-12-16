@@ -6,6 +6,7 @@ CREATE TABLE staff_channels (
     email text NOT NULL DEFAULT '',
     alias text NOT NULL UNIQUE,
     phone text NOT NULL DEFAULT '',
+    suspended boolean NOT NULL DEFAULT false,
     linked boolean NOT NULL DEFAULT false,
     challenge bytea,
     expires bigint NOT NULL DEFAULT 0,
@@ -23,12 +24,14 @@ CREATE TABLE staff_inbox (
     member uuid NOT NULL REFERENCES memberships(record_id),
     source text NOT NULL CHECK(source IN ('email','whatsapp')),
     digest bytea NOT NULL,
+    duplicate boolean NOT NULL DEFAULT false,
+    conflict boolean NOT NULL DEFAULT false,
     kind text NOT NULL CHECK(kind IN ('invoice','receipt')),
     mime text NOT NULL CHECK(mime IN ('application/pdf','image/jpeg','image/png')),
     payload bytea CHECK(octet_length(payload) BETWEEN 1 AND 4194304),
     received bigint NOT NULL,
     reviewed_by uuid REFERENCES users(record_id),
     reviewed_at bigint,
-    UNIQUE(outlet,member,digest)
+    UNIQUE(outlet,digest)
 );
 CREATE INDEX staff_inbox_expiry ON staff_inbox(received);

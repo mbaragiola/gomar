@@ -2,8 +2,8 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { download, request } from '../api'
 
-type Member = { revoke_only: boolean, id: string, name: string, phone: string, email: string, self: boolean, linked: boolean, alias?: string }
-type Item = { id: string, source: string, kind: string, mime: string, received: number }
+type Member = { suspended: boolean, revoke_only: boolean, id: string, name: string, phone: string, email: string, self: boolean, linked: boolean, alias?: string }
+type Item = { duplicate: boolean, conflict: boolean, id: string, source: string, kind: string, mime: string, received: number }
 type Inbox = { receipts: boolean, total: number, admin: boolean, review: boolean, email_ready: boolean, whatsapp_ready: boolean, members: Member[], items: Item[] }
 const props = defineProps<{ path: string, open: boolean }>()
 const data = ref<Inbox>()
@@ -15,6 +15,18 @@ const phone = ref('')
 const code = ref('')
 const error = ref('')
 const busy = ref(false)
+const selected = computed(() => data.value?.members.find(m => m.id === member.value))
+const reading = ref<{ id: string, fields: Record<string, string> }>()
+async function read(item: Item) {
+  busy.value = true
+  error.value = ''
+  reading.value = undefined
+  try {
+    const fields = await request<Record<string, string> | null>(`${props.path}/${item.id}?suggestions=1`, { cache: 'no-store' })
+    if (active) reading.value = { id: item.id, fields: fields ?? {} }
+  } catch { error.value = 'No se pudo leer el archivo.' }
+  finally { busy.value = false }
+}
 let active = true
 let timer: number | undefined
 onUnmounted(() => { active = false; window.clearTimeout(timer) })
@@ -28,6 +40,7 @@ function select() {
 async function update(method = 'GET', body?: object) {
   if (busy.value) return
   busy.value = true
+  reading.value = undefined
   error.value = code.value = ''
   window.clearTimeout(timer)
   try {
@@ -56,8 +69,8 @@ function toggle(event: Event) {
   else code.value = ''
 }
 function save(revoke: boolean) {
-  if (window.confirm(revoke ? '¿Retirar los dos canales de esta persona en este local?' : '¿Guardar? Se reemplazará la dirección privada y habrá que volver a vincular WhatsApp.')) {
-    void update('PUT', { member: member.value, phone: phone.value, email: email.value, revoke })
+  if (window.confirm(revoke ? '¿Retirar los dos canales de esta persona en este local?' : '¿Verificaste la identidad, el local y los datos con esta persona? Al confirmar se reemplazará la dirección privada y habrá que volver a vincular WhatsApp.')) {
+    void update('PUT', { member: member.value, phone: phone.value, email: email.value, verified: true, revoke })
   }
 }
 function review(id: string) {
@@ -76,10 +89,11 @@ async function getFile(item: Item) {
     <p v-if="error" role="alert">{{ error }}</p>
     <button class="secondary" :disabled="busy" @click="update()">Actualizar bandeja</button>
     <template v-if="data">
-      <p v-if="!data.email_ready">El reenvío de correos todavía no está conectado.</p>
+      <p v-if="me?.suspended">Tus canales están suspendidos.</p>
+      <p v-else-if="!data.email_ready">El reenvío de correos todavía no está conectado.</p>
       <p v-else-if="me?.alias">Reenviá desde {{ me.email }} a tu dirección privada de este local <code>{{ me.alias }}</code></p>
       <p v-if="!data.whatsapp_ready">WhatsApp del equipo todavía no está conectado.</p>
-      <template v-else-if="me?.phone">
+      <template v-else-if="me?.phone && !me.suspended">
         <p v-if="me.linked">WhatsApp vinculado · {{ me.phone }}</p>
         <button v-else class="secondary" :disabled="busy" @click="update('POST', { action: 'pair' })">Vincular mi WhatsApp</button>
         <p v-if="code">Enviá desde {{ me.phone }} al WhatsApp del equipo en los próximos 10 minutos <code>vincular {{ code }}</code></p>
@@ -92,7 +106,8 @@ async function getFile(item: Item) {
         </select></label>
         <label>Correo de origen<input v-model.trim="email" type="email" maxlength="254" :disabled="busy" /></label>
         <label>WhatsApp con código de país<input v-model.trim="phone" type="tel" placeholder="+54 9 …" :disabled="busy" /></label>
-        <button class="primary" :disabled="busy || revokeOnly || !member || !(phone || email)">Guardar canales</button>
+        <button class="primary" :disabled="busy || revokeOnly || !member || !(phone || email)">{{ selected?.suspended ? 'Verificar y reactivar' : 'Guardar canales' }}</button>
+        <button v-if="selected && !selected.suspended && (selected.email || selected.phone)" type="button" class="secondary" :disabled="busy" @click="update('PUT', { member, suspend: true })">Suspender canales</button>
         <button type="button" class="secondary" :disabled="busy || !member" @click="save(true)">Retirar canales</button>
       </form>
       <h3>Pendientes de revisión · {{ data.total }}</h3>
@@ -100,6 +115,15 @@ async function getFile(item: Item) {
       <p>Verificá el origen y los importes. Los archivos se retiran a los 7 días. La revisión no registra compras ni pagos.</p>
       <div v-for="item in data.items" :key="item.id" class="entry">
         <span>{{ item.kind === 'invoice' ? 'Factura' : 'Comprobante de pago' }} · {{ item.source === 'email' ? 'Correo sin verificar' : 'WhatsApp' }} · {{ new Date(item.received * 1000).toLocaleString('es-AR') }}</span>
+        <strong v-if="item.conflict">Duplicado con conflicto entre factura y pago. Verificá el tipo.</strong>
+        <span v-else-if="item.duplicate">Archivo duplicado</span>
+        <button class="secondary" :disabled="busy" @click="read(item)">Leer datos</button>
+        <div v-if="reading?.id === item.id">
+          <p>Primera página · {{ Object.keys(reading.fields).length ? 'Confianza baja. Compará los datos con el original.' : 'Sin datos reconocidos. Revisá el original.' }}</p>
+          <p>Proveedor sugerido · {{ reading.fields.proveedor || 'Sin identificar' }}</p>
+          <p>Fecha · {{ reading.fields.fecha || 'Sin identificar' }} · Vencimiento · {{ reading.fields.vencimiento || 'Sin identificar' }}</p>
+          <p>Total · {{ reading.fields.total || 'Sin identificar' }} · Impuestos · {{ reading.fields.impuestos || 'Sin identificar' }}</p>
+        </div>
         <button class="secondary" @click="getFile(item)">Descargar</button>
         <button v-if="data.review" class="secondary" :disabled="busy" @click="review(item.id)">Marcar revisado y retirar</button>
       </div>

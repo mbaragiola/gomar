@@ -21,6 +21,7 @@ const inboxBase = "/api/v1/entities/{entity}/outlets/{outlet}/staff-inbox"
 const inboxTTL = 7 * 24 * time.Hour
 
 type inboxMember struct {
+	Suspended  bool   `json:"suspended"`
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Email      string `json:"email"`
@@ -31,11 +32,13 @@ type inboxMember struct {
 	Self       bool   `json:"self"`
 }
 type inboxItem struct {
-	ID       string `json:"id"`
-	Source   string `json:"source"`
-	Kind     string `json:"kind"`
-	MIME     string `json:"mime"`
-	Received int64  `json:"received"`
+	Duplicate bool   `json:"duplicate"`
+	Conflict  bool   `json:"conflict"`
+	ID        string `json:"id"`
+	Source    string `json:"source"`
+	Kind      string `json:"kind"`
+	MIME      string `json:"mime"`
+	Received  int64  `json:"received"`
 }
 
 func inboxPermission(role, kind string) bool {
@@ -73,7 +76,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err != nil {
 		return 0, nil, err
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT m.record_id,coalesce(c.handle,u.username),coalesce(s.email,''),coalesce(s.phone,''),coalesce(s.linked,false),
+	rows, err := tx.QueryContext(r.Context(), `SELECT m.record_id,coalesce(c.handle,u.username),coalesce(s.email,''),coalesce(s.phone,''),coalesce(s.linked,false),coalesce(s.suspended,false),
  CASE WHEN m.id=$2 THEN coalesce(s.alias,'') ELSE '' END,m.id=$2,
  NOT (m.active AND u.active AND NOT u.superuser AND NOT u.staff
  AND (c.user_id IS NULL OR c.status='active' AND c.entity_id=o.entity_id)
@@ -91,7 +94,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	members := []inboxMember{}
 	for rows.Next() {
 		var v inboxMember
-		if err = rows.Scan(&v.ID, &v.Name, &v.Email, &v.Phone, &v.Linked, &v.Alias, &v.Self, &v.RevokeOnly); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.Email, &v.Phone, &v.Linked, &v.Suspended, &v.Alias, &v.Self, &v.RevokeOnly); err != nil {
 			return 0, nil, err
 		}
 		if v.Alias != "" && v.Email != "" && a.mailDomain != "" {
@@ -105,7 +108,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 		return 0, nil, err
 	}
 	var total int
-	files, err := tx.QueryContext(r.Context(), "SELECT i.id,i.source,i.kind,i.mime,i.received,count(*) OVER()"+inboxFrom+" ORDER BY i.received,i.id LIMIT 100", inboxParams(outlet, m)...)
+	files, err := tx.QueryContext(r.Context(), "SELECT i.id,i.source,i.kind,i.mime,i.received,i.duplicate,i.conflict,count(*) OVER()"+inboxFrom+" ORDER BY i.received,i.id LIMIT 100", inboxParams(outlet, m)...)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -113,7 +116,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	items := []inboxItem{}
 	for files.Next() {
 		var item inboxItem
-		if err = files.Scan(&item.ID, &item.Source, &item.Kind, &item.MIME, &item.Received, &total); err != nil {
+		if err = files.Scan(&item.ID, &item.Source, &item.Kind, &item.MIME, &item.Received, &item.Duplicate, &item.Conflict, &total); err != nil {
 			return 0, nil, err
 		}
 		items = append(items, item)
@@ -134,8 +137,8 @@ func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (
 		return 0, nil, err
 	}
 	var in struct {
-		Member, Phone, Email string
-		Revoke               bool
+		Member, Phone, Email      string
+		Revoke, Suspend, Verified bool
 	}
 	if decodeJSON(body, &in) != nil || canonicalRecordUUID(in.Member) == "" {
 		return 0, nil, badInput
@@ -146,6 +149,13 @@ func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (
 	if in.Revoke {
 		_, err = tx.Exec("DELETE FROM staff_channels WHERE member=$1 AND outlet=(SELECT record_id FROM outlets WHERE id=$2)", in.Member, outlet)
 		return 200, true, err
+	}
+	if in.Suspend {
+		_, err = tx.Exec(`UPDATE staff_channels SET suspended=true,linked=false,challenge=NULL,expires=0,changed_by=(SELECT record_id FROM users WHERE id=$3),changed_at=$4 WHERE member=$1 AND outlet=(SELECT record_id FROM outlets WHERE id=$2)`, in.Member, outlet, m.userID, time.Now().Unix())
+		return 200, true, err
+	}
+	if !in.Verified {
+		return 0, nil, badInput
 	}
 	var oid, actor string
 	err = tx.QueryRow(`SELECT o.record_id,u.record_id FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
@@ -182,7 +192,7 @@ func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (
 	now := time.Now()
 	_, err = tx.Exec(`INSERT INTO staff_channels(id,member,outlet,email,alias,phone,changed_by,changed_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8)
- ON CONFLICT(member,outlet) DO UPDATE SET id=excluded.id,email=excluded.email,alias=excluded.alias,phone=excluded.phone,linked=false,challenge=null,expires=0,changed_by=excluded.changed_by,changed_at=excluded.changed_at`, newRecordUUIDv7(now), in.Member, oid, in.Email, hex.EncodeToString(alias[:]), in.Phone, actor, now.Unix())
+ ON CONFLICT(member,outlet) DO UPDATE SET id=excluded.id,email=excluded.email,alias=excluded.alias,phone=excluded.phone,suspended=false,linked=false,challenge=null,expires=0,changed_by=excluded.changed_by,changed_at=excluded.changed_at`, newRecordUUIDv7(now), in.Member, oid, in.Email, hex.EncodeToString(alias[:]), in.Phone, actor, now.Unix())
 	if err != nil {
 		return 0, nil, problem{409, "No se pudo vincular. Verificá que el número y el correo no estén asignados a otra persona."}
 	}
@@ -213,7 +223,7 @@ func inboxAction(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (
 		rand.Read(code[:])
 		text := hex.EncodeToString(code[:])
 		sum := sha256.Sum256([]byte(text))
-		res, e := tx.Exec(`UPDATE staff_channels s SET challenge=$3,expires=$4 FROM outlet_grants g WHERE g.outlet_id=$1 AND g.membership_id=$2 AND s.outlet=g.outlet_record_id AND s.member=g.membership_record_id AND phone<>'' AND NOT linked`, outlet, m.id, sum[:], time.Now().Add(10*time.Minute).Unix())
+		res, e := tx.Exec(`UPDATE staff_channels s SET challenge=$3,expires=$4 FROM outlet_grants g WHERE g.outlet_id=$1 AND g.membership_id=$2 AND s.outlet=g.outlet_record_id AND s.member=g.membership_record_id AND phone<>'' AND NOT suspended AND NOT linked`, outlet, m.id, sum[:], time.Now().Add(10*time.Minute).Unix())
 		if e != nil {
 			return 0, nil, e
 		}
@@ -259,7 +269,8 @@ func (a *app) inboxDownload(w http.ResponseWriter, r *http.Request, u user) erro
 		return missingIntake
 	}
 	var data []byte
-	err = tx.QueryRow("SELECT i.payload"+inboxFrom+" AND i.id=$6", append(inboxParams(outlet, m), id)...).Scan(&data)
+	var mime string
+	err = tx.QueryRow("SELECT i.mime,i.payload"+inboxFrom+" AND i.id=$6", append(inboxParams(outlet, m), id)...).Scan(&mime, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return missingIntake
 	}
@@ -267,6 +278,16 @@ func (a *app) inboxDownload(w http.ResponseWriter, r *http.Request, u user) erro
 		return err
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
+	if r.URL.Query().Get("suggestions") == "1" {
+		tx.Rollback()
+		release, e := admitRequestWork(w, &a.privateImageWork, privateImageConcurrency)
+		if e != nil {
+			return e
+		}
+		defer release()
+		jsonResponse(w, 200, staffRead(r.Context(), staffFile{mime, data}))
+		return nil
+	}
 	w.Header().Set("Content-Disposition", "attachment")
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

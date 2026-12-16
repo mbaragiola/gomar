@@ -53,22 +53,16 @@ func (b *whatsappBot) processStaff(ctx context.Context, m publicwhatsapp.Message
 			kind = "receipt"
 		}
 		if !inboxPermission(s.Role, kind) {
-			return b.send(ctx, m.Guest, "Tu rol no permite enviar comprobantes de pago.")
+			return nil
 		}
 		f, err := b.staffMedia(ctx, m.MediaID, m.MIME)
 		if err == nil {
 			err = storeStaffFiles(ctx, b.db, s, "whatsapp", kind, []staffFile{f})
 		}
-		if errors.Is(err, forbiddenRole) {
+		if errors.Is(err, forbiddenRole) || errors.Is(err, errStaffFile) {
 			return nil
 		}
-		if errors.Is(err, errStaffFile) {
-			return b.send(ctx, m.Guest, "No se pudo recibir. Verificá si ya lo enviaste, el formato, el tamaño y el límite de envíos.")
-		}
-		if err != nil {
-			return err
-		}
-		return b.send(ctx, m.Guest, "Archivo recibido para revisión. No se registraron compras ni pagos.")
+		return err
 	}
 	if strings.HasPrefix(text, "vincular ") {
 		return nil

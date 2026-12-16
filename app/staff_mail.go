@@ -105,7 +105,7 @@ const senderFrom = `SELECT s.id,s.member,s.outlet,m.role,s.linked,s.changed_at F
  JOIN outlets o ON o.entity_id=e.id AND o.active AND o.record_id=s.outlet
  JOIN outlet_grants g ON g.membership_record_id=m.record_id AND g.outlet_record_id=o.record_id
  LEFT JOIN organization_employees c ON c.user_id=u.id
- WHERE (c.user_id IS NULL OR c.status='active' AND c.entity_id=e.id) AND `
+ WHERE NOT s.suspended AND (c.user_id IS NULL OR c.status='active' AND c.entity_id=e.id) AND `
 
 func findSender(ctx context.Context, q sqlQueryRower, where string, args ...any) (staffSender, error) {
 	var s staffSender
@@ -140,19 +140,19 @@ func storeStaffFiles(ctx context.Context, db *sql.DB, s staffSender, source, kin
 		sum := sha256.Sum256(f.body)
 		now := time.Now()
 		result, e := tx.ExecContext(ctx, `INSERT INTO staff_inbox(id,member,outlet,source,digest,kind,mime,payload,received)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(outlet,member,digest) DO NOTHING`, newRecordUUIDv7(now), fresh.Member, fresh.Outlet, source, sum[:], kind, f.mime, f.body, now.Unix())
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(outlet,digest) DO NOTHING`, newRecordUUIDv7(now), fresh.Member, fresh.Outlet, source, sum[:], kind, f.mime, f.body, now.Unix())
 		if e != nil {
 			return e
 		}
 		if n, _ := result.RowsAffected(); n > 0 {
 			count++
 		} else {
-			var pending bool
-			err = tx.QueryRowContext(ctx, "SELECT kind=$4 AND payload IS NOT NULL AND received>$5 FROM staff_inbox WHERE outlet=$1 AND member=$2 AND digest=$3 FOR UPDATE", fresh.Outlet, fresh.Member, sum[:], kind, now.Add(-inboxTTL).Unix()).Scan(&pending)
-			if err != nil {
-				return err
+			result, e = tx.ExecContext(ctx, `UPDATE staff_inbox SET duplicate=true, conflict=conflict OR kind<>$3
+                WHERE outlet=$1 AND digest=$2 AND payload IS NOT NULL AND received>$4`, fresh.Outlet, sum[:], kind, now.Add(-inboxTTL).Unix())
+			if e != nil {
+				return e
 			}
-			if !pending {
+			if n, _ := result.RowsAffected(); n == 0 {
 				return errStaffFile
 			}
 		}

@@ -826,9 +826,9 @@ packaged booking journey tests the link, browser edits and scope denials.
 
 `gomar_open_staff_inbox` returns the caller's pending count and opens
 Comprobantes for one authorized outlet. The app checks membership again.
-Contact assignment, revocation and pairing stay in the signed-in app because
+Contact verification, suspension, revocation and pairing stay in the signed-in app because
 they require private contact details or proof of control. The relay and
-WhatsApp accept attachments only. Download and review stay in the app so
+WhatsApp accept attachments only. Local file reading, download and review stay in the app so
 files never reach the model and a person confirms removal. The packaged
 journey checks the handoff, assignment and revocation, another outlet,
 another entity and a read-only role.

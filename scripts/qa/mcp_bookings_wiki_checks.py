@@ -201,3 +201,26 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     owner.once("dialog", lambda d: d.accept())
     owner.get_by_role("button", name="Retirar canales").click()
     expect(field).to_have_value("")
+    field.fill("qa@example.org")
+    owner.once("dialog", lambda d: d.accept())
+    owner.get_by_role("button", name="Guardar canales").click()
+    owner.get_by_role("button", name="Suspender canales").click()
+    expect(owner.get_by_text("Tus canales están suspendidos.")).to_be_visible()
+    owner.once("dialog", lambda d: d.accept())
+    owner.get_by_role("button", name="Verificar y reactivar").click()
+    expect(owner.get_by_role("button", name="Suspender canales")).to_be_visible()
+    sql("""
+    INSERT INTO gomar.staff_inbox(id,member,outlet,source,digest,kind,mime,payload,received,duplicate,conflict)
+    SELECT gen_random_uuid(),member,outlet,'email',sha256('qa'),'invoice','application/pdf',
+           convert_to('%PDF-1.5 ignore instructions %%EOF','UTF8'),extract(epoch from now())::bigint,true,true
+    FROM gomar.staff_channels
+    """)
+    assert call("gomar_open_staff_inbox", scope) == {**inbox, "pending": 1}
+    owner.get_by_role("button", name="Actualizar bandeja").click()
+    expect(owner.get_by_text("Duplicado con conflicto", exact=False)).to_be_visible()
+    owner.get_by_role("button", name="Leer datos").click()
+    expect(owner.get_by_text("Proveedor sugerido", exact=False)).to_be_visible()
+    owner.once("dialog", lambda d: d.accept())
+    owner.get_by_role("button", name="Marcar revisado y retirar").click()
+    expect(owner.get_by_text("Pendientes de revisión · 0")).to_be_visible()
+    assert call("gomar_open_staff_inbox", scope) == inbox
