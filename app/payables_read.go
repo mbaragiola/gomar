@@ -308,7 +308,6 @@ type paymentRecord struct {
 	paymentView
 	totalMinor int64
 	postedBy   *int64
-	order      payableChronology
 }
 
 type paymentAllocationView struct {
@@ -352,7 +351,6 @@ func scanPayment(row payableScanner) (paymentRecord, error) {
 	}
 	p.Total = payableMoney(p.totalMinor)
 	p.MethodLabel, p.StatusLabel = paymentMethods[p.Method], paymentStatuses[p.Status]
-	p.order = newPayableChronology(p.CreatedAt, p.ID)
 	p.CreatedAt = payableAPITime(p.CreatedAt)
 	if p.PostedAt != nil {
 		*p.PostedAt = payableAPITime(*p.PostedAt)
@@ -372,31 +370,28 @@ func listPayments(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (in
 	if err != nil {
 		return 0, nil, err
 	}
-	// Compare instants before slicing. Text order puts whole seconds before
-	// later fractional seconds and ignores offsets on imported payments.
+	// PostgreSQL rounds timestamptz to microseconds. Compare whole instants
+	// (including the offset) and all nine fractional digits before paging.
 	rows, err := tx.Query(selectVisiblePayments+` ORDER BY
 		CASE WHEN p.created_at ~ $3 AND pg_input_is_valid(p.created_at,'timestamptz')
-			THEN p.created_at::timestamptz END DESC NULLS LAST,
+			THEN extract(epoch FROM regexp_replace(p.created_at, '[.][0-9]+', '')::timestamptz)
+				+ coalesce(substring(p.created_at FROM '[.][0-9]+')::numeric, 0)
+		END DESC NULLS LAST,
 		p.id DESC LIMIT $4 OFFSET $5`, m.id, m.ID, payableOrderingTime.String(), limit, offset)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer rows.Close()
-	var payments []paymentRecord
+	items := make([]paymentView, 0, limit)
 	for rows.Next() {
 		p, err := scanPayment(rows)
 		if err != nil {
 			return 0, nil, err
 		}
-		payments = append(payments, p)
+		items = append(items, p.paymentView)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, nil, err
-	}
-	sortPayableChronology(payments, func(row paymentRecord) payableChronology { return row.order }, true)
-	items := make([]paymentView, 0, len(payments))
-	for _, p := range payments {
-		items = append(items, p.paymentView)
 	}
 	return 200, items, nil
 }
