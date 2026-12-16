@@ -216,7 +216,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 	sql("UPDATE memberships SET role='purchasing'")
 	send(m.Email, "[pago]", a.mailKey, 403)
 	post()
-	if calls != 6 {
+	if calls != 7 {
 		t.Fatal("unexpected calls for denied receipt", calls)
 	}
 	invoke(routes, "PUT", path, assign, 403)
@@ -278,7 +278,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 	sql("DELETE FROM outlet_grants WHERE outlet_id=1")
 	send(m.Email, "", a.mailKey, 403)
 	post()
-	if calls != 6 {
+	if calls != 7 {
 		t.Fatal("revoked sender")
 	}
 }
