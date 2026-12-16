@@ -1,6 +1,7 @@
 """One synthetic database + private-file rehearsal. Run via qa-postgres.sh."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import errno
 import hashlib
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
@@ -12,11 +13,13 @@ import re
 import secrets
 import select
 import shutil
+import socket
 import stat
 import struct
 import subprocess
 import sys
 import time
+from urllib.parse import urlencode
 import zlib
 
 ROOT = Path("/fixture")
@@ -323,14 +326,66 @@ def describe(document_id, attachment_id, payment_id):
     ]
 
 
+def protected_recovery(fixture, db, state, user, password):
+    """Act as the local same-UID side of the HTTPS proxy, without public ingress."""
+    path = ROOT / (db + ".sock")
+    host = "gomar.example.test"
+    cookies = SimpleCookie()
+
+    def request(method, route, status, body=None):
+        headers = {"Host": host, "X-Forwarded-Proto": "https",
+                   "Cookie": "; ".join(f"{k}={v.value}" for k, v in cookies.items())}
+        if body:
+            headers.update({"Origin": "https://" + host, "Content-Type": "application/x-www-form-urlencoded"})
+        client = HTTPConnection(host, timeout=4)
+        with socket.socket(socket.AF_UNIX) as upstream:
+            upstream.settimeout(4)
+            upstream.connect(str(path))
+            client.sock = upstream
+            client.request(method, route, body, headers)
+            response = client.getresponse()
+            response.read()
+            require(response.status == status, f"unexpected protected response for {route}: {response.status}")
+            for value in response.headers.get_all("Set-Cookie", []):
+                cookies.load(value)
+            client.close()
+
+    with subprocess.Popen([BINARY, "-state", state, "-listen-unix", path, "-unix-https-authority", host,
+                           "-enable-admin-recovery-realm"], env=fixture.app_env(db), text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as server:
+        try:
+            require(select.select([server.stdout], [], [], 8)[0] and server.stdout.readline().strip() == f"unix://{path}",
+                    "protected listener did not start")
+            request("GET", "/healthz", 200)
+            request("GET", "/alta", 404)
+            request("GET", "/admin/login/", 200)
+            request("POST", "/admin/login/", 302, urlencode({
+                "username": user, "password": password, "csrfmiddlewaretoken": cookies["__Secure-gomar_admin_csrf"].value,
+            }))
+            session = cookies["__Secure-gomar_admin"]
+            require(session["secure"] and session["httponly"] and session["path"] == "/admin/",
+                    "unexpected recovery cookie scope")
+            request("GET", "/admin/", 200)
+            request("GET", "/api/v1/auth/me", 401)
+        finally:
+            server.terminate()
+            server.wait(timeout=22)
+    require(server.returncode == 0, "protected server did not drain")
+    with socket.socket(socket.AF_UNIX) as upstream:
+        require(upstream.connect_ex(str(path)) in (errno.ENOENT, errno.ECONNREFUSED), "listener still accepts connections")
+
+
 def stage_source(fixture, commit, tree):
     PAIR.mkdir(mode=0o700)
     password = secrets.token_urlsafe(24)
     env = fixture.app_env(SOURCE_DB)
     fixture.createdb(SOURCE_DB)
+    started = time.monotonic()
     fixture.run(BINARY, "-state", SOURCE_STATE, "-init", env=env)
+    init_seconds = round(time.monotonic() - started, 3)
     for account in (OWNER, OUTSIDER):
         fixture.run(BINARY, "-state", SOURCE_STATE, "-create-admin", account, env=env, input=password + "\n")
+    protected_recovery(fixture, SOURCE_DB, SOURCE_STATE, OWNER, password)
     fixture.psql(SOURCE_DB, SEED)
 
     with fixture.app(SOURCE_DB, SOURCE_STATE) as port:
@@ -391,7 +446,7 @@ def stage_source(fixture, commit, tree):
     later_digest = fixture.dump(PAIR / "later.dump")
     (PAIR / "seal.json").write_text(json.dumps({
         "commit": commit, "tree": tree, "binary": binary_sha(), "migrations": migrations,
-        "checkpoint_utc": checkpoint,
+        "checkpoint_utc": checkpoint, "clean_init_seconds": init_seconds,
         "quiesce_to_snapshot_verification_seconds": round(snapshot_verified - cutoff, 3),
         "private_file_staging_seconds": round(files_staged - snapshot_verified, 3),
         "rows": rows, "files": source_inventory, "dump": digest, "later_dump": later_digest,
@@ -446,6 +501,14 @@ def prove(fixture, commit, tree):
                          ("linked", "missing or unsafe file"), ("mode", "unsafe file")):
         reject(reason, lambda: verified(NEGATIVE_DB, ROOT / case, no_start))
 
+    # Exercise recovery on a separate writable copy. Keep the final proof read-only.
+    recovery_state = ROOT / "recovery-state"
+    shutil.copytree(PAIR / "state", recovery_state)
+    password = secrets.token_urlsafe(24)
+    fixture.run(BINARY, "-state", recovery_state, "-create-admin", "qa-recovery",
+                env=fixture.app_env(NEGATIVE_DB), input=password + "\n")
+    protected_recovery(fixture, NEGATIVE_DB, recovery_state, "qa-recovery", password)
+
     # Files were staged separately. Time this import through the verified
     # downloads on their read-only mount, excluding the negative cases.
     import_start = time.monotonic()
@@ -475,7 +538,7 @@ def prove(fixture, commit, tree):
     first, both = verified(RESTORED_DB, state, serve)
     return {
         "schema": 1, "kind": "isolated_private_restore_rehearsal", "commit": commit, "source_tree": tree,
-        "checkpoint_utc": seal["checkpoint_utc"],
+        "checkpoint_utc": seal["checkpoint_utc"], "clean_init_seconds": seal["clean_init_seconds"],
         "last_recovered_write": {"kind": "synthetic_payment_receipt", "utc": seal["rows"][1]["written_at"]},
         "quiesce_to_snapshot_verification_seconds": seal["quiesce_to_snapshot_verification_seconds"],
         "private_file_staging_seconds": seal["private_file_staging_seconds"],
@@ -484,6 +547,7 @@ def prove(fixture, commit, tree):
             "both_verified_downloads_seconds": round(both, 3),
         },
         "checks": [
+            "protected_readiness_recovery_isolation_signup_absence_and_drain_before_and_after_restore",
             "exact_document_and_payment_receipt_bytes_and_headers",
             "unauthenticated_and_other_outlet_denied_without_file",
             "post_checkpoint_attachment_absent",
