@@ -119,7 +119,7 @@ func TestPostgresWhatsAppConnection(t *testing.T) {
 	guest = "111222332"
 	b.cfg.ConnectionOffline = true
 	post("lost", "hola", false)
-	if sends != 1 || read().State != "Necesita atención" {
+	if sends != 1 || read().State != "Necesita atención" || read().Action != "pause" {
 		t.Fatal(read())
 	}
 	b.cfg.ConnectionOffline = false
@@ -127,8 +127,15 @@ func TestPostgresWhatsAppConnection(t *testing.T) {
 	if sends != 2 {
 		t.Fatal("recovery", sends)
 	}
+	b.cfg.ConnectionOffline = true
+	h.configureMenus(a)
 	if v, err = change("1", "pause", ""); err != nil || v.State != "Pausado" {
 		t.Fatal(v, err)
+	}
+	b.cfg.ConnectionOffline = false
+	h.configureMenus(a)
+	if read().State != "Pausado" || read().Action != "test" {
+		t.Fatal("outage pause did not survive recovery", read())
 	}
 	post("paused", "hola", false)
 	if sends != 2 {

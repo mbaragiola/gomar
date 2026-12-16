@@ -56,6 +56,8 @@ func readConnection(ctx context.Context, q sqlQueryRower, outlet int64, n connec
 		v.Code = ""
 	}
 	switch {
+	case v.phase == "pause" && (n.offline || !n.notice || len(n.binding) == 0):
+		set("Pausado", "Equipo técnico · Revisá la conexión antes de repetir la prueba.", "")
 	case !ready:
 		set("Falta configurar reservas", "Administración · Publicá el local con mesas y horarios disponibles.", "")
 	case v.phase == "pause" && !n.offline && n.notice && len(n.binding) > 0:
@@ -88,6 +90,9 @@ func readConnection(ctx context.Context, q sqlQueryRower, outlet int64, n connec
 	default:
 		set("Probá una conversación", "Administración · Prueba completa. Aprobá la activación para recibir consultas.", "active")
 	}
+	if v.phase == "active" {
+		v.Action = "pause"
+	}
 	return v, nil
 }
 
@@ -116,7 +121,7 @@ func (a *app) connection(r *http.Request, tx *sql.Tx, m entityMembership, body [
 	}
 	if r.Method == "PUT" {
 		var in struct{ Action, Code string }
-		if decodeJSON(body, &in) != nil || in.Action == "" || (in.Action != v.Action && !(in.Action == "pause" && v.phase == "active")) || (in.Action == "active" && in.Code != v.Code) {
+		if decodeJSON(body, &in) != nil || in.Action == "" || in.Action != v.Action || (in.Action == "active" && in.Code != v.Code) {
 			return 0, nil, badInput
 		}
 		code := ""
