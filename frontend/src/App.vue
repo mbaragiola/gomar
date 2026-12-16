@@ -296,7 +296,6 @@ const viewNames: Record<StaffPanel, string> = {
 }
 
 const pageTitle = computed(() => {
-  if (publicVenue) return 'Reservas'
   if (loading.value) return 'Cargando'
   if (pendingSignOut.value) return 'Sesión bloqueada'
   if (workspaceEntry.value === 'invalid' || workspaceDenied.value) return 'Local no disponible'

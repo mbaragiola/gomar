@@ -33,6 +33,7 @@ async function run() {
     for (const [route, name] of [['/', 'App'], ['/alta', 'NativeSignup'], ['/reservas/centro', 'PublicReservations'], ['/pos', 'PosRoute']]) {
       await page.goto(origin + route)
       await page.locator('main').waitFor()
+      if (name === 'PublicReservations') assert.match(await page.title(), / · Reservas$/)
       const scripts = await page.evaluate(() => performance.getEntriesByType('resource')
         .map(entry => new URL(entry.name).pathname).filter(file => file.endsWith('.js')))
       const routes = scripts.filter(file => /chunk-(App|PosRoute|NativeSignup|PublicReservations|ReconciliationCloseHandoff|PayableEligibilityHandoff)-/.test(file))
