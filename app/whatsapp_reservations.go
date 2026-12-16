@@ -24,132 +24,169 @@ const welcome = "¡Hola! Soy el asistente de reservas. Respondé con un número.
 const dayPrompt = "¿Para cuándo?\n1 · Hoy\n2 · Mañana\n3 · Otra fecha"
 const sizePrompt = "¿Cuántas personas son? Escribí un número del 1 al 12."
 
+func (b *whatsappBot) releaseEventClaim(event []byte) {
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _ = b.db.ExecContext(cleanupCtx, "DELETE FROM whatsapp_events WHERE event_key=$1", event)
+}
+
 func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) error {
 	now := b.now()
 	cutoff := now.Add(-24 * time.Hour).Unix()
+	sent := m.Sent.Unix()
 	chat, event := b.digest("chat", m.Guest), b.digest("event", m.ID)
 	unlock := b.lockChat(hex.EncodeToString(chat))
 	defer unlock()
 
-	// Phase 1: short read-only dedup and chat state lookup; releases DB connection before any HTTP call.
-	var seen int
-	err := b.db.QueryRowContext(ctx, "SELECT 1 FROM whatsapp_events WHERE event_key=$1 AND sent_at>=$2", event, cutoff).Scan(&seen)
-	if err == nil {
+	text := strings.TrimSpace(m.Text)
+	handoff := text == "0" || askPerson.MatchString(text) || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
+	isResume := strings.EqualFold(text, "bot")
+
+	// Phase 1: Atomically claim event_key across all instances in PostgreSQL, prune expired rows,
+	// and read (or fast-path commit) whatsapp_chats before any external HTTP call.
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_events WHERE sent_at<$1", cutoff); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE last_message<$1", cutoff); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO whatsapp_events(event_key,sent_at) VALUES($1,$2) ON CONFLICT DO NOTHING", event, sent)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key) VALUES($1) ON CONFLICT DO NOTHING", chat); err != nil {
 		return err
 	}
 	var human bool
 	var last, resumed int64
 	var selection string
-	err = b.db.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 AND last_message>=$2", chat, cutoff).
-		Scan(&human, &last, &resumed, &selection)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err = tx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).
+		Scan(&human, &last, &resumed, &selection); err != nil {
 		return err
 	}
 
-	commitState := func(updateChat bool) error {
-		tx, err := b.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_events WHERE sent_at<$1", cutoff); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE last_message<$1", cutoff); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, "INSERT INTO whatsapp_events VALUES($1,$2) ON CONFLICT DO NOTHING", event, m.Sent.Unix())
-		if err != nil {
-			return err
-		}
-		if n, _ := result.RowsAffected(); n == 0 {
-			return nil
-		}
-		if !updateChat {
-			if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key) VALUES($1) ON CONFLICT DO NOTHING", chat); err != nil {
-				return err
-			}
-			return tx.Commit()
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO whatsapp_chats(chat_key,human,last_message,selection,resumed_at)
-			VALUES($1,$2,$3,$4,$5)
-			ON CONFLICT(chat_key) DO UPDATE
-			SET human=EXCLUDED.human,last_message=EXCLUDED.last_message,selection=EXCLUDED.selection,resumed_at=EXCLUDED.resumed_at`,
-			chat, human, max(last, m.Sent.Unix()), selection, resumed); err != nil {
+	var reply string
+	switch {
+	case sent < resumed || (sent < last && !m.Staff && !handoff):
+		return tx.Commit()
+	case m.Staff:
+		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
 			return err
 		}
 		return tx.Commit()
+	case human && !isResume:
+		// Staff already receive this thread. Never parse a booking in human mode.
+		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET last_message=$2 WHERE chat_key=$1", chat, max(last, sent)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	case handoff:
+		// Persist the pause even if Meta times out receiving the acknowledgement.
+		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		return b.send(ctx, m.Guest, "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot.")
+	}
+	// Automated flow: commit the DB-level event claim now and release the DB connection
+	// before running OpenAI/Ziggy/reservation lookups and Meta delivery.
+	if err = tx.Commit(); err != nil {
+		return err
 	}
 
-	// Phase 2: decision logic and external HTTP calls (OpenAI/Ziggy) with no open DB transaction.
-	text := strings.TrimSpace(m.Text)
-	var reply string
-	handoff := text == "0" || askPerson.MatchString(text) || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
-	// A delayed handoff still pauses automation unless the guest has since resumed.
-	sent := m.Sent.Unix()
-	switch {
-	case sent < resumed || (sent < last && !m.Staff && !handoff):
-		return commitState(false)
-	case m.Staff:
+	// Phase 2: Lock-free automated reply generation (OpenAI/Ziggy HTTP + standalone DB queries).
+	if isResume {
+		resumed = sent
+	}
+	human = false
+	if last == 0 || sent-last > 1800 {
+		selection = ""
+		if b.ziggy != nil {
+			text = "menú"
+		}
+	}
+	reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
+	if err != nil {
+		b.releaseEventClaim(event)
+		return err
+	}
+	requestedMenu := selection == "menu"
+	if requestedMenu {
+		selection = ""
+		reply = "La carta no está disponible por acá. Podés pedírsela al equipo."
+	}
+	if selection == "human" {
 		human = true
 		selection = ""
-	case human && !strings.EqualFold(text, "bot"):
-	// Staff already receive this thread. Never parse a booking in human mode.
-	case handoff:
-		human = true
-		selection = ""
-		reply = "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot."
-	default:
-		if strings.EqualFold(text, "bot") {
-			resumed = sent
+	} else if !strings.Contains(reply, welcome) {
+		reply += "\nMenú · Volver al inicio"
+	}
+	if !human {
+		reply += staffHint
+	}
+	if b.menuURL != "" && (requestedMenu || strings.Contains(reply, welcome)) {
+		c := b.cfg
+		var link string
+		err = b.db.QueryRowContext(ctx, `SELECT coalesce(nullif(w.menu_url,''),CASE WHEN length(m.body) BETWEEN 16 AND 4194304 THEN $5::text ELSE '' END)`+whatsappMenuFrom, c.Business, c.Branch, c.Venue, c.ShareMenuPDF, b.menuURL).Scan(&link)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			b.releaseEventClaim(event)
+			return err
 		}
-		human = false
-		if last == 0 || m.Sent.Unix()-last > 1800 {
-			selection = ""
-			if b.ziggy != nil {
-				text = "menú"
-			}
+		if link != "" && requestedMenu {
+			reply = "Ver la carta (PDF): " + link + "\nMenú · Volver al inicio" + staffHint
+		} else if link != "" {
+			reply += "\n\nVer la carta (PDF): " + link
 		}
-		reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
+	}
+
+	commitChatState := func() error {
+		wtx, err := b.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
-		requestedMenu := selection == "menu"
-		if requestedMenu {
-			selection = ""
-			reply = "La carta no está disponible por acá. Podés pedírsela al equipo."
-		}
-		if selection == "human" {
-			human = true
-			selection = ""
-		} else if !strings.Contains(reply, welcome) {
-			reply += "\nMenú · Volver al inicio"
-		}
-		if !human {
-			reply += staffHint
-		}
-		if b.menuURL != "" && (requestedMenu || strings.Contains(reply, welcome)) {
-			c := b.cfg
-			var link string
-			err = b.db.QueryRowContext(ctx, `SELECT coalesce(nullif(w.menu_url,''),CASE WHEN length(m.body) BETWEEN 16 AND 4194304 THEN $5::text ELSE '' END)`+whatsappMenuFrom, c.Business, c.Branch, c.Venue, c.ShareMenuPDF, b.menuURL).Scan(&link)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		defer wtx.Rollback()
+		var curHuman bool
+		var curLast, curResumed int64
+		var curSelection string
+		err = wtx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).
+			Scan(&curHuman, &curLast, &curResumed, &curSelection)
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, err = wtx.ExecContext(ctx, `INSERT INTO whatsapp_chats(chat_key,human,last_message,selection,resumed_at) VALUES($1,$2,$3,$4,$5)`,
+				chat, human, max(last, sent), selection, resumed); err != nil {
 				return err
 			}
-			if link != "" && requestedMenu {
-				reply = "Ver la carta (PDF): " + link + "\nMenú · Volver al inicio" + staffHint
-			} else if link != "" {
-				reply += "\n\nVer la carta (PDF): " + link
-			}
+			return wtx.Commit()
 		}
+		if err != nil {
+			return err
+		}
+		// Never let a stale automated reply overwrite a concurrent staff handoff or newer message.
+		if !human && ((curHuman && !isResume) || sent < curResumed || sent < curLast) {
+			return wtx.Commit()
+		}
+		nextResumed := max(curResumed, resumed)
+		if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4,resumed_at=$5 WHERE chat_key=$1",
+			chat, human, max(curLast, sent), selection, nextResumed); err != nil {
+			return err
+		}
+		return wtx.Commit()
 	}
 
-	// Phase 3: persist state and deliver Meta reply without holding a DB transaction during HTTP.
+	// Phase 3: Persist chat state and deliver Meta reply without holding DB locks during HTTP.
 	if human {
-		// Persist the pause even if Meta times out receiving the acknowledgement.
-		if err := commitState(true); err != nil {
+		// Ziggy/model escalated to human: persist pause before calling Meta.
+		if err := commitChatState(); err != nil {
+			b.releaseEventClaim(event)
 			return err
 		}
 		if reply != "" {
@@ -157,12 +194,25 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		return nil
 	}
+	// Pre-send cross-instance guard: skip sending if another instance already paused or superseded this chat.
+	var curHuman bool
+	var curLast, curResumed int64
+	if err := b.db.QueryRowContext(ctx, "SELECT human,last_message,resumed_at FROM whatsapp_chats WHERE chat_key=$1", chat).
+		Scan(&curHuman, &curLast, &curResumed); err == nil {
+		if (curHuman && !isResume) || sent < curResumed || sent < curLast {
+			return nil
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		b.releaseEventClaim(event)
+		return err
+	}
 	if reply != "" {
 		if err = b.send(ctx, m.Guest, reply); err != nil {
+			b.releaseEventClaim(event)
 			return err
 		}
 	}
-	return commitState(true)
+	return commitChatState()
 }
 
 func bookingDate(s string, now time.Time) string {
