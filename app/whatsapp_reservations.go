@@ -81,18 +81,30 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(reply, welcome) {
+		requestedMenu := selection == "menu"
+		if requestedMenu {
+			selection = ""
+			reply = "La carta no está disponible por acá. Podés pedírsela al equipo."
+		}
+		if selection == "human" {
+			human = true
+			selection = ""
+		} else if !strings.Contains(reply, welcome) {
 			reply += "\nMenú · Volver al inicio"
 		}
-		reply += staffHint
-		if b.menuURL != "" && strings.Contains(reply, welcome) {
+		if !human {
+			reply += staffHint
+		}
+		if b.menuURL != "" && (requestedMenu || strings.Contains(reply, welcome)) {
 			c := b.cfg
 			var link string
 			err = tx.QueryRowContext(ctx, `SELECT coalesce(nullif(w.menu_url,''),CASE WHEN length(m.body) BETWEEN 16 AND 4194304 THEN $5::text ELSE '' END)`+whatsappMenuFrom, c.Business, c.Branch, c.Venue, c.ShareMenuPDF, b.menuURL).Scan(&link)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if link != "" {
+			if link != "" && requestedMenu {
+				reply = "Ver la carta (PDF): " + link + "\nMenú · Volver al inicio" + staffHint
+			} else if link != "" {
 				reply += "\n\nVer la carta (PDF): " + link
 			}
 		}
@@ -174,7 +186,9 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 // Keep the offered times so a number never changes meaning if a slot fills.
 func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
 	menu := welcome
-	if b.openAIKey != "" {
+	if b.ziggy != nil {
+		menu += "\n3 · Consultar a Ziggy con IA"
+	} else if b.openAIKey != "" {
 		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
 	}
 	firstContact := 3
@@ -210,6 +224,9 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 			}
 			return policy + "\n" + menu, "", nil
 		case "3":
+			if b.ziggy != nil {
+				return ziggyPrompt, rev + " ai", nil
+			}
 			if b.openAIKey != "" {
 				return "Si querés usar IA, escribí IA y tu consulta de fecha y cantidad. Enviaremos ese texto a OpenAI. No incluyas datos personales. Ejemplo: IA mañana para cuatro.", rev + " ai", nil
 			}
@@ -219,6 +236,34 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 		switch prev[1] {
 		case "ai":
 			if b.openAIKey != "" && len(f) > 1 && strings.EqualFold(f[0], "ia") {
+				if b.ziggy != nil {
+					result := b.ziggyReply(ctx, strings.Join(f[1:], " "), now)
+					switch result.Action {
+					case "human":
+						return ziggyHandoff, "human", nil
+					case "answer":
+						return result.Text, rev + " ai", nil
+					case "menu":
+						return "", "menu", nil
+					case "policy":
+						if branch.Policy == "" {
+							return ziggyHandoff, "human", nil
+						}
+						return branch.Policy, rev + " ai", nil
+					case "availability":
+						day, err := reservationDay(result.Text)
+						if err == nil && reservationBookableDay(day, now) && result.People >= 1 && result.People <= 12 {
+							f = []string{result.Text, strconv.Itoa(result.People)}
+							break
+						}
+						return dayPrompt, rev + " day", nil
+					case "refuse":
+						return "Solo puedo ayudarte con el local y las reservas.", rev + " ai", nil
+					default:
+						return ziggyUnavailable, "", nil
+					}
+					break
+				}
 				day, n, ok := b.parseAvailability(ctx, strings.Join(f[1:], " "), now)
 				if ok {
 					f = []string{day, strconv.Itoa(n)}

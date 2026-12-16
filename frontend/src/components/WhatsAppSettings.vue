@@ -6,6 +6,7 @@ import { ApiError, request } from '../api'
 type Contact = { Label: string; Phone: string }
 type Settings = {
   configured: boolean
+  ziggy: boolean
   options: { revision: number; share_pdf: boolean; menu_url: string; contacts: Contact[] }
 }
 
@@ -75,6 +76,7 @@ onMounted(() => sync())
     <p v-if="busy" role="status">Actualizando…</p>
     <form v-if="state" @submit.prevent="review" @input="saved = false">
       <p>{{ state.configured ? 'Número configurado. Verificá la conexión en Meta.' : 'Sin número configurado. Podés preparar las opciones antes de conectar WhatsApp.' }}</p>
+      <p v-if="state.ziggy"><strong>Ziggy configurado.</strong> La opción 3 permite consultar por el local y buscar mesas disponibles. El equipo confirma las reservas.</p>
       <fieldset :disabled="busy || reviewing">
         <legend>Mensaje de bienvenida</legend>
         <label class="pdf"><input v-model="state.options.share_pdf" type="checkbox"> Compartir el enlace público a la carta PDF</label>

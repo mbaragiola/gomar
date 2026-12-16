@@ -186,7 +186,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, secret)
 		case "/api/v1/mcp/entities/20/outlets/10/whatsapp-settings":
-			_, _ = io.WriteString(w, `{"configured":true,"share_pdf":true,"contact_count":2,"handoff_url":"/#whatsapp/20/10","phone":"`+secret+`"}`)
+			_, _ = io.WriteString(w, `{"configured":true,"ziggy":true,"share_pdf":true,"contact_count":2,"handoff_url":"/#whatsapp/20/10","phone":"`+secret+`"}`)
 		case "/api/v1/mcp/entities/20/outlets/12/whatsapp-settings":
 			w.WriteHeader(http.StatusForbidden)
 		case "/api/v1/mcp/entities/20/outlets/10/reservation-setup":
@@ -321,7 +321,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		{"gomar_read_recorded_payment", map[string]any{"entity_id": 20, "outlet_id": 10, "payment_id": 12}, `"total_minor":100`, false},
 		{"gomar_list_stock_movements", map[string]any{"entity_id": 20, "outlet_id": 10, "product_id": 3, "days": 1, "start_date": "2026-11-01", "after_id": 2}, `"delta":-5`, false},
 		{"gomar_read_recorded_payment", map[string]any{"entity_id": 20, "outlet_id": 11, "payment_id": 12}, "permisos", true},
-		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 10}, `"handoff_url":"/#whatsapp/20/10"`, false},
+		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 10}, `"ziggy":true`, false},
 		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 12}, "permisos", true},
 		{"gomar_read_reservation_setup", map[string]any{"entity_id": 20, "outlet_id": 10}, `"venue_enabled":false`, false},
 		{"gomar_list_reservation_requests", map[string]any{"entity_id": 20, "outlet_id": 10, "date": "2026-11-01", "after_id": "00000000000000000000000000000003"}, `"party_size":2`, false},
