@@ -146,6 +146,15 @@ func storeStaffFiles(ctx context.Context, db *sql.DB, s staffSender, source, kin
 		}
 		if n, _ := result.RowsAffected(); n > 0 {
 			count++
+		} else {
+			var pending bool
+			err = tx.QueryRowContext(ctx, "SELECT kind=$4 AND payload IS NOT NULL AND received>$5 FROM staff_inbox WHERE outlet=$1 AND member=$2 AND digest=$3 FOR UPDATE", fresh.Outlet, fresh.Member, sum[:], kind, now.Add(-inboxTTL).Unix()).Scan(&pending)
+			if err != nil {
+				return err
+			}
+			if !pending {
+				return errStaffFile
+			}
 		}
 		if count > 100 {
 			return errStaffFile

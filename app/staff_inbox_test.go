@@ -97,6 +97,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 	send("other@example.org", "", a.mailKey, 403)
 	send(m.Email, "", a.mailKey, 204)
 	send(m.Email, "", a.mailKey, 204)
+	send(m.Email, "[pago]", a.mailKey, 422)
 	_, items := list()
 	if len(items) != 1 || items[0].Kind != "invoice" {
 		t.Fatal(items)
@@ -119,12 +120,15 @@ func TestPostgresStaffInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
+	var reply string
 	const receipt = "%PDF-1.5\nreceipt\n%%EOF"
 	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
 		body := `{"messages":[{"id":"wamid.test"}]}`
 		switch r.URL.Host + r.URL.Path {
 		case "graph.facebook.com/v27.0/202/messages":
+			raw, _ := io.ReadAll(r.Body)
+			reply = string(raw)
 		case "graph.facebook.com/v27.0/321":
 			body = fmt.Sprintf(`{"id":"321","mime_type":"application/pdf","file_size":%d,"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/"}`, len(receipt))
 		case "lookaside.fbsbx.com/whatsapp_business/attachments/":
@@ -160,9 +164,17 @@ func TestPostgresStaffInbox(t *testing.T) {
 	if calls != 3 {
 		t.Fatal(calls)
 	}
-	msg.Text = "[pago]"
-	msg.MediaID = "321"
-	msg.MIME = "application/pdf"
+	msg.Text = "pendientes"
+	msg.ID = "wamid.count"
+	post()
+	if !strings.Contains(reply, "local: 1.") {
+		t.Fatal("wrong pending count")
+	}
+	files := publicwhatsapp.Messages([]byte(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":"12025550100","id":"wamid.abc","timestamp":"1700000000","type":"document","document":{"id":"321","mime_type":"application/pdf","caption":"[pago]"}}]}}]}]}`))
+	if len(files) != 1 || files[0].MediaID != "321" || files[0].Text != "[pago]" {
+		t.Fatal("media envelope")
+	}
+	msg = files[0]
 	post()
 	_, items = list()
 	if len(items) != 2 {
@@ -170,6 +182,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 	}
 	invoke(routes, "POST", path, fmt.Sprintf(`{"action":"review","id":%q}`, file[1:]), 200)
 	invoke(routes, "GET", path+file, "", 404)
+	send(m.Email, "", a.mailKey, 422)
 	sql := func(q string) {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
@@ -178,8 +191,8 @@ func TestPostgresStaffInbox(t *testing.T) {
 	sql("UPDATE memberships SET role='purchasing'")
 	send(m.Email, "[pago]", a.mailKey, 403)
 	post()
-	if calls != 6 {
-		t.Fatal("purchasing accepted receipt", calls)
+	if calls != 8 {
+		t.Fatal("unexpected calls for denied receipt", calls)
 	}
 	invoke(routes, "PUT", path, assign, 403)
 	_, items = list()
@@ -188,10 +201,28 @@ func TestPostgresStaffInbox(t *testing.T) {
 	}
 	sql("UPDATE memberships SET role='read_only'")
 	invoke(routes, "GET", path, "", 403)
+	sql("UPDATE memberships SET role='administration'")
+	sql("DELETE FROM outlet_grants WHERE outlet_id=1")
+	send(m.Email, "", a.mailKey, 403)
+	sql("INSERT INTO outlet_grants VALUES(1,1)")
+	invoke(routes, "PUT", path, assign, 200)
+
+	sql("INSERT INTO users(id,username,password,active,staff,superuser) VALUES(2,'test-other','unused',TRUE,FALSE,FALSE); INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES(2,2,1,'accounting',TRUE); INSERT INTO outlet_grants VALUES(2,1)")
+	var other string
+	if err := db.QueryRow("SELECT record_id FROM memberships WHERE id=2").Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	invoke(routes, "PUT", path, fmt.Sprintf(`{"member":%q,"email":"other@example.org"}`, other), 200)
+	sql("UPDATE memberships SET role='read_only' WHERE id=2")
+	if !strings.Contains(invoke(routes, "GET", path, "", 200).Body.String(), `"revoke_only":true`) {
+		t.Fatal("inactive assignment hidden")
+	}
+	invoke(routes, "PUT", path, fmt.Sprintf(`{"member":%q,"revoke":true}`, other), 200)
+	invoke(routes, "PUT", path, fmt.Sprintf(`{"member":%q,"email":"other@example.org"}`, m.ID), 200)
 	sql("DELETE FROM outlet_grants WHERE outlet_id=1")
 	send(m.Email, "", a.mailKey, 403)
 	post()
-	if calls != 6 {
+	if calls != 8 {
 		t.Fatal("revoked sender")
 	}
 }

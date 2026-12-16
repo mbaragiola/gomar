@@ -9,6 +9,7 @@ delivery inbox are disabled unless enabled explicitly. The delivery adapters
 in this repository are offline previews; there is no live intake by default.
 
 See [WhatsApp Business reservations](WHATSAPP.md) for guest requests and staff handoff.
+See [staff file intake](STAFF-INBOX.md) for forwarded email and staff WhatsApp.
 
 ## Build and test
 

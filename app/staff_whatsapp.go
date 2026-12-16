@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -52,7 +53,7 @@ func (b *whatsappBot) processStaff(ctx context.Context, m publicwhatsapp.Message
 			kind = "receipt"
 		}
 		if !inboxPermission(s.Role, kind) {
-			return nil
+			return b.send(ctx, m.Guest, "Tu rol no permite enviar comprobantes de pago.")
 		}
 		f, err := b.staffMedia(ctx, m.MediaID, m.MIME)
 		if err == nil {
@@ -62,7 +63,7 @@ func (b *whatsappBot) processStaff(ctx context.Context, m publicwhatsapp.Message
 			return nil
 		}
 		if errors.Is(err, errStaffFile) {
-			return b.send(ctx, m.Guest, "No se pudo recibir. Revisá el formato, el tamaño y el límite de envíos.")
+			return b.send(ctx, m.Guest, "No se pudo recibir. Verificá si ya lo enviaste, el formato, el tamaño y el límite de envíos.")
 		}
 		if err != nil {
 			return err
@@ -82,15 +83,33 @@ func (b *whatsappBot) processStaff(ctx context.Context, m publicwhatsapp.Message
 	intent := strings.ToLower(text)
 	if b.openAIKey != "" && strings.HasPrefix(intent, "ia ") && len(text) <= 180 && !strings.ContainsAny(text, "@+|") {
 		var choice struct{ Intent string }
-		if b.classify(ctx, "Classify a staff request for help with invoice or payment receipt submission. Return JSON with intent factura, pago or desconocido. Anything else is desconocido.", text[3:], &choice) {
+		if b.classify(ctx, "Classify a staff request about invoice submissions, payment receipt submissions or the count of their own pending files. Return JSON with intent factura, pago, pendientes or desconocido. Anything else is desconocido.", text[3:], &choice) {
 			intent = choice.Intent
 		}
+	}
+	if intent == "pendientes" {
+		fresh, err := findSender(ctx, b.db, "s.id=$1 AND s.linked", s.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !inboxPermission(fresh.Role, "invoice") {
+			return nil
+		}
+		var count int
+		err = b.db.QueryRowContext(ctx, "SELECT count(*) FROM staff_inbox WHERE member=$1 AND outlet=$2 AND payload IS NOT NULL AND received>$3 AND (kind='invoice' OR $4)", fresh.Member, fresh.Outlet, b.now().Add(-inboxTTL).Unix(), inboxPermission(fresh.Role, "receipt")).Scan(&count)
+		if err != nil {
+			return err
+		}
+		return b.send(ctx, m.Guest, fmt.Sprintf("Tus archivos pendientes de revisión en este local: %d.", count))
 	}
 	reply := "Enviá una factura en PDF, JPG o PNG de hasta 4 MB."
 	if inboxPermission(s.Role, "receipt") && intent != "factura" {
 		reply += " Para comprobantes de pago, agregá [pago] al inicio de la descripción."
 	}
-	return b.send(ctx, m.Guest, reply)
+	return b.send(ctx, m.Guest, reply+" Escribí pendientes para consultar cuántos envíos tuyos faltan revisar.")
 }
 
 func (b *whatsappBot) staffMedia(ctx context.Context, id, mime string) (staffFile, error) {

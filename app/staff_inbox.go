@@ -21,13 +21,14 @@ const inboxBase = "/api/v1/entities/{entity}/outlets/{outlet}/staff-inbox"
 const inboxTTL = 7 * 24 * time.Hour
 
 type inboxMember struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Email  string `json:"email"`
-	Phone  string `json:"phone"`
-	Linked bool   `json:"linked"`
-	Alias  string `json:"alias,omitempty"`
-	Self   bool   `json:"self"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	Phone      string `json:"phone"`
+	Linked     bool   `json:"linked"`
+	Alias      string `json:"alias,omitempty"`
+	RevokeOnly bool   `json:"revoke_only"`
+	Self       bool   `json:"self"`
 }
 type inboxItem struct {
 	ID       string `json:"id"`
@@ -73,13 +74,16 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 		return 0, nil, err
 	}
 	rows, err := tx.QueryContext(r.Context(), `SELECT m.record_id,coalesce(c.handle,u.username),coalesce(s.email,''),coalesce(s.phone,''),coalesce(s.linked,false),
- CASE WHEN m.id=$2 THEN coalesce(s.alias,'') ELSE '' END,m.id=$2
+ CASE WHEN m.id=$2 THEN coalesce(s.alias,'') ELSE '' END,m.id=$2,
+ NOT (m.active AND u.active AND NOT u.superuser AND NOT u.staff
+ AND (c.user_id IS NULL OR c.status='active' AND c.entity_id=o.entity_id)
+ AND m.role IN ('administration','accounting','purchasing'))
  FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id JOIN memberships m ON m.id=g.membership_id AND m.entity_id=o.entity_id
  JOIN users u ON u.id=m.user_id LEFT JOIN organization_employees c ON c.user_id=u.id
  LEFT JOIN staff_channels s ON s.member=m.record_id AND s.outlet=o.record_id
- WHERE o.id=$1 AND (m.id=$2 OR $3) AND m.active AND u.active AND NOT u.superuser AND NOT u.staff
+ WHERE o.id=$1 AND (m.id=$2 OR $3) AND (($3 AND s.id IS NOT NULL) OR (m.active AND u.active AND NOT u.superuser AND NOT u.staff
  AND (c.user_id IS NULL OR c.status='active' AND c.entity_id=o.entity_id)
- AND m.role IN ('administration','accounting','purchasing') ORDER BY 2`, outlet, m.id, m.role == "administration")
+ AND m.role IN ('administration','accounting','purchasing'))) ORDER BY 2`, outlet, m.id, m.role == "administration")
 	if err != nil {
 		return 0, nil, err
 	}
@@ -87,7 +91,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	members := []inboxMember{}
 	for rows.Next() {
 		var v inboxMember
-		if err = rows.Scan(&v.ID, &v.Name, &v.Email, &v.Phone, &v.Linked, &v.Alias, &v.Self); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.Email, &v.Phone, &v.Linked, &v.Alias, &v.Self, &v.RevokeOnly); err != nil {
 			return 0, nil, err
 		}
 		if v.Alias != "" && v.Email != "" && a.mailDomain != "" {
@@ -100,7 +104,8 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err = rows.Err(); err != nil {
 		return 0, nil, err
 	}
-	files, err := tx.QueryContext(r.Context(), "SELECT i.id,i.source,i.kind,i.mime,i.received"+inboxFrom+" ORDER BY i.received DESC,i.id LIMIT 100", inboxParams(outlet, m)...)
+	var total int
+	files, err := tx.QueryContext(r.Context(), "SELECT i.id,i.source,i.kind,i.mime,i.received,count(*) OVER()"+inboxFrom+" ORDER BY i.received,i.id LIMIT 100", inboxParams(outlet, m)...)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -108,7 +113,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	items := []inboxItem{}
 	for files.Next() {
 		var item inboxItem
-		if err = files.Scan(&item.ID, &item.Source, &item.Kind, &item.MIME, &item.Received); err != nil {
+		if err = files.Scan(&item.ID, &item.Source, &item.Kind, &item.MIME, &item.Received, &total); err != nil {
 			return 0, nil, err
 		}
 		items = append(items, item)
@@ -120,7 +125,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err = tx.QueryRow("SELECT record_id FROM outlets WHERE id=$1", outlet).Scan(&outletUUID); err != nil {
 		return 0, nil, err
 	}
-	return 200, map[string]any{"members": members, "items": items, "email_ready": a.mailDomain != "", "whatsapp_ready": a.staffNumbers[outletUUID], "admin": m.role == "administration", "review": slices.Contains(capabilities[m.role], "review_documents")}, nil
+	return 200, map[string]any{"members": members, "items": items, "total": total, "receipts": inboxPermission(m.role, "receipt"), "email_ready": a.mailDomain != "", "whatsapp_ready": a.staffNumbers[outletUUID], "admin": m.role == "administration", "review": slices.Contains(capabilities[m.role], "review_documents")}, nil
 }
 
 func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (int, any, error) {
@@ -138,6 +143,10 @@ func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (
 	if err = lockPostgresOutlet(r.Context(), tx, outlet); err != nil {
 		return 0, nil, err
 	}
+	if in.Revoke {
+		_, err = tx.Exec("DELETE FROM staff_channels WHERE member=$1 AND outlet=(SELECT record_id FROM outlets WHERE id=$2)", in.Member, outlet)
+		return 200, true, err
+	}
 	var oid, actor string
 	err = tx.QueryRow(`SELECT o.record_id,u.record_id FROM outlet_grants g JOIN outlets o ON o.id=g.outlet_id
  JOIN memberships m ON m.id=g.membership_id AND m.entity_id=o.entity_id JOIN users t ON t.id=m.user_id
@@ -150,10 +159,6 @@ func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (
 	}
 	if err != nil {
 		return 0, nil, err
-	}
-	if in.Revoke {
-		_, err = tx.Exec("DELETE FROM staff_channels WHERE member=$1 AND outlet=$2", in.Member, oid)
-		return 200, true, err
 	}
 	if in.Phone != "" {
 		phone, ok := normalizeReservationPhone(in.Phone)
@@ -291,6 +296,9 @@ func (a *app) sweepInbox(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
+		if _, err := a.db.ExecContext(ctx, "DELETE FROM whatsapp_events WHERE sent_at<$1", time.Now().Add(-24*time.Hour).Unix()); err != nil && ctx.Err() == nil {
+			log.Print("WhatsApp event cleanup failed")
+		}
 		if _, err := a.db.ExecContext(ctx, "DELETE FROM staff_inbox WHERE received <= $1", time.Now().Add(-inboxTTL).Unix()); err != nil && ctx.Err() == nil {
 			log.Print("staff inbox cleanup failed")
 		}

@@ -101,6 +101,7 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 		c.AppSecret == c.VerifyToken || c.VerifyToken == c.AccessToken || c.VerifyToken == c.ChatKey {
 		return nil, errors.New("invalid WhatsApp config")
 	}
+	c.StaffOutletUUID = canonicalRecordUUID(c.StaffOutletUUID)
 	if !validWhatsAppContacts(c.Contacts) {
 		return nil, errors.New("invalid WhatsApp contact")
 	}

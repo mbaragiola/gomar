@@ -2,13 +2,14 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { download, request } from '../api'
 
-type Member = { id: string, name: string, phone: string, email: string, self: boolean, linked: boolean, alias?: string }
+type Member = { revoke_only: boolean, id: string, name: string, phone: string, email: string, self: boolean, linked: boolean, alias?: string }
 type Item = { id: string, source: string, kind: string, mime: string, received: number }
-type Inbox = { admin: boolean, review: boolean, email_ready: boolean, whatsapp_ready: boolean, members: Member[], items: Item[] }
+type Inbox = { receipts: boolean, total: number, admin: boolean, review: boolean, email_ready: boolean, whatsapp_ready: boolean, members: Member[], items: Item[] }
 const props = defineProps<{ path: string, open: boolean }>()
 const data = ref<Inbox>()
 const me = computed(() => data.value?.members.find(m => m.self))
 const member = ref('')
+const revokeOnly = computed(() => data.value?.members.find(m => m.id === member.value)?.revoke_only)
 const email = ref('')
 const phone = ref('')
 const code = ref('')
@@ -83,18 +84,19 @@ async function getFile(item: Item) {
         <button v-else class="secondary" :disabled="busy" @click="update('POST', { action: 'pair' })">Vincular mi WhatsApp</button>
         <p v-if="code">Enviá desde {{ me.phone }} al WhatsApp del equipo en los próximos 10 minutos <code>vincular {{ code }}</code></p>
       </template>
-      <p>Adjuntá la factura en PDF, JPG o PNG de hasta 4 MB. Para un comprobante de pago, empezá el asunto o la descripción con <code>[pago]</code>.</p>
+      <p>Adjuntá la factura en PDF, JPG o PNG de hasta 4 MB. <span v-if="data.receipts">Para un comprobante de pago, empezá el asunto o la descripción con <code>[pago]</code>.</span></p>
       <form v-if="data.admin" @submit.prevent="save(false)">
         <label>Persona del equipo<select v-model="member" required :disabled="busy" @change="select">
           <option value="">Elegí una persona</option>
-          <option v-for="m in data.members" :key="m.id" :value="m.id">{{ m.name }}{{ m.self ? ' (vos)' : '' }}</option>
+          <option v-for="m in data.members" :key="m.id" :value="m.id">{{ m.name }}{{ m.revoke_only ? ' (solo retirar)' : '' }}{{ m.self ? ' (vos)' : '' }}</option>
         </select></label>
         <label>Correo de origen<input v-model.trim="email" type="email" maxlength="254" :disabled="busy" /></label>
         <label>WhatsApp con código de país<input v-model.trim="phone" type="tel" placeholder="+54 9 …" :disabled="busy" /></label>
-        <button class="primary" :disabled="busy || !member || !(phone || email)">Guardar canales</button>
+        <button class="primary" :disabled="busy || revokeOnly || !member || !(phone || email)">Guardar canales</button>
         <button type="button" class="secondary" :disabled="busy || !member" @click="save(true)">Retirar canales</button>
       </form>
-      <h3>Pendientes de revisión · {{ data.items.length }}</h3>
+      <h3>Pendientes de revisión · {{ data.total }}</h3>
+      <p v-if="data.total > data.items.length">Se muestran los 100 más antiguos. Al retirar archivos aparecen los siguientes.</p>
       <p>Verificá el origen y los importes. Los archivos se retiran a los 7 días. La revisión no registra compras ni pagos.</p>
       <div v-for="item in data.items" :key="item.id" class="entry">
         <span>{{ item.kind === 'invoice' ? 'Factura' : 'Comprobante de pago' }} · {{ item.source === 'email' ? 'Correo sin verificar' : 'WhatsApp' }} · {{ new Date(item.received * 1000).toLocaleString('es-AR') }}</span>
