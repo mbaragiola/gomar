@@ -131,6 +131,28 @@ const selectPayables = `SELECT p.id,p.source_document_id,p.document_reference_sn
 	p.currency,p.original_minor,p.balance_minor,p.state,p.posted_at,NOT o.active
 	FROM ap_payables p` + payableOutletJoin + ` WHERE p.entity_id=$2 `
 
+// Keep the native array responses and bound every history request.
+func accountingPage(query url.Values) (int, int, error) {
+	const maxPage = 50
+	limit, offset := maxPage, 0
+	for key, dest := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if values, ok := query[key]; ok {
+			if len(values) != 1 {
+				return 0, 0, badInput
+			}
+			value, err := strconv.ParseUint(values[0], 10, 31)
+			if err != nil {
+				return 0, 0, badInput
+			}
+			*dest = int(value)
+		}
+	}
+	if limit < 1 || limit > maxPage {
+		return 0, 0, badInput
+	}
+	return limit, offset, nil
+}
+
 func (a *app) listPayables(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -177,10 +199,14 @@ func (a *app) listPayables(r *http.Request, tx *sql.Tx, m entityMembership, _ []
 	if _, known := payableStates[state]; query.Has("state") && !known {
 		return 0, nil, problem{422, "El estado no es válido."}
 	}
+	limit, offset, err := accountingPage(query)
+	if err != nil {
+		return 0, nil, err
+	}
 	rows, err := tx.Query(selectPayables+` AND (CAST($3 AS BIGINT) IS NULL OR p.outlet_id=$4) AND (CAST($5 AS BIGINT) IS NULL OR p.supplier_id=$6)
 		AND ($7='' OR p.due_date_snapshot>=$8) AND ($9='' OR p.due_date_snapshot<=$10)
-		AND ($11='' OR p.currency=$12) AND ($13='' OR p.state=$14) ORDER BY p.due_date_snapshot NULLS FIRST,p.id`,
-		m.id, m.ID, outletID, outletID, supplierID, supplierID, from, from, to, to, currency, currency, state, state)
+		AND ($11='' OR p.currency=$12) AND ($13='' OR p.state=$14) ORDER BY p.due_date_snapshot NULLS FIRST,p.id LIMIT $15 OFFSET $16`,
+		m.id, m.ID, outletID, outletID, supplierID, supplierID, from, from, to, to, currency, currency, state, state, limit, offset)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -337,8 +363,21 @@ func scanPayment(row payableScanner) (paymentRecord, error) {
 	return p, nil
 }
 
-func listPayments(_ *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
-	rows, err := tx.Query(selectVisiblePayments+" ORDER BY p.created_at DESC,p.id DESC", m.id, m.ID)
+func listPayments(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (int, any, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return 0, nil, badInput
+	}
+	limit, offset, err := accountingPage(query)
+	if err != nil {
+		return 0, nil, err
+	}
+	// Compare instants before slicing. Text order puts whole seconds before
+	// later fractional seconds and ignores offsets on imported payments.
+	rows, err := tx.Query(selectVisiblePayments+` ORDER BY
+		CASE WHEN p.created_at ~ $3 AND pg_input_is_valid(p.created_at,'timestamptz')
+			THEN p.created_at::timestamptz END DESC NULLS LAST,
+		p.id DESC LIMIT $4 OFFSET $5`, m.id, m.ID, payableOrderingTime.String(), limit, offset)
 	if err != nil {
 		return 0, nil, err
 	}

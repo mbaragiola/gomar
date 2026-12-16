@@ -199,3 +199,53 @@ func TestPrintedReferenceToolFailsClosedWhenFilterUnsupported(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountingHistoryPagesStayScoped(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != "GET" || r.URL.RawQuery != "after_id=4" {
+			t.Error("expected a read with the supplied cursor")
+		}
+		switch r.URL.Path {
+		case "/api/v1/mcp/entities/14/outlets/16/documents":
+			w.Write([]byte(`{"documents":[{"id":5,"type":"credit_note","status":"reviewed","supplier_id":1,"issue_date":"2026-11-01","currency":"ARS","total_minor":25}]}`))
+		case "/api/v1/mcp/entities/14/outlets/16/payable-records":
+			w.Write([]byte(`{"records":[{"id":5,"status":"partial","currency":"ARS","issue_date":"2026-11-01","posted_date":"2026-11-02","total_minor":100,"balance_minor":50}]}`))
+		case "/api/v1/mcp/entities/14/outlets/16/recorded-payments":
+			w.Write([]byte(`{"records":[{"id":5,"status":"draft","currency":"USD","created_date":"2026-11-03","total_minor":100}]}`))
+		default:
+			http.Error(w, "private sentinel", http.StatusForbidden)
+		}
+	}))
+	defer server.Close()
+	client, err := mcpclient.New(server.URL, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, right := mcp.NewInMemoryTransports()
+	srv, err := liveServer(client).Connect(ctx, left, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, right, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, name := range []string{"gomar_list_documents", "gomar_list_payables", "gomar_list_recorded_payments"} {
+		for _, scope := range [][2]int{{14, 16}, {14, 17}, {15, 16}} {
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]int{"entity_id": scope[0], "outlet_id": scope[1], "after_id": 4}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, _ := json.Marshal(result)
+			allowed := scope == [2]int{14, 16}
+			if result.IsError == allowed || strings.Contains(string(wire), "private sentinel") || strings.Contains(string(wire), `"id":5`) != allowed {
+				t.Fatalf("%s scope %v: %s", name, scope, wire)
+			}
+		}
+	}
+}

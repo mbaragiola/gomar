@@ -111,6 +111,25 @@ func TestPostgresPayableCrossOutletSettlement(t *testing.T) {
 			t.Fatal("draft missing identity")
 		}
 	}
+	for _, route := range []string{"/documents", "/payables", "/payments"} {
+		call("GET", route+"?limit=51", "", 422)
+		var page []struct {
+			ID int64 `json:"id"`
+		}
+		decode(call("GET", route+"?limit=1", "", 200), &page)
+		if len(page) != 1 {
+			t.Fatalf("%s first page: %+v", route, page)
+		}
+		first := page[0].ID
+		decode(call("GET", route+"?limit=1&offset=1", "", 200), &page)
+		if route == "/payments" {
+			if first != drafts[1].ID || len(page) != 1 || page[0].ID != drafts[0].ID {
+				t.Fatalf("tied payment order: %d %+v", first, page)
+			}
+		} else if len(page) != 0 {
+			t.Fatalf("%s repeated row: %+v", route, page)
+		}
+	}
 	path := func(i int) string { return fmt.Sprintf("/payments/%d", drafts[i].ID) }
 	paymentApply := func(i int) string {
 		return fmt.Sprintf(`{"idempotency_key":%q,"aplicaciones":[{"payable_id":%d,"importe":"60.00"}]}`, drafts[i].Key, payable.ID)
