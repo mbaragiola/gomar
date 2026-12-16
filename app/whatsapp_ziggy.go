@@ -44,7 +44,7 @@ type ziggyAgent struct {
 
 func loadZiggy(c whatsappConfig) (*ziggyAgent, error) {
 	invalid := errors.New("invalid Ziggy branch profile, key or executable")
-	if c.OpenAIKeyFile == "" {
+	if c.OpenAIKeyFile == "" || c.Business == "" || c.Branch == "" || c.Venue == "" {
 		return nil, invalid
 	}
 	raw, err := readPrivateConfig(c.ZiggyFile)

@@ -140,10 +140,10 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     owner.goto(origin + handoff["handoff_url"])
     wa = owner.get_by_role("region", name="WhatsApp del local", exact=True)
     expect(wa).to_be_visible()
-    expect(wa.get_by_text("Ziggy configurado.")).to_have_count(0)
     wa.get_by_role("button", name="Agregar destino").click()
     wa.get_by_placeholder("Eventos").fill("Eventos")
     wa.get_by_role("textbox", name="WhatsApp con código de país").fill("+12025550100")
+    expect(wa.get_by_text("Ziggy configurado.")).to_have_count(0)
     wa.get_by_role("checkbox").check()
     expect(wa.get_by_label("Archivo PDF")).to_be_visible()
     wa.get_by_label("Archivo PDF").set_input_files({

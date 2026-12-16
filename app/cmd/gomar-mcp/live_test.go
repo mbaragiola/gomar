@@ -321,7 +321,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		{"gomar_read_recorded_payment", map[string]any{"entity_id": 20, "outlet_id": 10, "payment_id": 12}, `"total_minor":100`, false},
 		{"gomar_list_stock_movements", map[string]any{"entity_id": 20, "outlet_id": 10, "product_id": 3, "days": 1, "start_date": "2026-11-01", "after_id": 2}, `"delta":-5`, false},
 		{"gomar_read_recorded_payment", map[string]any{"entity_id": 20, "outlet_id": 11, "payment_id": 12}, "permisos", true},
-		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 10}, `"ziggy":true`, false},
+		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 10}, `"handoff_url":"/#whatsapp/20/10"`, false},
 		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 12}, "permisos", true},
 		{"gomar_read_reservation_setup", map[string]any{"entity_id": 20, "outlet_id": 10}, `"venue_enabled":false`, false},
 		{"gomar_list_reservation_requests", map[string]any{"entity_id": 20, "outlet_id": 10, "date": "2026-11-01", "after_id": "00000000000000000000000000000003"}, `"party_size":2`, false},
@@ -341,6 +341,9 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		}
 		block, ok := result.Content[0].(*mcp.TextContent)
 		wire, _ := json.Marshal(result)
+		if ok && test.name == "gomar_open_whatsapp_settings" && !test.isError && !strings.Contains(block.Text, `"ziggy":true`) {
+			t.Fatal("missing Ziggy configuration status")
+		}
 		if !ok || result.IsError != test.isError || !strings.Contains(block.Text, test.want) || strings.Contains(string(wire), secret) ||
 			(!test.isError && result.StructuredContent == nil) {
 			t.Fatalf("unexpected result for %s: %s", test.name, wire)

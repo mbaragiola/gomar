@@ -807,6 +807,11 @@ opt-in. Staff use the existing menu metadata tools. The file stays on the
 public download route. Opening a different team's WhatsApp chat is a guest
 action. MCP receives no contact numbers and sends no guest messages.
 
+`gomar_open_whatsapp_settings` reports the same branch-scoped `ziggy`
+configuration flag as the admin view. Only the operator installs the key
+and approved public profile. Keep both files outside MCP. Ziggy receives
+guest requests only. It cannot use staff MCP tools or approve reservations.
+
 `gomar_open_whatsapp_settings` reports the external menu flag without exposing the URL.
 Admins preview and approve the public link or PDF in the same branch editor.
 The tool checks the selected business, branch grant
@@ -816,8 +821,3 @@ to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
 packaged booking journey tests the link, browser edits and scope denials.
-
-`gomar_open_whatsapp_settings` reports the same branch-scoped `ziggy`
-configuration flag as the admin view. Only the operator installs the key
-and approved public profile. Keep both files outside MCP. Ziggy receives
-guest requests only. It cannot use staff MCP tools or approve reservations.
