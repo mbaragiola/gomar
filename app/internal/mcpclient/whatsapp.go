@@ -16,6 +16,7 @@ type DeliverySummary struct {
 }
 type WhatsAppSettings struct {
 	Delivery     DeliverySummary `json:"delivery"`
+	FirstContact int             `json:"first_contact"`
 	Ziggy        bool            `json:"ziggy"`
 	Configured   bool            `json:"configured"`
 	SharePDF     bool            `json:"share_pdf"`
@@ -32,6 +33,24 @@ func (c *Client) WhatsAppSettings(ctx context.Context, entity, outlet int64) (Wh
 	}
 	if out.HandoffURL != WhatsAppURL(entity, outlet) || out.ContactCount < 0 || out.ContactCount > 8 {
 		return WhatsAppSettings{}, invalidResponse
+	}
+	return out, nil
+}
+
+type StaffInbox struct {
+	Pending    int    `json:"pending"`
+	CanManage  bool   `json:"can_manage"`
+	HandoffURL string `json:"handoff_url"`
+}
+
+func InboxURL(entity, outlet int64) string { return fmt.Sprintf("/#inbox/%d/%d", entity, outlet) }
+func (c *Client) StaffInbox(ctx context.Context, entity, outlet int64) (StaffInbox, error) {
+	var out StaffInbox
+	if err := c.getWorkspace(ctx, entity, outlet, "/staff-inbox", nil, &out); err != nil {
+		return StaffInbox{}, err
+	}
+	if out.Pending < 0 || out.HandoffURL != InboxURL(entity, outlet) {
+		return StaffInbox{}, invalidResponse
 	}
 	return out, nil
 }
