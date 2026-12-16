@@ -727,6 +727,21 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
+## Radio groups and table headers
+
+The browser handles arrow keys within each reconciliation group and the
+WhatsApp menu source picker. Assistive technology reads the table headers
+for each cell. These browser steps need no operator handoff. They do not
+change reconciliation decisions, menu settings, admin access or MCP data.
+
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
+
 ## Scoped sales export
 
 `gomar_open_sales_export` returns only a same-origin page path for the
@@ -873,21 +888,6 @@ cancellation, activation and emergency pause in the signed-in app. These
 steps verify phone control or change live replies. MCP receives no code,
 provider identity or phone number. The browser journey checks cancellation
 and MCP readback plus denied roles, outlets and businesses.
-
-## Radio groups and table headers
-
-The browser handles arrow keys within each reconciliation group and the
-WhatsApp menu source picker. Assistive technology reads the table headers
-for each cell. These browser steps need no operator handoff. They do not
-change reconciliation decisions, menu settings, admin access or MCP data.
-
-## Browser navigation and announcements
-
-Skip links move keyboard focus in the browser. The browser also sets page
-titles and announces changes to assistive technology. These steps require a
-local document and do not give an MCP caller another way to act. Existing
-workflow permissions and handoffs still apply, including the managed
-employee handoff above. Announcements never include temporary passwords.
 
 ## Reservation notices
 
