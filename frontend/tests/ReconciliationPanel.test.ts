@@ -340,6 +340,12 @@ describe('conciliación financiera', () => {
     }])
     const group = wrapper.get('.reconciliation-candidate')
     const radios = group.findAll('input[type="radio"]')
+    expect(radios.map(radio => radio.attributes('name'))).toEqual(['payments-1', 'cash-1'])
+    const sides = group.findAll('[role="radiogroup"]')
+    expect(sides).toHaveLength(2)
+    for (const side of sides) {
+      expect(side.attributes('aria-labelledby')).toBe(side.get('h3').attributes('id'))
+    }
     await radios[0].setValue()
     await radios[1].setValue()
 
@@ -644,6 +650,9 @@ describe('conciliación financiera', () => {
     await fieldSelect(wrapper, 'Local si no está mapeado').setValue('11')
     await button(wrapper, 'Vista previa').trigger('click')
     await flushPromises()
+    expect(wrapper.get('table caption').text()).toBe('Vista previa del archivo CSV')
+    expect(wrapper.findAll('thead th[scope="col"]')).toHaveLength(11)
+    expect(wrapper.get('tbody th[scope="row"]').text()).toBe('2')
     await button(wrapper, 'Importar').trigger('click')
 
     await chooseFile(wrapper, 'segundo.csv')
