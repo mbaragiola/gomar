@@ -841,3 +841,13 @@ must compare the request time and last four digits with the verified
 WhatsApp Business inbox and accept responsibility under their own name.
 MCP receives no suffix, guest message or staff identity. The packaged
 journey covers this handoff, other outlets and businesses and denied roles.
+
+### Ziggy answers
+
+Branch administrators use `gomar_open_whatsapp_settings` to see the published
+revision and dietary review flag and open the scoped editor. GET and PUT
+`ziggy-answers` stay in the signed-in app. The owner checks the private
+profile against the actual menu, previews an unsaved draft locally and
+approves each publication or rollback. MCP never receives the profile,
+draft, author or PDF. The packaged booking journey checks the version
+before and after approval and denies other roles, branches and businesses.

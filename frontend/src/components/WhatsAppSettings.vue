@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ZiggyAnswers from './ZiggyAnswers.vue'
 import ReservationMenu from './ReservationMenu.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, request } from '../api'
@@ -126,6 +127,7 @@ onMounted(() => sync())
     </form>
     <button type="button" class="secondary" :disabled="busy" @click="sync()">Volver a cargar</button>
   </section>
+  <ZiggyAnswers v-if="state" :key="path" :path="path" />
 </template>
 
 <style scoped>

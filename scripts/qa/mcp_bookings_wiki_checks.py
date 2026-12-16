@@ -213,3 +213,27 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     wa.get_by_role("button", name="Guardar opciones").click()
     expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
     assert call("gomar_open_whatsapp_settings", scope) == handoff
+
+    owner.set_viewport_size({"width": 1280, "height": 900})
+    answers = owner.get_by_role("region", name="Respuestas de Ziggy")
+    answers.get_by_role("button", name="Revisar respuestas").click()
+    hours = answers.get_by_label("¿Cuándo abren?", exact=True)
+    hours.fill("Viernes de 20 a 23")
+    expect(answers.get_by_text("Vista privada · Viernes de 20 a 23")).to_be_visible()
+    assert call("gomar_open_whatsapp_settings", scope) == handoff
+    answers.get_by_label("Probá una pregunta").select_option("allergy")
+    expect(answers.get_by_text("Vista privada · Derivar al equipo")).to_be_visible()
+    for version in range(1, 4):
+        if version == 2:
+            hours.fill("Sábados de 18 a 23")
+        if version == 3:
+            answers.get_by_role("button", name="Usar versión anterior como borrador").click()
+            expect(hours).to_have_value("Viernes de 20 a 23")
+        answers.get_by_role("button", name="Revisar borrador").click()
+        answers.get_by_role("button", name="Publicar respuestas").click()
+        expect(answers.get_by_text(f"Versión {version} · Revisó")).to_be_visible()
+        info = call("gomar_open_whatsapp_settings", scope)
+        assert info["answers_revision"] == version and "Viernes" not in str(info)
+    owner.reload()
+    answers.get_by_role("button", name="Revisar respuestas").click()
+    expect(hours).to_have_value("Viernes de 20 a 23")
