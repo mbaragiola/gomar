@@ -118,10 +118,10 @@ describe('local del borrador de tesorería', () => {
     expect(wrapper.find('.payment-box').exists()).toBe(false)
     expect(wrapper.find('.ap-panel form').exists()).toBe(false)
 
-    await wrapper.get('button[aria-label="Ver movimientos de Factura 00001-00000002"]').trigger('click')
+    await wrapper.get('button[aria-label="Ver movimientos · Local cerrado (Factura 00001-00000002)"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[aria-label="Movimientos de la factura archivada"]').text()).toContain('Alta inicial')
-    await wrapper.get('button[aria-label="Ver pago archivado #55"]').trigger('click')
+    await wrapper.get('button[aria-label="Ver · Local cerrado (pago #55)"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[aria-label="Detalle del pago archivado"]').text()).toContain(payable.referencia)
     expect(fetcher.mock.calls.filter(([url, options]) =>
@@ -164,7 +164,7 @@ describe('local del borrador de tesorería', () => {
     expect(workspace().find('select').exists()).toBe(false)
     expect(wrapper.find(reverse).exists()).toBe(false)
     expect(wrapper.get('.ap-panel').text()).toContain('PAGO ARCHIVADO')
-    await wrapper.get('button[aria-label="Ver movimientos de Factura 00001-00000002"]').trigger('click')
+    await wrapper.get('button[aria-label="Ver movimientos · Local cerrado (Factura 00001-00000002)"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[aria-label="Movimientos de la factura archivada"]').text()).toContain('Alta inicial')
     await open(draft.referencia)
@@ -178,7 +178,7 @@ describe('local del borrador de tesorería', () => {
     expect(workspace().find('select, form').exists()).toBe(false)
     expect(workspace().text()).not.toMatch(/Crear borrador|Registrar pago/)
     expect(wrapper.find(reverse).exists()).toBe(false)
-    await wrapper.get('button[aria-label="Ver pago archivado #56"]').trigger('click')
+    await wrapper.get('button[aria-label="Ver · Local cerrado (pago #56)"]').trigger('click')
     await flushPromises()
     const detail = wrapper.get('[aria-label="Detalle del pago archivado"]')
     expect(detail.text()).toContain('Solo lectura')
@@ -531,7 +531,7 @@ describe('local del borrador de tesorería', () => {
     await show()
 
     expect(workspace().text()).not.toMatch(/Borrador #55|Registrar pago|Adjuntar comprobante/)
-    expect(wrapper.find('[aria-label="Ver pago archivado #55"]').exists()).toBe(visibility === 'archived')
+    expect(wrapper.find('[aria-label="Ver · Local cerrado (pago #55)"]').exists()).toBe(visibility === 'archived')
     wrapper.unmount()
   })
 

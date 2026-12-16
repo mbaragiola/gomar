@@ -880,7 +880,7 @@ onUnmounted(() => {
         <ul v-else class="gomar-feature-list">
           <li v-for="{ row, quantity: count } in basketLines" :key="row.id" class="pos-catalog-row">
             <span>{{ row.nombre }} × {{ count }}</span>
-            <button type="button" :aria-label="`Quitar ${row.nombre}`" :disabled="cartControlsLocked" @click="quantity(row.id, -1)">Quitar uno</button>
+            <button type="button" :aria-label="`Quitar uno — ${row.nombre}`" :disabled="cartControlsLocked" @click="quantity(row.id, -1)">Quitar uno</button>
           </li>
         </ul>
         <strong>Total: {{ fmt(tableSave?.total ?? total) }}</strong>
