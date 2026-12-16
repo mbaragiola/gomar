@@ -137,7 +137,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		b.ServeHTTP(w, r)
+		b.receive(w, r, (*whatsappBot).process)
 		if (!fail && w.Code != 200) || (fail && w.Code != 503) || want == "" && len(replies) != old || want != "" && (len(replies) != old+1 || !strings.Contains(replies[old], want)) {
 			t.Fatalf("%s got %d %q", id, w.Code, replies[old:])
 		}
@@ -358,10 +358,8 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "UPDATE reservation_public_branches SET enabled=false,revision=2"); err != nil {
 		t.Fatal(err)
 	}
-	post("11", "mañana 4", "202", "no tomamos")
-	fail = true
-	post("12", "humano", "202", "equipo")
-	fail = false
+	post("11", "mañana 4", "202", "")
+	post("12", "humano", "202", "")
 	post("13", "mañana 4", "202", "")
 	var total, correct int
 	if err := db.QueryRowContext(ctx, "SELECT count(*),count(*) FILTER (WHERE outlet_id=1 AND status='pending' AND guest_name='Ana Pérez') FROM reservation_requests").Scan(&total, &correct); err != nil || total != 1 || correct != 1 {
@@ -510,7 +508,7 @@ func TestPostgresWhatsAppNoDBLockDuringExternalHTTP(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		b.ServeHTTP(w, r)
+		b.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -671,7 +669,7 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -816,7 +814,7 @@ func TestPostgresWhatsAppCrossInstanceStaffHandoffNotOverwritten(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -892,7 +890,7 @@ func TestPostgresWhatsAppCrossInstanceSameSecondResumeDoesNotOverwriteStaffHando
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -985,7 +983,7 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 

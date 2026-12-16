@@ -5,7 +5,7 @@ import { ApiError, request } from '../api'
 
 type Contact = { Label: string; Phone: string }
 type Settings = {
-  delivery: { accepted: number, delivered: number, read: number, failed: number, unknown: number, last_failure: number }
+  delivery: { delayed: boolean, accepted: number, delivered: number, read: number, failed: number, unknown: number, last_failure: number }
   configured: boolean
   ziggy: boolean
   options: { revision: number; share_pdf: boolean; menu_url: string; contacts: Contact[] }
@@ -76,6 +76,7 @@ onMounted(() => sync())
     <p v-if="saved" role="status">Opciones guardadas.</p>
     <p v-if="busy" role="status">Actualizando…</p>
     <section v-if="state?.delivery" aria-label="Entrega de respuestas">
+      <p v-if="state.delivery.delayed" role="alert">Hay respuestas demoradas. Revisá los chats en WhatsApp Business antes de volver a escribir.</p>
       <h4>Respuestas de las últimas 24 horas</h4>
       <p v-if="state.delivery.failed"><strong>No se pudo entregar · {{ state.delivery.failed }}</strong>. Último intento · {{ new Date(state.delivery.last_failure * 1000).toLocaleString('es-AR') }}. Revisá el chat en WhatsApp Business antes de contactar al cliente.</p>
       <p v-if="state.delivery.unknown">Sin confirmar · {{ state.delivery.unknown }}. Verificá si llegaron antes de volver a escribir.</p>

@@ -62,8 +62,10 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	if err != nil {
 		return err
 	}
-	unlock := b.lockChat(hex.EncodeToString(chat))
-	defer unlock()
+	if !m.Staff {
+		unlock := b.lockChat(hex.EncodeToString(chat))
+		defer unlock()
+	}
 
 	cutoff := b.now().Add(-24 * time.Hour).Unix()
 
