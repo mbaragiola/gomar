@@ -20,7 +20,7 @@ async function run() {
       const { pathname } = new URL(route.request().url())
       if (pathname.startsWith('/api/v1/')) return route.fulfill({ json: fixtures[pathname.slice(7)] ?? [] })
       const file = pathname === '/' ? 'index.html' : path.basename(pathname)
-      if (!['index.html', 'style.css', 'app.js'].includes(file)) return route.abort()
+      if (!['index.html', 'style.css', 'app.js'].includes(file) && !/^chunk-[\w.-]+\.js$/.test(file)) return route.abort()
       return route.fulfill({ path: path.join(root, file) })
     })
     await page.goto('https://gomar.test/')
