@@ -840,3 +840,7 @@ titles and announces changes to assistive technology. These steps require a
 local document and do not give an MCP caller another way to act. Existing
 workflow permissions and handoffs still apply, including the managed
 employee handoff above. Announcements never include temporary passwords.
+
+The private `-admit-owner` command has no HTTP or MCP route. Only the
+local recovery administrator can start it. The isolated restore fixture
+checks email confirmation, the first grant and denied foreign access.
