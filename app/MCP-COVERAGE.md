@@ -895,3 +895,12 @@ profile against the actual menu, previews an unsaved draft locally and
 approves each publication or rollback. MCP never receives the profile,
 draft, author or PDF. The packaged booking journey checks the version
 before and after approval and denies other roles, branches and businesses.
+
+### WhatsApp AI allowance
+
+The scoped `gomar_open_whatsapp_settings` tool returns the same monthly USD
+allowance in cents, usage in billionths of USD, outstanding calls, reset
+timestamp and status as GET `ai-budget`. PUT stays native because it changes
+the amount a branch authorizes the service to spend. The handoff opens the
+review and approval form. The packaged booking journey checks readback
+before and after approval, role denial and business and outlet isolation.

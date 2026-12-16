@@ -14,7 +14,7 @@ func TestWhatsAppChoiceScope(t *testing.T) {
 	now := time.Now()
 	opts := whatsappOptions{Contacts: []whatsappContact{{"Eventos", "+12025550100"}, {"Pedidos", "+12025550101"}}}
 	step := func(text, state, event string) (string, string) {
-		reply, next, err := b.offeredStep(t.Context(), reservationConciergeCatalog{}, publishedReservationBranch{Revision: "one"}, text, state, event, now, opts)
+		reply, next, err := b.offeredStep(t.Context(), reservationConciergeCatalog{}, publishedReservationBranch{Revision: "one"}, text, state, aiTurn{event: event, now: now}, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func TestWhatsAppChoiceList(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		contacts = append(contacts, whatsappContact{fmt.Sprintf("Destino%d", i), "+12025550100"})
 	}
-	body, _, err := b.chatStep(t.Context(), reservationConciergeCatalog{}, "", publishedReservationBranch{}, "menú", "", "", time.Now(), contacts)
+	body, _, err := b.chatStep(t.Context(), reservationConciergeCatalog{}, "", publishedReservationBranch{}, "menú", "", aiTurn{now: time.Now()}, contacts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestWhatsAppInvalidDayRetry(t *testing.T) {
 	state := ""
 	step := func(input, event string) string {
 		t.Helper()
-		reply, next, err := b.offeredStep(t.Context(), reservationConciergeCatalog{}, publishedReservationBranch{Revision: "one"}, input, state, event, now, whatsappOptions{})
+		reply, next, err := b.offeredStep(t.Context(), reservationConciergeCatalog{}, publishedReservationBranch{Revision: "one"}, input, state, aiTurn{event: event, now: now}, whatsappOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

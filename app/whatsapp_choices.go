@@ -17,7 +17,8 @@ func (b *whatsappBot) choiceID(event, action string) string {
 	return "choice." + action + "." + hex.EncodeToString(b.digest("choice", event+"."+action)[:16])
 }
 
-func (b *whatsappBot) offeredStep(ctx context.Context, catalog reservationConciergeCatalog, branch publishedReservationBranch, text, selection, event string, now time.Time, opts whatsappOptions) (string, string, error) {
+func (b *whatsappBot) offeredStep(ctx context.Context, catalog reservationConciergeCatalog, branch publishedReservationBranch, text, selection string, ai aiTurn, opts whatsappOptions) (string, string, error) {
+	event, now := ai.event, ai.now
 	revision := hex.EncodeToString(b.digest("menu", fmt.Sprint(branch.Revision, "/", opts.Revision, "/", b.openAIKey != "", "/", b.ziggy != nil, "/", opts.Contacts))[:16])
 	prefix, step, bound := strings.Cut(selection, "|")
 	old := strings.Fields(prefix)
@@ -59,7 +60,7 @@ func (b *whatsappBot) offeredStep(ctx context.Context, catalog reservationConcie
 			return slotChoices(fields[4:], 8), bind(step), nil
 		}
 	}
-	reply, next, err := b.chatStep(ctx, catalog, b.cfg.Venue, branch, text, step, event, now, opts.Contacts)
+	reply, next, err := b.chatStep(ctx, catalog, b.cfg.Venue, branch, text, step, ai, opts.Contacts)
 	if next == "menu" {
 		return reply, "menu|" + bind(""), err
 	}

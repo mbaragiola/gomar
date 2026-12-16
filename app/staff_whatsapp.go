@@ -94,7 +94,12 @@ func (b *whatsappBot) replyStaff(ctx context.Context, m publicwhatsapp.Message, 
 	intent := strings.ToLower(text)
 	if b.openAIKey != "" && strings.HasPrefix(intent, "ia ") && len(text) <= 180 && !strings.ContainsAny(text, "@+|") {
 		var choice struct{ Intent string }
-		if b.classify(ctx, "Classify a staff request about invoice submissions, payment receipt submissions or the count of their own pending files. Return JSON with intent factura, pago, pendientes or desconocido. Anything else is desconocido.", text[3:], &choice) {
+		var outlet int64
+		if err := b.db.QueryRowContext(ctx, "SELECT id FROM outlets WHERE record_id=$1 AND active", s.Outlet).Scan(&outlet); err != nil {
+			return err
+		}
+		turn := aiTurn{outlet: outlet, event: fmt.Sprintf("%x", b.digest("staff", m.ID)), chat: b.digest("staff-chat", m.Guest), now: b.now()}
+		if b.classify(ctx, turn, "Classify a staff request about invoice submissions, payment receipt submissions or the count of their own pending files. Return JSON with intent factura, pago, pendientes or desconocido. Anything else is desconocido.", text[3:], &choice) {
 			intent = choice.Intent
 		}
 	}

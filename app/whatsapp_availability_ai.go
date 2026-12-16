@@ -12,7 +12,8 @@ import (
 
 // The optional model can only suggest search parameters. Never pass through
 // its text, a customer identifier, the conversation or any booking tools.
-func (b *whatsappBot) parseAvailability(ctx context.Context, query string, now time.Time) (string, int, bool) {
+func (b *whatsappBot) parseAvailability(ctx context.Context, query string, ai aiTurn) (string, int, bool) {
+	now := ai.now
 	if b.openAIKey == "" || len(query) > 180 || strings.ContainsAny(query, "@+|") || strings.Contains(strings.ToLower(query), "confirmo") {
 		return "", 0, false
 	}
@@ -21,7 +22,7 @@ func (b *whatsappBot) parseAvailability(ctx context.Context, query string, now t
 		Date   string
 		People int
 	}
-	if !b.classify(ctx, prompt, query, &result) || result.People < 1 || result.People > 12 {
+	if !b.classify(ctx, ai, prompt, query, &result) || result.People < 1 || result.People > 12 {
 		return "", 0, false
 	}
 	date, err := reservationDay(result.Date)
@@ -31,7 +32,7 @@ func (b *whatsappBot) parseAvailability(ctx context.Context, query string, now t
 	return result.Date, result.People, true
 }
 
-func (b *whatsappBot) classify(ctx context.Context, prompt, query string, result any) bool {
+func (b *whatsappBot) classify(ctx context.Context, ai aiTurn, prompt, query string, result any) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	body, err := json.Marshal(map[string]any{
@@ -39,7 +40,7 @@ func (b *whatsappBot) classify(ctx context.Context, prompt, query string, result
 		"response_format": map[string]string{"type": "json_object"},
 		"messages":        []map[string]string{{"role": "system", "content": prompt}, {"role": "user", "content": query}},
 	})
-	if err != nil {
+	if err != nil || len(body) > 2048 || !b.reserveCall(ctx, ai) {
 		return false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
@@ -54,9 +55,13 @@ func (b *whatsappBot) classify(ctx context.Context, prompt, query string, result
 	}
 	defer resp.Body.Close()
 	var out struct {
+		Usage struct {
+			Input  int64 `json:"prompt_tokens"`
+			Output int64 `json:"completion_tokens"`
+		}
 		Choices []struct{ Message struct{ Content string } }
 	}
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&out) != nil || len(out.Choices) != 1 {
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&out) != nil || !b.reconcile(ctx, ai, out.Usage.Input, out.Usage.Output) || len(out.Choices) != 1 {
 		return false
 	}
 	return json.Unmarshal([]byte(out.Choices[0].Message.Content), result) == nil

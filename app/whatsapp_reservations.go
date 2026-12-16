@@ -214,7 +214,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			text = "menú"
 		}
 	}
-	reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
+	reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), chat, now)
 	if err != nil {
 		b.releaseEventClaim(event, claimToken)
 		return err
@@ -391,7 +391,7 @@ func bookingDate(s string, now time.Time) string {
 	return s
 }
 
-func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, event string, now time.Time) (string, string, error) {
+func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, event string, chat []byte, now time.Time) (string, string, error) {
 	c := b.cfg
 	unavailable := "Por ahora no tomamos reservas por acá."
 	business, err := loadPublishedReservationBusiness(ctx, b.db, c.Business)
@@ -415,7 +415,7 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 		if err != nil {
 			return "", "", err
 		}
-		return b.offeredStep(ctx, catalog, branch, text, selection, event, now, opts)
+		return b.offeredStep(ctx, catalog, branch, text, selection, aiTurn{branch.scope.outlet, event, chat, now}, opts)
 	}
 	return unavailable, "", nil
 }
@@ -432,7 +432,8 @@ func whatsappGreeting(ai, ziggy bool) (string, int) {
 }
 
 // Keep the offered times so a number never changes meaning if a slot fills.
-func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
+func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection string, ai aiTurn, contacts []whatsappContact) (string, string, error) {
+	event, now := ai.event, ai.now
 	menu, firstContact := whatsappGreeting(b.openAIKey != "", b.ziggy != nil)
 	for i, contact := range contacts {
 		menu += fmt.Sprintf("\n%d · %s", firstContact+i, contact.Label)
@@ -463,6 +464,12 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 			}
 			return policy + "\n" + menu, "", nil
 		case "3":
+			if b.openAIKey != "" {
+				summary, err := budgetSummary(ctx, b.db, ai.outlet, b.pricing(), now)
+				if err != nil || !summary.Priced || summary.Exhausted {
+					return "La IA no está disponible. " + welcome, "", nil
+				}
+			}
 			if b.ziggy != nil {
 				return ziggyPrompt, rev + " ziggy", nil
 			}
@@ -488,7 +495,7 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 				}
 				agent.facts = review.guestFacts()
 			}
-			result := b.ziggyReplyUsing(ctx, &agent, strings.Join(f, " "), now)
+			result := b.ziggyReplyUsing(ctx, &agent, strings.Join(f, " "), now, func(prompt, query string, result any) bool { return b.classify(ctx, ai, prompt, query, result) })
 			switch result.Action {
 			case "human":
 				return ziggyHandoff, "human", nil
@@ -511,11 +518,11 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 			case "refuse":
 				return "Solo puedo ayudarte con el local y las reservas.", rev + " ziggy", nil
 			default:
-				return ziggyUnavailable, "", nil
+				return ziggyUnavailable + "\n" + welcome, "", nil
 			}
 		case "ai":
 			if b.openAIKey != "" && len(f) > 1 && strings.EqualFold(f[0], "ia") {
-				day, n, ok := b.parseAvailability(ctx, strings.Join(f[1:], " "), now)
+				day, n, ok := b.parseAvailability(ctx, strings.Join(f[1:], " "), ai)
 				if ok {
 					f = []string{day, strconv.Itoa(n)}
 					break

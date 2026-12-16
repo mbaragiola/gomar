@@ -257,6 +257,18 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     owner.reload()
     answers.get_by_role("button", name="Revisar respuestas").click()
     expect(hours).to_have_value("Viernes de 20 a 23")
+
+    budget = owner.get_by_role("region", name="Consumo de IA")
+    expect(budget).to_contain_text("IA desactivada")
+    assert info["budget"]["currency"] == "USD" and info["budget"]["cents"] == 0
+    budget.get_by_label("Límite mensual en USD").fill("3.25")
+    budget.get_by_role("button", name="Revisar límite").click()
+    expect(budget).to_contain_text("Autorizás un límite mensual de USD 3.25")
+    assert call("gomar_open_whatsapp_settings", scope)["budget"]["cents"] == 0
+    budget.get_by_role("button", name="Aprobar límite").click()
+    expect(budget).to_contain_text("de USD 3.25.")
+    approved = call("gomar_open_whatsapp_settings", scope)["budget"]
+    assert approved["cents"] == 325 and not approved["enabled"] and approved["revision"] == 1
     sql("""
     INSERT INTO gomar.whatsapp_handoffs(id,outlet,chat_key,suffix,requested)
     SELECT gen_random_uuid(),o.record_id,sha256(convert_to('waiting-'||i,'UTF8')),

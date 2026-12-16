@@ -2,8 +2,7 @@ package main
 
 import (
 	"context"
-	"io"
-	"net/http"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -35,16 +34,17 @@ func TestZiggyBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	response := `{"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`
-	b := whatsappBot{ziggy: a, openAIKey: "sk-test", client: &http.Client{Transport: whatsappTransport(func(r *http.Request) (*http.Response, error) {
-		calls++
-		body, _ := io.ReadAll(r.Body)
-		if r.Header.Get("Authorization") != "Bearer sk-test" || strings.Contains(string(body), "Calle Uno") || !strings.Contains(string(body), "mañana para cuatro") {
-			t.Fatal("unexpected request")
-		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
-	})}}
-	ask := func(q string) ziggyResult { return b.ziggyReply(context.Background(), q, time.Now()) }
+	response := `{"intent":"availability","date":"2030-11-20","people":4}`
+	b := whatsappBot{ziggy: a, openAIKey: "sk-test"}
+	ask := func(q string) ziggyResult {
+		return b.ziggyReplyUsing(context.Background(), a, q, time.Now(), func(prompt, query string, result any) bool {
+			calls++
+			if strings.Contains(prompt, "Calle Uno") || query != "mañana para cuatro" {
+				t.Fatal("unexpected classifier input")
+			}
+			return json.Unmarshal([]byte(response), result) == nil
+		})
+	}
 	if got := ask("¿Hay patio?"); got.Action != "answer" || got.Text != "Hay patio." {
 		t.Fatal(got)
 	}
@@ -59,12 +59,12 @@ func TestZiggyBinary(t *testing.T) {
 	if got := ask("mañana para cuatro"); got.Action != "availability" || got.People != 4 || got.Text != "2030-11-20" || calls != 1 {
 		t.Fatal(got, calls)
 	}
-	response = `{"choices":[{"message":{"content":"{\"intent\":\"book_and_pay\"}"}}]}`
+	response = `{"intent":"book_and_pay"}`
 	if got := ask("mañana para cuatro"); got.Action != "refuse" || calls != 2 {
 		t.Fatal(got)
 	}
 
-	b.client.Transport = whatsappTransport(func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	response = ""
 	if ask("mañana para cuatro").Action != "" {
 		t.Fatal("model timeout")
 	}

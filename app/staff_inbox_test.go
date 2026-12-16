@@ -154,7 +154,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 			if strings.Contains(string(raw), m.Email) || strings.Contains(string(raw), pair.Code) || strings.Contains(string(raw), "12025550100") {
 				t.Fatal("private model input")
 			}
-			body = `{"choices":[{"message":{"content":"{\"intent\":\"pago\"}"}}]}`
+			body = `{"usage":{"prompt_tokens":100,"completion_tokens":10},"choices":[{"message":{"content":"{\"intent\":\"pago\"}"}}]}`
 		default:
 			t.Fatal(r.URL.Host)
 		}
@@ -175,6 +175,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 	post()
 	msg.Text = "ia quiero enviar un pago"
 	bot.openAIKey = "synthetic"
+	seedAIBudget(t, bot)
 	post()
 	post()
 	if calls != 3 {
