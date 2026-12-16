@@ -168,3 +168,17 @@ Each reply replaces the chat's previous offer. A changed menu, a forwarded
 or repeated tap or an expired offer asks the guest to choose again.
 Availability is checked again before the guest confirms a booking.
 No staff endpoint or MCP action can answer for a guest.
+
+## Staff requests
+
+Reservas shows the last four digits and request time for open requests.
+Match both in the branch's WhatsApp Business inbox. If the match is
+ambiguous, check the thread before replying. Gomar keeps no transcript
+in the task. Access ends after 24 hours and the minute sweep removes
+expired tasks. A new request alerts each open panel once. Refresh runs
+every 30 seconds while visible.
+
+**Me ocupo** claims the task. Use **Dejar para otro turno** to release it.
+A staff echo stops the wait timer. A bot acknowledgment does not count.
+Closing records the operator and leaves the bot paused. The guest can
+send **bot** to restart it.

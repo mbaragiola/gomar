@@ -872,3 +872,16 @@ Guest list replies enter only through the signed provider callback.
 Only the guest can select an offer in their chat. No staff action is
 required. The packaged settings handoff still checks the selected branch
 and never returns private destination numbers or choice identifiers.
+
+### Requests for a person
+
+The packaged WhatsApp settings tool shows unanswered requests and opens
+the selected branch in Reservas. Thread matching, taking responsibility,
+release at shift change and closure stay in the signed-in app. A person
+must compare the request time and last four digits with the verified
+WhatsApp Business inbox and accept responsibility under their own name.
+MCP receives no suffix, guest message or staff identity. The packaged
+journey covers this handoff, other outlets and businesses and denied roles.
+The dashboard pages through 100 requests at a time. Alerts and the MCP
+waiting count include the entire branch's unanswered requests in the last
+24 hours. The packaged journey checks the 101st guest and a claim on page two.

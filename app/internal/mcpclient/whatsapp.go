@@ -15,6 +15,7 @@ type DeliverySummary struct {
 	LastFailure int64 `json:"last_failure"`
 }
 type WhatsAppSettings struct {
+	Waiting      int             `json:"waiting"`
 	Delivery     DeliverySummary `json:"delivery"`
 	FirstContact int             `json:"first_contact"`
 	Ziggy        bool            `json:"ziggy"`
