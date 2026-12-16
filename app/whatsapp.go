@@ -159,6 +159,10 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 }
 
 func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.receive(w, r, (*whatsappBot).enqueue)
+}
+
+func (h *whatsappWebhook) receive(w http.ResponseWriter, r *http.Request, accept func(*whatsappBot, context.Context, publicwhatsapp.Message) error) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
@@ -215,7 +219,7 @@ func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if b.cfg.StaffOutletUUID != "" {
 			err = b.processStaff(r.Context(), m)
 		} else if m.MediaID == "" {
-			err = b.process(r.Context(), m)
+			err = accept(b, r.Context(), m)
 		}
 		<-h.workers
 		if err != nil {

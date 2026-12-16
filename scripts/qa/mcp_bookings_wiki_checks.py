@@ -139,11 +139,15 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert not forbidden, "staff approval attempted public intake or notification"
 
     sql("""
+    INSERT INTO gomar.whatsapp_queue(event_key,number_key,chat_key,outlet,payload,queued,expires)
+    SELECT sha256('event'),sha256('number'),sha256('chat'),record_id,sha256('fixture'),
+           extract(epoch from now())::bigint-60,extract(epoch from now())::bigint+1200 FROM gomar.outlets WHERE id=1;
     INSERT INTO gomar.whatsapp_receipts(attempt,outlet,recipient,started,state)
     SELECT sha256(convert_to(v.state||o.id,'UTF8')),o.record_id,sha256('guest'),extract(epoch from now())::bigint,v.state
     FROM gomar.outlets o CROSS JOIN (VALUES ('failed'),('unknown'),('read')) v(state)
     """)
     handoff = call("gomar_open_whatsapp_settings", scope)
+    assert handoff["delivery"]["delayed"] is True
     assert handoff["delivery"]["failed"] == handoff["delivery"]["unknown"] == handoff["delivery"]["read"] == 1
     assert handoff["delivery"]["accepted"] == handoff["delivery"]["delivered"] == 0
     assert handoff["ziggy"] is False and handoff["first_contact"] == 3
@@ -152,6 +156,7 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     wa = owner.get_by_role("region", name="WhatsApp del local", exact=True)
     expect(wa).to_be_visible()
     report = wa.get_by_role("region", name="Entrega de respuestas")
+    expect(report).to_contain_text("Hay respuestas demoradas")
     expect(report).to_contain_text("No se pudo entregar · 1")
     expect(report).to_contain_text("Sin confirmar · 1")
     expect(report).to_contain_text("Leídas · 1")
@@ -187,7 +192,7 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     url = wa.get_by_label("Enlace a la carta PDF", exact=True)
     url.fill("http://menu.example.com/carta.pdf")
     wa.get_by_role("button", name="Revisar cambios").click()
-    expect(wa.get_by_role("alert")).to_contain_text("https://")
+    expect(wa.get_by_role("alert").filter(has_text="https://")).to_be_visible()
     menu_url = "https://menu.example.com/carta.pdf"
     url.fill(menu_url)
     expect(wa.get_by_role("link", name="Vista previa de la carta")).to_have_attribute("href", menu_url)

@@ -6,6 +6,7 @@ import (
 )
 
 type DeliverySummary struct {
+	Delayed     bool  `json:"delayed"`
 	Accepted    int   `json:"accepted"`
 	Delivered   int   `json:"delivered"`
 	Read        int   `json:"read"`

@@ -19,7 +19,10 @@ func (b *whatsappBot) sendReply(ctx context.Context, event []byte, to, text stri
 	c := b.cfg
 	result, err := b.db.ExecContext(ctx, `INSERT INTO whatsapp_receipts(attempt,outlet,recipient,started)
  SELECT $1,o.record_id,$2,$3 FROM reservation_public_branches p JOIN outlets o ON o.id=p.outlet_id
- WHERE p.business_slug=$4 AND p.slug=$5 AND p.venue=$6 ON CONFLICT DO NOTHING`, event, b.digest("recipient", to), b.now().Unix(), c.Business, c.Branch, c.Venue)
+ JOIN entities e ON e.id=o.entity_id
+ WHERE p.business_slug=$4 AND p.slug=$5 AND p.venue=$6 AND p.enabled AND o.active AND e.active
+ AND NOT EXISTS (SELECT 1 FROM whatsapp_queue q WHERE q.event_key=$1 AND q.expires<=$3)
+ ON CONFLICT DO NOTHING`, event, b.digest("recipient", to), b.now().Unix(), c.Business, c.Branch, c.Venue)
 	if err != nil {
 		return err
 	}
@@ -73,8 +76,10 @@ func deliverySummary(ctx context.Context, tx *sql.Tx, outlet int64) (mcpclient.D
 	var v mcpclient.DeliverySummary
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE state='accepted'),count(*) FILTER(WHERE state='delivered'),
  count(*) FILTER(WHERE state='read'),count(*) FILTER(WHERE state='failed'),count(*) FILTER(WHERE state='unknown'),
- coalesce(max(started) FILTER(WHERE state='failed'),0)
- FROM whatsapp_receipts r JOIN outlets o ON o.record_id=r.outlet WHERE o.id=$1 AND started>$2`, outlet, time.Now().Add(-receiptLifetime).Unix()).Scan(&v.Accepted, &v.Delivered, &v.Read, &v.Failed, &v.Unknown, &v.LastFailure)
+ coalesce(max(started) FILTER(WHERE state='failed'),0),
+ EXISTS(SELECT 1 FROM whatsapp_queue q JOIN outlets branch ON branch.record_id=q.outlet
+ WHERE branch.id=$1 AND q.expires>$3 AND q.queued<=$3-30)
+ FROM whatsapp_receipts r JOIN outlets o ON o.record_id=r.outlet WHERE o.id=$1 AND started>$2`, outlet, time.Now().Add(-receiptLifetime).Unix(), time.Now().Unix()).Scan(&v.Accepted, &v.Delivered, &v.Read, &v.Failed, &v.Unknown, &v.LastFailure, &v.Delayed)
 	return v, err
 }
 
