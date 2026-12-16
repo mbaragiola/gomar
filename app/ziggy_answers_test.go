@@ -58,6 +58,24 @@ func TestPostgresZiggyAnswers(t *testing.T) {
 		}
 		return r
 	}
+	defaults := ziggyFacts{Hours: "lunes", Vegan: "sopa", Vegetarian: "sopa"}
+	if _, err := db.ExecContext(ctx, "INSERT INTO reservation_menus(outlet_id,body,updated_at,updated_by) VALUES(2,'carta con sopa de calabaza','now',1)"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := readZiggyReview(ctx, db, 2, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE reservation_menus SET body='carta sin opciones vegetarianas' WHERE outlet_id=2"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := readZiggyReview(ctx, db, 2, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Revision != 0 || before.Menu == after.Menu || !after.Changed || after.guestFacts() != (ziggyFacts{Hours: "lunes"}) || after.Facts != defaults {
+		t.Fatal("unreviewed menu", after)
+	}
 	initial := read(1)
 	if publish(1, initial, "lunes", "staff") == nil || publish(3, initial, "lunes", "administration") == nil {
 		t.Fatal("unauthorized")

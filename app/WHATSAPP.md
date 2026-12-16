@@ -172,7 +172,9 @@ send **bot** to restart it.
 ### Review Ziggy answers
 
 In Reservas open WhatsApp and select Revisar respuestas. The first draft
-uses the operator profile. Later drafts start with the branch publication.
+uses the operator profile. Staff answer dietary questions until the first
+publication. Guests can still ask for hours. Later drafts start with the
+branch publication.
 A preview shows the answer for a sample intent without contacting a model.
 Blank facts and allergy questions go to staff. Review changes and publish.
 To roll back, load the previous version as a draft and publish again.
