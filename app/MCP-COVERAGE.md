@@ -821,3 +821,8 @@ to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
 packaged booking journey tests the link, browser edits and scope denials.
+
+The signed WhatsApp status callback runs only at provider ingress.
+Administrators see the same 24-hour delivery counts and last failure time
+in branch settings and through `gomar_open_whatsapp_settings`. The packaged
+journey checks branch separation, other businesses and denied roles.

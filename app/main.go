@@ -292,6 +292,7 @@ func main() {
 	go application.stagedIntakeSweepLoop(pruneContext)
 	go application.credentialPruneLoop(pruneContext)
 	go application.reservationExpiryLoop(pruneContext)
+	go application.pruneReceipts(pruneContext)
 	if ingress != nil {
 		if err := ingress.serve(server, protectedUnixShutdownGrace, func() {
 			fmt.Printf("unix://%s\n", *unixPath)

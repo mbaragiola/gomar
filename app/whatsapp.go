@@ -180,6 +180,16 @@ func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	for _, s := range publicwhatsapp.Statuses(raw) {
+		b := h.numbers[s.Phone]
+		if b == nil || b.cfg.BusinessID != s.Business || s.Timestamp > b.now().Add(time.Minute).Unix() || s.Timestamp <= b.now().Add(-receiptLifetime).Unix() {
+			continue
+		}
+		if err = b.receipt(r.Context(), s); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+	}
 	for _, m := range publicwhatsapp.Messages(raw) {
 		b := h.numbers[m.PhoneNumberID]
 		if b == nil || b.cfg.BusinessID != m.BusinessID {
@@ -212,27 +222,27 @@ func (b *whatsappBot) digest(kind, id string) []byte {
 	return h.Sum(nil)
 }
 
-func (b *whatsappBot) send(ctx context.Context, to, text string) error {
-	payload, err := json.Marshal(publicwhatsapp.Draft{MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}})
+func (b *whatsappBot) sendMessage(ctx context.Context, to, text, callback string) (string, error) {
+	payload, err := json.Marshal(publicwhatsapp.Draft{Callback: callback, MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}})
 	if err != nil {
-		return err
+		return "", err
 	}
 	r, err := http.NewRequestWithContext(ctx, "POST", "https://graph.facebook.com/v27.0/"+b.cfg.PhoneNumberID+"/messages", bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return "", err
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+b.cfg.AccessToken)
 	resp, err := b.client.Do(r)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	var result struct{ Messages []struct{ ID string } }
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&result) != nil || len(result.Messages) != 1 || result.Messages[0].ID == "" {
-		return errors.New("WhatsApp did not accept reply")
+		return "", errors.New("WhatsApp did not accept reply")
 	}
-	return nil
+	return result.Messages[0].ID, nil
 }
 
 // Use the configured HTTPS authority, never an incoming Host header.

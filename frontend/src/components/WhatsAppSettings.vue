@@ -5,6 +5,7 @@ import { ApiError, request } from '../api'
 
 type Contact = { Label: string; Phone: string }
 type Settings = {
+  delivery: { accepted: number, delivered: number, read: number, failed: number, unknown: number, last_failure: number }
   configured: boolean
   ziggy: boolean
   options: { revision: number; share_pdf: boolean; menu_url: string; contacts: Contact[] }
@@ -74,6 +75,13 @@ onMounted(() => sync())
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="saved" role="status">Opciones guardadas.</p>
     <p v-if="busy" role="status">Actualizando…</p>
+    <section v-if="state?.delivery" aria-label="Entrega de respuestas">
+      <h4>Respuestas de las últimas 24 horas</h4>
+      <p v-if="state.delivery.failed"><strong>No se pudo entregar · {{ state.delivery.failed }}</strong>. Último intento · {{ new Date(state.delivery.last_failure * 1000).toLocaleString('es-AR') }}. Revisá el chat en WhatsApp Business antes de contactar al cliente.</p>
+      <p v-if="state.delivery.unknown">Sin confirmar · {{ state.delivery.unknown }}. Verificá si llegaron antes de volver a escribir.</p>
+      <p>Aceptadas por WhatsApp · {{ state.delivery.accepted }} · Entregadas · {{ state.delivery.delivered }} · Leídas · {{ state.delivery.read }}</p>
+      <p>La entrega del mensaje no cambia el estado de la reserva.</p>
+    </section>
     <form v-if="state" @submit.prevent="review" @input="saved = false">
       <p>{{ state.configured ? 'Número configurado. Verificá la conexión en Meta.' : 'Sin número configurado. Podés preparar las opciones antes de conectar WhatsApp.' }}</p>
       <p v-if="state.ziggy"><strong>Ziggy configurado.</strong> La opción 3 permite consultar por el local y buscar mesas disponibles. El equipo confirma las reservas.</p>

@@ -257,7 +257,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("10", "confirmo Ana Pérez", "202", "todavía no está confirmada")
 	fail = false
 	post("10-retyped", "confirmo Ana Pérez", "202", "Ya recibimos")
-	post("10", "confirmo Ana Pérez", "202", "asistente")
+	post("10", "confirmo Ana Pérez", "202", "")
 	post("10", "confirmo Ana Pérez", "202", "")
 	bot := b.numbers["202"]
 	bot.openAIKey = "sk-fixture"
@@ -714,7 +714,7 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 		t.Fatalf("stored events=%d err=%v, want 1", storedEvents, err)
 	}
 
-	// Failed delivery releases the DB event claim so a retry on the other instance succeeds.
+	// An ambiguous result must not cause a second dispatch on another instance.
 	totalSends.Store(0)
 	metaRelease = make(chan struct{})
 	close(metaRelease)
@@ -725,12 +725,12 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 	}
 	failMeta.Store(false)
 	if code := postTo(instB, retryRaw); code != 200 {
-		t.Fatalf("expected 200 on retry after claim release, got %d", code)
+		t.Fatalf("expected 200 on duplicate callback, got %d", code)
 	}
-	if sends := totalSends.Load(); sends != 2 {
-		t.Fatalf("expected 1 failed + 1 retry send = 2, got %d", sends)
+	if sends := totalSends.Load(); sends != 1 {
+		t.Fatalf("expected one dispatch despite a retry, got %d", sends)
 	}
-	t.Logf("two-instance dedup: duplicate_sends=1 stored_events=%d in_use_during_http=0 retry_recovered=true", storedEvents)
+	t.Logf("two-instance dedup: duplicate_sends=1 stored_events=%d in_use_during_http=0 retry_suppressed=true", storedEvents)
 
 	// Queue A for longer than the lease, then retry on B during delivery.
 	totalSends.Store(0)

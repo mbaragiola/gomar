@@ -134,12 +134,23 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert sql("SELECT count(*) FROM gomar.mcp_reservation_confirm_proposals") == "1"
     assert not forbidden, "staff approval attempted public intake or notification"
 
+    sql("""
+    INSERT INTO gomar.whatsapp_receipts(attempt,outlet,recipient,started,state)
+    SELECT sha256(convert_to(v.state||o.id,'UTF8')),o.record_id,sha256('guest'),extract(epoch from now())::bigint,v.state
+    FROM gomar.outlets o CROSS JOIN (VALUES ('failed'),('unknown'),('read')) v(state)
+    """)
     handoff = call("gomar_open_whatsapp_settings", scope)
+    assert handoff["delivery"]["failed"] == handoff["delivery"]["unknown"] == handoff["delivery"]["read"] == 1
+    assert handoff["delivery"]["accepted"] == handoff["delivery"]["delivered"] == 0
     assert handoff["ziggy"] is False
     assert handoff["handoff_url"] == "/#whatsapp/1/1" and handoff["contact_count"] == 0
     owner.goto(origin + handoff["handoff_url"])
     wa = owner.get_by_role("region", name="WhatsApp del local", exact=True)
     expect(wa).to_be_visible()
+    report = wa.get_by_role("region", name="Entrega de respuestas")
+    expect(report).to_contain_text("No se pudo entregar · 1")
+    expect(report).to_contain_text("Sin confirmar · 1")
+    expect(report).to_contain_text("Leídas · 1")
     wa.get_by_role("button", name="Agregar destino").click()
     wa.get_by_placeholder("Eventos").fill("Eventos")
     wa.get_by_role("textbox", name="WhatsApp con código de país").fill("+12025550100")

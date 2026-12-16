@@ -162,7 +162,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		return b.send(ctx, m.Guest, "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot.")
+		return b.sendReply(ctx, event, m.Guest, "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot.")
 	}
 	// Automated flow: commit the recoverable 'processing' event lease and release the DB connection
 	// before running OpenAI/Ziggy/reservation lookups and Meta delivery.
@@ -294,7 +294,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			return err
 		}
 		if reply != "" {
-			return b.send(ctx, m.Guest, reply)
+			return b.sendReply(ctx, event, m.Guest, reply)
 		}
 		return nil
 	}
@@ -329,7 +329,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 			b.releaseEventClaim(event, claimToken)
 			return errWhatsAppEventInProgress
 		}
-		if err = b.send(ctx, m.Guest, reply); err != nil {
+		if err = b.sendReply(ctx, event, m.Guest, reply); err != nil {
 			b.releaseEventClaim(event, claimToken)
 			return err
 		}
