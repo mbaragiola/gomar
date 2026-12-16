@@ -27,7 +27,6 @@ import ProviderSignIn from './components/ProviderSignIn.vue'
 import EmployeeSignIn from './components/EmployeeSignIn.vue'
 import ManageEmployees from './components/ManageEmployees.vue'
 import StaffModuleGrid from './components/StaffModuleGrid.vue'
-import PublicReservations from './components/PublicReservations.vue'
 import StaffReservations from './components/StaffReservations.vue'
 import ReconciliationPanel from './components/ReconciliationPanel.vue'
 import RestoreRemovedDraft from './components/RestoreRemovedDraft.vue'
@@ -40,7 +39,6 @@ import { draftQueueResponse } from './document-draft-queue'
 import type { DraftQueueRow } from './document-draft-queue'
 import type { Document, Entity, EntityManagement, IntakeOperation, OcrConfig, OcrDraft, Outlet, Payable, Payment, Supplier } from './types'
 
-const publicVenue = /^\/reservas\/([a-z0-9][a-z0-9-]{0,63})\/?$/.exec(window.location.pathname)?.[1]
 const authenticated = ref(false)
 const revokingSession = ref(false)
 const providerSignInBusy = ref(false)
@@ -728,7 +726,7 @@ function rejectLocalSession() {
 }
 
 watch(pendingSignOut, attempt => {
-  if (attempt && !publicVenue) endLocalSession()
+  if (attempt) endLocalSession()
 }, { flush: 'sync' })
 
 async function retrySignOut() {
@@ -2013,7 +2011,6 @@ async function downloadPaymentReceipt(payment: Payment) {
 let stopObservingSession: (() => void) | undefined
 
 onMounted(() => {
-  if (publicVenue) return
   readWorkspaceReturn()
   window.addEventListener('pageshow', revalidateRestoredWorkspace)
   window.addEventListener('hashchange', syncAttachmentHandoff)
@@ -2035,9 +2032,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PublicReservations v-if="publicVenue" :venue="publicVenue" />
-
-  <div v-else-if="loading" class="center-page" aria-live="polite">Cargando…</div>
+  <div v-if="loading" class="center-page" aria-live="polite">Cargando…</div>
 
   <main v-else-if="pendingSignOut" class="login-page">
     <section class="login-card">

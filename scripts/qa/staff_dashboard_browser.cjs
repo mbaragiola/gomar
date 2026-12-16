@@ -28,7 +28,7 @@ async function staffContext(browser, device) {
 function staffAsset(route, pathname) {
   if (pathname !== '/' && pathname !== '/pos' && !pathname.startsWith('/static/')) return
   const name = pathname === '/' ? 'index.html' : pathname === '/pos' ? 'pos-shell.html' : path.basename(pathname)
-  if (!['index.html', 'pos-shell.html', 'app.js', 'style.css'].includes(name)) return route.fulfill({ status: 404 })
+  if (!['index.html', 'pos-shell.html', 'app.js', 'style.css'].includes(name) && !/^chunk-[\w.-]+\.js$/.test(name)) return route.fulfill({ status: 404 })
   const contentType = name.endsWith('.html') ? 'text/html' : name.endsWith('.js') ? 'application/javascript' : 'text/css'
   return fs.readFile(path.join(root, name)).then(body => route.fulfill({ contentType, body }))
 }

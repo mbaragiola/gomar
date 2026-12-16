@@ -1,15 +1,19 @@
-import { createApp, defineComponent, h, shallowRef } from 'vue'
-import App from './App.vue'
+import { createApp, defineAsyncComponent, defineComponent, h, shallowRef } from 'vue'
 import { pendingSignOut, syncPendingSignOut } from './session-revocation'
-import PosRoute from './pos/PosRoute.vue'
-import NativeSignup from './signup/NativeSignup.vue'
-import ReconciliationCloseHandoff from './components/ReconciliationCloseHandoff.vue'
 import { isReconciliationCloseHandoff } from './reconciliation-close-handoff'
-import PayableEligibilityHandoff from './components/PayableEligibilityHandoff.vue'
 import { isPayableEligibilityHandoff } from './payable-eligibility-handoff'
 import { APP_THEME, appTheme } from './theme'
+import { appName } from './app-brand'
 import { addStaffManifest } from './appInstall'
 import './style.css'
+
+const App = defineAsyncComponent(() => import('./App.vue'))
+const PosRoute = defineAsyncComponent(() => import('./pos/PosRoute.vue'))
+const NativeSignup = defineAsyncComponent(() => import('./signup/NativeSignup.vue'))
+const ReconciliationCloseHandoff = defineAsyncComponent(() => import('./components/ReconciliationCloseHandoff.vue'))
+const PayableEligibilityHandoff = defineAsyncComponent(() => import('./components/PayableEligibilityHandoff.vue'))
+
+const PublicReservations = defineAsyncComponent(() => import('./components/PublicReservations.vue'))
 
 const address = () => ({
   hash: window.location.hash,
@@ -25,6 +29,11 @@ window.addEventListener('storage', syncPendingSignOut)
 
 const Root = defineComponent(() => () => {
   const { path, hash, search, emptyQuery } = route.value
+  const publicVenue = /^\/reservas\/([a-z0-9][a-z0-9-]{0,63})\/?$/.exec(path)?.[1]
+  if (publicVenue) {
+    document.title = `${appName} · Reservas`
+    return h(PublicReservations, { venue: publicVenue })
+  }
   if (pendingSignOut.value) return h(App)
   // Choose the isolated shell before mounting anything that loads staff data.
   if (path === '/alta') return h(NativeSignup, { key: `${search}:${hash}:${emptyQuery}`, validAddress: !hash && !search && !emptyQuery })

@@ -48,9 +48,12 @@ export default defineConfig({
     outDir: '../var/static',
     emptyOutDir: true,
     manifest: true,
+    cssCodeSplit: false,
     rollupOptions: {
+      preserveEntrySignatures: 'strict',
       output: {
         entryFileNames: 'app.js',
+        chunkFileNames: 'chunk-[name]-[hash].js',
         assetFileNames: (asset) => asset.names.some((name) => name.endsWith('.css')) ? 'style.css' : 'assets/[name][extname]',
       },
     },

@@ -21,7 +21,7 @@ const product = 'https://product.gomar.test'
 function serveBuiltAsset(route, pathname) {
   if (pathname !== '/' && pathname !== '/pos' && !pathname.startsWith('/static/')) return null
   const name = pathname === '/' ? 'index.html' : pathname === '/pos' ? 'pos-shell.html' : path.basename(pathname)
-  if (!['index.html', 'pos-shell.html', 'app.js', 'style.css'].includes(name)) {
+  if (!['index.html', 'pos-shell.html', 'app.js', 'style.css'].includes(name) && !/^chunk-[\w.-]+\.js$/.test(name)) {
     return route.fulfill({ status: 404 })
   }
   const contentType = name.endsWith('.html')
