@@ -27,7 +27,6 @@ import ProviderSignIn from './components/ProviderSignIn.vue'
 import EmployeeSignIn from './components/EmployeeSignIn.vue'
 import ManageEmployees from './components/ManageEmployees.vue'
 import StaffModuleGrid from './components/StaffModuleGrid.vue'
-import PublicReservations from './components/PublicReservations.vue'
 import StaffReservations from './components/StaffReservations.vue'
 import ReconciliationPanel from './components/ReconciliationPanel.vue'
 import RestoreRemovedDraft from './components/RestoreRemovedDraft.vue'
@@ -40,7 +39,6 @@ import { draftQueueResponse } from './document-draft-queue'
 import type { DraftQueueRow } from './document-draft-queue'
 import type { Document, Entity, EntityManagement, IntakeOperation, OcrConfig, OcrDraft, Outlet, Payable, Payment, Supplier } from './types'
 
-const publicVenue = /^\/reservas\/([a-z0-9][a-z0-9-]{0,63})\/?$/.exec(window.location.pathname)?.[1]
 const authenticated = ref(false)
 const revokingSession = ref(false)
 const providerSignInBusy = ref(false)
@@ -298,7 +296,6 @@ const viewNames: Record<StaffPanel, string> = {
 }
 
 const pageTitle = computed(() => {
-  if (publicVenue) return 'Reservas'
   if (loading.value) return 'Cargando'
   if (pendingSignOut.value) return 'Sesión bloqueada'
   if (workspaceEntry.value === 'invalid' || workspaceDenied.value) return 'Local no disponible'
@@ -748,7 +745,7 @@ function rejectLocalSession() {
 }
 
 watch(pendingSignOut, attempt => {
-  if (attempt && !publicVenue) endLocalSession()
+  if (attempt) endLocalSession()
 }, { flush: 'sync' })
 
 async function retrySignOut() {
@@ -1018,6 +1015,49 @@ async function saveSupplier(supplier: Supplier) {
   }
 }
 
+const historyPageSize = 50
+
+function historyPages<T extends { id: number }>(kind: 'documents' | 'payables' | 'payments', list: { value: T[] }, remember?: (row: T) => void) {
+  const page = reactive({ offset: 0, loading: false, more: false })
+  function reset(rows: T[]) {
+    list.value = rows
+    page.offset = rows.length
+    page.more = rows.length === historyPageSize
+    page.loading = false
+  }
+  async function loadMore() {
+    if (page.loading || !page.more) return
+    const entity = selectedEntityId.value
+    const outlet = selectedOutletId.value
+    const previous = list.value
+    const visit = staffViewGeneration
+    const generation = kind === 'documents' ? listGeneration : treasuryListsGeneration
+    const current = () => list.value === previous && visit === staffViewGeneration &&
+      entity === selectedEntityId.value && outlet === selectedOutletId.value &&
+      generation === (kind === 'documents' ? listGeneration : treasuryListsGeneration)
+    page.loading = true
+    try {
+      const scope = kind === 'documents' ? `&outlet_id=${outlet}` : ''
+      const rows = await request<T[]>(`/entities/${entity}/${kind}?offset=${page.offset}${scope}`)
+      if (!current()) return
+      const seen = new Set(previous.map(row => row.id))
+      if (remember) rows.forEach(remember)
+      previous.push(...rows.filter(row => !seen.has(row.id)))
+      page.offset += rows.length
+      page.more = rows.length === historyPageSize
+    } catch (value) {
+      if (current()) showError(value)
+    } finally {
+      if (list.value === previous) page.loading = false
+    }
+  }
+  return { page, reset, loadMore }
+}
+
+const documentPages = historyPages('documents', documents)
+const payablePages = historyPages('payables', payables)
+const paymentPages = historyPages('payments', payments, rememberPaymentReversal)
+
 async function loadDocuments(sessionToken = sessionGeneration, contextToken = contextGeneration) {
   const listToken = ++listGeneration
   clearReferenceSearch(false)
@@ -1034,7 +1074,7 @@ async function loadDocuments(sessionToken = sessionGeneration, contextToken = co
     request<{ cantidad: number; totales: { moneda: string; cantidad: number; total: string }[] }>(`/entities/${entityId}/totals${query}`),
   ])
   if (!contextIsCurrent(sessionToken, contextToken, entityId) || listToken !== listGeneration || outletId !== selectedOutletId.value) return
-  documents.value = nextDocuments
+  documentPages.reset(nextDocuments)
   total.value = nextTotal
 }
 
@@ -1759,9 +1799,9 @@ async function loadAccountsPayable(sessionToken = sessionGeneration, contextToke
       request<Payment[]>(`/entities/${entityId}/payments`),
     ])
     if (!current()) return
-    payables.value = nextPayables
+    payablePages.reset(nextPayables)
     nextPayments.forEach(rememberPaymentReversal)
-    payments.value = nextPayments
+    paymentPages.reset(nextPayments)
     if (showAccountsPayable.value) treasuryListsState.value = 'ready'
   } catch (value) {
     if (!current()) return
@@ -2033,7 +2073,6 @@ async function downloadPaymentReceipt(payment: Payment) {
 let stopObservingSession: (() => void) | undefined
 
 onMounted(() => {
-  if (publicVenue) return
   readWorkspaceReturn()
   window.addEventListener('pageshow', revalidateRestoredWorkspace)
   window.addEventListener('hashchange', syncAttachmentHandoff)
@@ -2055,9 +2094,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PublicReservations v-if="publicVenue" :venue="publicVenue" />
-
-  <div v-else-if="loading" class="center-page" aria-live="polite">Cargando…</div>
+  <div v-if="loading" class="center-page" aria-live="polite">Cargando…</div>
 
   <main v-else-if="pendingSignOut" class="login-page">
     <section class="login-card">
@@ -2395,6 +2432,7 @@ onBeforeUnmount(() => {
                   Ver movimientos · Local cerrado
                 </button>
               </div>
+              <button v-if="treasuryListsState === 'ready' && payablePages.page.more" class="secondary" type="button" :disabled="payablePages.page.loading" @click="payablePages.loadMore">Más facturas</button>
               <p v-if="treasuryListsState === 'ready' && !payables.length" class="empty">No hay facturas registradas en cuentas a pagar.</p>
             </div>
             <div v-if="hasOutlet" class="ap-column payment-box">
@@ -2446,6 +2484,7 @@ onBeforeUnmount(() => {
                 <button v-if="canReversePayment(payment)" class="danger" :aria-label="`Revertir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="reverseSupplierPayment(payment)">Revertir</button>
               </span>
             </div>
+            <button v-if="treasuryListsState === 'ready' && paymentPages.page.more" class="secondary" type="button" :disabled="paymentPages.page.loading" @click="paymentPages.loadMore">Más pagos</button>
             <p v-if="treasuryListsState === 'ready' && !payments.length" class="empty">Todavía no hay pagos.</p>
           </div>
           <section v-if="archivedPayable" class="subsection" aria-label="Movimientos de la factura archivada">
@@ -2613,6 +2652,7 @@ onBeforeUnmount(() => {
                 <span class="row-end"><strong>{{ money(item.total, item.moneda) }}</strong><small>{{ localDate(item.fecha_emision) }}</small></span>
                 <span class="status" :class="item.estado">{{ item.estado_nombre }}</span>
               </button>
+              <button v-if="documentPages.page.more" class="secondary" type="button" :disabled="documentPages.page.loading" @click="documentPages.loadMore">Más comprobantes</button>
             </div>
             <p v-else class="empty">Todavía no hay comprobantes en este local.</p>
           </section>

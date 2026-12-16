@@ -727,6 +727,12 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
+## Private owner admission
+
+The private `-admit-owner` command has no HTTP or MCP route. Only the
+local recovery administrator can start it. The isolated restore fixture
+checks email confirmation, the first grant and denied foreign access.
+
 ## Radio groups and table headers
 
 The browser handles arrow keys within each reconciliation group and the
