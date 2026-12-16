@@ -171,8 +171,10 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     expect(report).to_contain_text("No se pudo entregar · 1")
     expect(report).to_contain_text("Sin confirmar · 1")
     expect(report).to_contain_text("Leídas · 1")
-    wa.get_by_role("button", name="Agregar destino").click()
-    wa.get_by_placeholder("Eventos").fill("Eventos")
+    expect(wa.get_by_text("el bot se pausa", exact=False)).to_be_visible()
+    links = wa.get_by_role("group", name="Links a otros números de WhatsApp")
+    links.get_by_role("button", name="Agregar opción al menú").click()
+    links.get_by_label("Nombre en el menú").fill("Eventos")
     wa.get_by_role("textbox", name="WhatsApp con código de país").fill("+12025550100")
     expect(wa.get_by_text("Ziggy configurado.")).to_have_count(0)
     wa.get_by_role("checkbox").check()
@@ -197,6 +199,7 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     url.fill(menu_url)
     expect(wa.get_by_role("link", name="Vista previa de la carta")).to_have_attribute("href", menu_url)
     wa.get_by_role("button", name="Revisar cambios").click()
+    expect(wa.get_by_role("listitem")).to_have_text("Eventos · Link a WhatsApp +12025550100")
     wa.get_by_role("button", name="Guardar opciones").click()
     expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
     info = call("gomar_open_whatsapp_settings", scope)
@@ -204,12 +207,41 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert info["contact_count"] == 1 and info["share_pdf"] and "12025550100" not in str(info)
     owner.set_viewport_size({"width": 390, "height": 844})
     owner.reload()
-    expect(wa.get_by_placeholder("Eventos")).to_have_value("Eventos")
+    expect(links.get_by_label("Nombre en el menú")).to_have_value("Eventos")
+    assert links.evaluate("(el) => el.scrollWidth <= el.clientWidth")
     wa.get_by_role("button", name="Quitar").click()
     expect(url).to_have_value(menu_url)
     url.fill("http://invalid.example.org")
     wa.get_by_role("checkbox").uncheck()
     wa.get_by_role("button", name="Revisar cambios").click()
+    expect(wa.get_by_text("El menú no incluirá links a otros números de WhatsApp.")).to_be_visible()
     wa.get_by_role("button", name="Guardar opciones").click()
     expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
     assert call("gomar_open_whatsapp_settings", scope) == handoff
+
+    owner.set_viewport_size({"width": 1280, "height": 900})
+    sql("""
+    INSERT INTO gomar.whatsapp_handoffs(id,outlet,chat_key,suffix,requested)
+    SELECT gen_random_uuid(),o.record_id,sha256(convert_to('waiting-'||i,'UTF8')),
+           lpad(i::text,4,'0'),extract(epoch from now())::bigint-200+i
+    FROM gomar.outlets o CROSS JOIN generate_series(1,100) i WHERE o.id=1;
+    """)
+    refresh = requests.get_by_role("button", name="Actualizar pedidos")
+    refresh.click()
+    expect(requests.get_by_role("heading")).to_have_text("Necesitan respuesta · 100")
+    sql("""
+    INSERT INTO gomar.whatsapp_handoffs(id,outlet,chat_key,suffix,requested)
+    SELECT gen_random_uuid(),record_id,sha256('next-guest'),'4321',extract(epoch from now())::bigint
+    FROM gomar.outlets WHERE id=1;
+    """)
+    refresh.click()
+    expect(requests.get_by_role("heading")).to_have_text("Necesitan respuesta · 101")
+    expect(requests.get_by_role("alert")).to_have_text("Nuevos pedidos de atención · 1")
+    assert call("gomar_open_whatsapp_settings", scope)["waiting"] == 101
+    requests.get_by_role("button", name="Siguientes").click()
+    expect(requests.get_by_role("alert")).to_have_count(0)
+    guest = requests.get_by_role("article").filter(has_text="Terminación · 4321")
+    guest.get_by_role("button", name="Me ocupo").click()
+    expect(guest.get_by_role("button", name="Cerrar pedido")).to_be_visible()
+    requests.get_by_role("button", name="Anteriores").click()
+    expect(requests).to_contain_text("Terminación · 0001")

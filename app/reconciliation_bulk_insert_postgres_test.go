@@ -2,16 +2,31 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
+
+type reconciliationQueryCount struct{ reads int }
+
+func (c *reconciliationQueryCount) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, "reconciliation_detail_") || strings.Contains(data.SQL, "reconciliation_review_decisions") {
+		c.reads++
+	}
+	return ctx
+}
+func (*reconciliationQueryCount) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 func TestPostgresReconciliationBulkImportAndPrepare(t *testing.T) {
 	ctx, db := testPostgresDB(t)
@@ -200,21 +215,48 @@ func TestPostgresReconciliationBulkImportAndPrepare(t *testing.T) {
 	}
 
 	// Verify candidate page endpoint reads the bulk-prepared data accurately.
+	cfg, err := postgresConfig(os.Getenv("GOMAR_LOCAL_POSTGRES_TEST_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter := &reconciliationQueryCount{}
+	cfg.Tracer = counter
+	traced := stdlib.OpenDB(*cfg)
+	defer traced.Close()
+	handler = (&app{db: traced, host: "example.com"}).routes()
 	candRec := invoke(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/entities/1/reconciliations/%d/candidates?page=1&page_size=25", created.ID), nil))
 	if candRec.Code != http.StatusOK {
 		t.Fatalf("candidates page: %d %s", candRec.Code, candRec.Body)
 	}
 	var candPage struct {
-		Total int64 `json:"total"`
-		Items []struct {
-			Kind string `json:"kind"`
-		} `json:"items"`
+		Total int64                         `json:"total"`
+		Items []reconciliationCandidateRead `json:"items"`
 	}
 	if err := json.Unmarshal(candRec.Body.Bytes(), &candPage); err != nil {
 		t.Fatal(err)
 	}
 	if candPage.Total != rowsPerSide || len(candPage.Items) != 25 || candPage.Items[0].Kind != "candidate" {
 		t.Fatalf("unexpected candidates page: total=%d len=%d first=%+v", candPage.Total, len(candPage.Items), candPage.Items)
+	}
+
+	t.Logf("25 candidates: %d detail queries", counter.reads)
+	if counter.reads != 2 {
+		t.Fatalf("expected one count and one page read, got %d", counter.reads)
+	}
+	for i, item := range candPage.Items {
+		if item.ID != int64(i+1) || len(item.Payments) != 1 || len(item.CashFlow) != 1 || item.Decisions == nil {
+			t.Fatalf("bad group %d: %+v", i, item)
+		}
+	}
+	counter.reads = 0
+	next := invoke(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/entities/1/reconciliations/%d/candidates?page=2&page_size=1&payment_member_page=2&member_page_size=1", created.ID), nil))
+	decodeReconciliationFixture(t, next.Body.Bytes(), &candPage)
+	if next.Code != 200 || len(candPage.Items) != 1 || counter.reads != 2 {
+		t.Fatalf("next page: %d %s (%d reads)", next.Code, next.Body, counter.reads)
+	}
+	item := candPage.Items[0]
+	if item.ID != 2 || item.PaymentCount != 1 || item.Payments == nil || len(item.Payments) != 0 || len(item.CashFlow) != 1 {
+		t.Fatalf("independent member pages: %+v", item)
 	}
 
 	// Confirm highwater table was updated once per batch statement, not once per row.
