@@ -111,6 +111,25 @@ func TestPostgresPayableCrossOutletSettlement(t *testing.T) {
 			t.Fatal("draft missing identity")
 		}
 	}
+	for _, route := range []string{"/documents", "/payables", "/payments"} {
+		call("GET", route+"?limit=51", "", 422)
+		var page []struct {
+			ID int64 `json:"id"`
+		}
+		decode(call("GET", route+"?limit=1", "", 200), &page)
+		if len(page) != 1 {
+			t.Fatalf("%s first page: %+v", route, page)
+		}
+		first := page[0].ID
+		decode(call("GET", route+"?limit=1&offset=1", "", 200), &page)
+		if route == "/payments" {
+			if first != drafts[1].ID || len(page) != 1 || page[0].ID != drafts[0].ID {
+				t.Fatalf("tied payment order: %d %+v", first, page)
+			}
+		} else if len(page) != 0 {
+			t.Fatalf("%s repeated row: %+v", route, page)
+		}
+	}
 	path := func(i int) string { return fmt.Sprintf("/payments/%d", drafts[i].ID) }
 	paymentApply := func(i int) string {
 		return fmt.Sprintf(`{"idempotency_key":%q,"aplicaciones":[{"payable_id":%d,"importe":"60.00"}]}`, drafts[i].Key, payable.ID)
@@ -285,5 +304,26 @@ func TestPostgresPayableCrossOutletSettlement(t *testing.T) {
 		Scan(&allocations, &ledger, &events, &receipts, &stillDraft)
 	if err != nil || allocations != 2 || ledger != 3 || events != 6 || receipts != 1 || stillDraft != 1 {
 		t.Fatalf("wrong history after rollback/retry/reversal: allocations=%d ledger=%d events=%d receipts=%d drafts=%d err=%v", allocations, ledger, events, receipts, stillDraft, err)
+	}
+
+	// Imported payment timestamps can have finer precision than native writes.
+	var ids [2]int64
+	for i, stamp := range []string{"2026-12-01T00:00:00.123456200Z", "2026-12-01T00:00:00.123456100Z"} {
+		err := db.QueryRowContext(ctx, `INSERT INTO ap_payments(entity_id,outlet_id,supplier_id,currency,total_minor,
+			method,reference,status,kind,reversal_reason,created_by_id,created_at,post_key,record_id)
+			VALUES(1,1,1,'ARS',100,'cash','','draft','payment','',1,$1,$2,$3) RETURNING id`,
+			stamp, randomToken(), newRecordUUIDv7(a.payablesClock())).Scan(&ids[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var full, first, second []paymentView
+	decode(call("GET", "/payments?limit=2", "", 200), &full)
+	decode(call("GET", "/payments?limit=1", "", 200), &first)
+	decode(call("GET", "/payments?limit=1&offset=1", "", 200), &second)
+	if len(full) != 2 || len(first) != 1 || len(second) != 1 ||
+		full[0].ID != ids[0] || full[1].ID != ids[1] ||
+		first[0].ID != full[0].ID || second[0].ID != full[1].ID {
+		t.Fatalf("nanosecond payment order: full=%+v first=%+v second=%+v", full, first, second)
 	}
 }
