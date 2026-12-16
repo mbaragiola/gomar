@@ -725,6 +725,14 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
+
 ## Scoped sales export
 
 `gomar_open_sales_export` returns only a same-origin page path for the
@@ -793,6 +801,17 @@ discovery and authorized POS reads/proposals through its existing grant
 and validation. This UI adds no new MCP credential, route, tool, write
 permission, or POS grant.
 
+### Staff inbox
+
+`gomar_open_staff_inbox` returns the caller's pending count and opens
+Comprobantes for one authorized outlet. The app checks membership again.
+Contact verification, suspension, revocation and pairing stay in the signed-in app because
+they require private contact details or proof of control. The relay and
+WhatsApp accept attachments only. Local file reading, download and review stay in the app so
+files never reach the model and a person confirms removal. The packaged
+journey checks the handoff, assignment and revocation, another outlet,
+another entity and a read-only role.
+
 ### WhatsApp guest intake
 
 Only Meta can deliver signed guest messages and staff app echoes to the
@@ -821,14 +840,3 @@ to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
 packaged booking journey tests the link, browser edits and scope denials.
-
-### Staff inbox
-
-`gomar_open_staff_inbox` returns the caller's pending count and opens
-Comprobantes for one authorized outlet. The app checks membership again.
-Contact verification, suspension, revocation and pairing stay in the signed-in app because
-they require private contact details or proof of control. The relay and
-WhatsApp accept attachments only. Local file reading, download and review stay in the app so
-files never reach the model and a person confirms removal. The packaged
-journey checks the handoff, assignment and revocation, another outlet,
-another entity and a read-only role.

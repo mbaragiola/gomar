@@ -472,6 +472,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="card reconciliation-panel" aria-label="Conciliación financiera">
+    <span class="sr-only" role="status">{{ busy ? 'Actualizando conciliación…' : current ? `Conciliación #${current.id} · ${current.state}` : 'Lista de conciliaciones' }}</span>
     <div class="section-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h2>Conciliación financiera</h2></div><span>CSV · coincidencias exactas</span></div>
     <div v-if="!current" class="reconciliation-home">
       <div class="reconciliation-create">
