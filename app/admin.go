@@ -50,7 +50,7 @@ type adminPage struct {
 	CatalogPager                        *adminCatalogPager
 	CatalogAdd                          *adminCatalogAddPage
 	AddCatalogPath, AddCatalogLabel     string
-	SingleColumn                        bool
+	FirstHeader, SecondHeader           string
 	PasswordForm                        *adminPasswordForm
 	PasswordDone                        bool
 	SignupPlan                          *adminSignupPlanPage
@@ -177,6 +177,7 @@ func (a *app) admin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			page.Title = list.Label
+			page.FirstHeader, page.SecondHeader = "Usuario", "Entidad y local"
 			page.Rows, err = a.adminRows(r, list)
 			if err != nil {
 				failure(w, err)

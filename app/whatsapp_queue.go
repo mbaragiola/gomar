@@ -125,6 +125,15 @@ func (b *whatsappBot) queueWorker(ctx context.Context) {
 	}
 }
 
+// Remove the ciphertext and suppress retries in the same transaction, even
+// when no worker ever claimed the event or a processing lease is still open.
+const expireWhatsAppQueue = `WITH expired AS (
+ DELETE FROM whatsapp_queue WHERE expires<=$1 RETURNING event_key,queued
+)
+INSERT INTO whatsapp_events(event_key,sent_at,state)
+ SELECT event_key,queued,'completed' FROM expired
+ ON CONFLICT(event_key) DO UPDATE SET state='completed',claim_token='',lease_until=0`
+
 func (a *app) sweepWhatsAppQueue(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -136,7 +145,7 @@ func (a *app) sweepWhatsAppQueue(ctx context.Context) {
 		if err := a.db.QueryRowContext(ctx, "SELECT coalesce($1-min(queued),0),coalesce(sum(greatest(attempts-1,0)),0) FROM whatsapp_queue WHERE expires>$1", time.Now().Unix()).Scan(&age, &retries); err == nil && age >= 30 {
 			log.Printf("WhatsApp queue delayed: oldest_seconds=%d retries=%d", age, retries)
 		}
-		if _, err := a.db.ExecContext(ctx, "DELETE FROM whatsapp_queue WHERE expires<=$1", time.Now().Unix()); err != nil && ctx.Err() == nil {
+		if _, err := a.db.ExecContext(ctx, expireWhatsAppQueue, time.Now().Unix()); err != nil && ctx.Err() == nil {
 			log.Print("WhatsApp queue cleanup failed")
 		}
 		select {

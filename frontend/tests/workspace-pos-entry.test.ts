@@ -40,6 +40,18 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 describe('entrada de Caja desde el local', () => {
+  it('espera ambas consultas en paralelo antes de cargar la entidad', async () => {
+    let release!: (response: Response) => void
+    fetch.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+    const pos = mount(PosRoute, { props: exact })
+    await flushPromises()
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/csrf', '/api/v1/auth/me'])
+    release(Response.json({}))
+    await flushPromises()
+    expect(pos.find('select').exists()).toBe(true)
+    pos.unmount()
+  })
+
   it('preselecciona el par y no abre ni sincroniza automáticamente una venta', async () => {
     const pos = mount(PosRoute, { props: exact })
     await flushPromises()

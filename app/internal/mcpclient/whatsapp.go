@@ -26,6 +26,7 @@ type WhatsAppSettings struct {
 	ExternalMenu    bool            `json:"external_menu"`
 	ContactCount    int             `json:"contact_count"`
 	HandoffURL      string          `json:"handoff_url"`
+	FirstContact    int             `json:"first_contact"`
 }
 
 func WhatsAppURL(entity, outlet int64) string { return fmt.Sprintf("/#whatsapp/%d/%d", entity, outlet) }

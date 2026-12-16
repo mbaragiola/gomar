@@ -134,6 +134,9 @@ func TestLiveStdioScopedTools(t *testing.T) {
 			_, _ = io.WriteString(w, `{"items":[{"id":7,"revision":2,"document_type":"invoice","letter":"A","point_of_sale":1,"number":7,"removed_at":"2026-11-27T18:00:00Z","handoff_url":"/#restaurar-borrador=20:10:7","issuer_cuit":"`+secret+`"}]}`)
 		case "/api/v1/mcp/entities/20/outlets/10/documents/7":
 			_, _ = io.WriteString(w, `{"id":7,"revision":0,"status":"draft","type":"invoice","reference":"Factura 00001-00000007","issue_date":"2026-11-01","currency":"ARS","total_minor":0,"private":"`+secret+`"}`)
+		case "/api/v1/mcp/entities/20/outlets/12/reconciliation-runs":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, secret)
 		case "/api/v1/mcp/entities/20/outlets/10/reconciliation-runs":
 			if r.URL.RawQuery != "after_id=5" {
 				t.Error("unexpected reconciliation cursor")
@@ -186,7 +189,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, secret)
 		case "/api/v1/mcp/entities/20/outlets/10/whatsapp-settings":
-			_, _ = io.WriteString(w, `{"configured":true,"ziggy":true,"share_pdf":true,"contact_count":2,"handoff_url":"/#whatsapp/20/10","phone":"`+secret+`"}`)
+			_, _ = io.WriteString(w, `{"configured":true,"ziggy":true,"first_contact":4,"share_pdf":true,"contact_count":2,"handoff_url":"/#whatsapp/20/10","phone":"`+secret+`"}`)
 		case "/api/v1/mcp/entities/20/outlets/12/whatsapp-settings":
 			w.WriteHeader(http.StatusForbidden)
 		case "/api/v1/mcp/entities/20/outlets/10/reservation-setup":
@@ -302,6 +305,9 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		{"gomar_read_document", map[string]any{"entity_id": 20, "outlet_id": 10, "document_id": 7}, `"revision":0`, false},
 		{"gomar_read_document", map[string]any{"entity_id": 20, "outlet_id": 10, "document_id": 0}, "document_id", true},
 		{"gomar_list_reconciliation_runs", map[string]any{"entity_id": 20, "outlet_id": 10, "after_id": 5}, `"id":8`, false},
+		{"gomar_list_reconciliation_runs", map[string]any{"entity_id": 20, "outlet_id": 11}, "permisos", true},
+		{"gomar_list_reconciliation_runs", map[string]any{"entity_id": 21, "outlet_id": 10}, "permisos", true},
+		{"gomar_list_reconciliation_runs", map[string]any{"entity_id": 20, "outlet_id": 12}, "permisos", true},
 		{"gomar_read_reconciliation_setup", map[string]any{"entity_id": 20, "outlet_id": 10, "run_id": 8}, `"has_cash_flow_source":false`, false},
 		{"gomar_check_reconciliation_close_eligibility", map[string]any{"entity_id": 20, "outlet_id": 10, "run_id": 8}, `"blocker":"unsupported_review_data"`, false},
 		{"gomar_check_reconciliation_close_eligibility", map[string]any{"entity_id": 20, "outlet_id": 11, "run_id": 8}, "permisos", true},
@@ -341,7 +347,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		}
 		block, ok := result.Content[0].(*mcp.TextContent)
 		wire, _ := json.Marshal(result)
-		if ok && test.name == "gomar_open_whatsapp_settings" && !test.isError && !strings.Contains(block.Text, `"ziggy":true`) {
+		if ok && test.name == "gomar_open_whatsapp_settings" && !test.isError && (!strings.Contains(block.Text, `"ziggy":true`) || !strings.Contains(block.Text, `"first_contact":4`)) {
 			t.Fatal("missing Ziggy configuration status")
 		}
 		if !ok || result.IsError != test.isError || !strings.Contains(block.Text, test.want) || strings.Contains(string(wire), secret) ||
@@ -349,7 +355,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 			t.Fatalf("unexpected result for %s: %s", test.name, wire)
 		}
 	}
-	if requests.Load() != 62 {
+	if requests.Load() != 65 {
 		t.Fatalf("wrong number of requests: %d", requests.Load())
 	}
 	if err := session.Close(); err != nil {

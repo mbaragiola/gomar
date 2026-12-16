@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -32,6 +34,14 @@ type staffRequest struct {
 	Revision  int64  `json:"revision"`
 }
 
+type staffRequestPage struct {
+	Items      []staffRequest  `json:"items"`
+	Offset     int             `json:"offset"`
+	Total      int             `json:"total"`
+	Waiting    int             `json:"waiting"`
+	WaitingIDs json.RawMessage `json:"waiting_ids"`
+}
+
 func staffRequests(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (int, any, error) {
 	outlet, err := pathID(r, "outlet")
 	if err != nil {
@@ -39,6 +49,13 @@ func staffRequests(r *http.Request, tx *sql.Tx, m entityMembership, body []byte)
 	}
 	if err = requireReservationStaff(r.Context(), tx, m, outlet); err != nil {
 		return 0, nil, err
+	}
+	page := staffRequestPage{Items: []staffRequest{}}
+	if value := r.URL.Query().Get("offset"); value != "" {
+		page.Offset, err = strconv.Atoi(value)
+		if err != nil || page.Offset < 0 || page.Offset%100 != 0 {
+			return 0, nil, badInput
+		}
 	}
 	cutoff := time.Now().Add(-24 * time.Hour).Unix()
 	if r.Method == "POST" {
@@ -72,22 +89,31 @@ func staffRequests(r *http.Request, tx *sql.Tx, m entityMembership, body []byte)
 			return 0, nil, problem{409, "La solicitud cambió. Actualizá la lista."}
 		}
 	}
+	// Keep the alert identities independent of which page the operator is reading.
+	err = tx.QueryRowContext(r.Context(), `SELECT count(*),count(*) FILTER(WHERE h.closed IS NULL AND h.answered IS NULL),
+ coalesce(json_agg(h.id) FILTER(WHERE h.closed IS NULL AND h.answered IS NULL),'[]')
+ FROM whatsapp_handoffs h JOIN outlets o ON o.record_id=h.outlet
+ WHERE o.id=$1 AND h.requested>$2`, outlet, cutoff).Scan(&page.Total, &page.Waiting, &page.WaitingIDs)
+	if err != nil {
+		return 0, nil, err
+	}
+	page.Offset = min(page.Offset, (max(1, page.Total)-1)/100*100)
 	rows, err := tx.QueryContext(r.Context(), `SELECT h.id,CASE WHEN h.closed IS NULL THEN h.suffix ELSE '' END,h.requested,
  coalesce(a.username,''),coalesce(a.id=$2,false),coalesce(h.answered,0),coalesce(h.closed,0),coalesce(c.username,''),h.revision
  FROM whatsapp_handoffs h JOIN outlets o ON o.record_id=h.outlet
  LEFT JOIN users a ON a.record_id=h.assigned LEFT JOIN users c ON c.record_id=h.closed_by
- WHERE o.id=$1 AND requested>$3 ORDER BY h.closed IS NOT NULL,h.answered IS NOT NULL,h.requested LIMIT 100`, outlet, m.userID, cutoff)
+ WHERE o.id=$1 AND requested>$3 ORDER BY h.closed IS NOT NULL,h.answered IS NOT NULL,h.requested,h.id LIMIT 100 OFFSET $4`, outlet, m.userID, cutoff, page.Offset)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer rows.Close()
-	items := []staffRequest{}
+
 	for rows.Next() {
 		var v staffRequest
 		if err = rows.Scan(&v.ID, &v.Suffix, &v.Requested, &v.Assigned, &v.Mine, &v.Answered, &v.Closed, &v.ClosedBy, &v.Revision); err != nil {
 			return 0, nil, err
 		}
-		items = append(items, v)
+		page.Items = append(page.Items, v)
 	}
-	return 200, items, rows.Err()
+	return 200, page, rows.Err()
 }
