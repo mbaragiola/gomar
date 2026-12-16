@@ -10,7 +10,7 @@ it('distinguishes a staff reply from opening a new chat and reviews only current
     options: { revision: 1, share_pdf: false, menu_url: '', contacts: [{ Label: 'Eventos', Phone: '+12025550100' }] },
   })))
   vi.stubGlobal('fetch', fetch)
-  const panel = mount(WhatsAppSettings, { props: { path: '/reservations' } })
+  const panel = mount(WhatsAppSettings, { props: { path: '/reservations' }, global: { stubs: { WhatsAppConnection: true, WhatsAppBudget: true, ZiggyAnswers: true } } })
   await flushPromises()
   const click = (name: string) => panel.findAll('button').find(b => b.text() === name)!.trigger('click')
   expect(panel.text()).toContain('tu equipo puede responder en el mismo chat')
