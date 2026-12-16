@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WhatsAppBudget from './WhatsAppBudget.vue'
 import ZiggyAnswers from './ZiggyAnswers.vue'
 import ReservationMenu from './ReservationMenu.vue'
 import { computed, onMounted, ref } from 'vue'
@@ -128,6 +129,7 @@ onMounted(() => sync())
     <button type="button" class="secondary" :disabled="busy" @click="sync()">Volver a cargar</button>
   </section>
   <ZiggyAnswers v-if="state" :key="path" :path="path" />
+  <WhatsAppBudget v-if="state" :key="path + '-budget'" :path="path" />
 </template>
 
 <style scoped>

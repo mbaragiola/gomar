@@ -34,6 +34,8 @@ type whatsappConfig struct {
 	ShareMenuPDF                                       bool
 	SharedInboxVerified                                bool
 	OpenAIKeyFile, ZiggyFile                           string
+	AIInputNanos, AIOutputNanos                        int64
+	AIRatesUntil                                       string
 }
 
 type chatLockEntry struct {
@@ -257,7 +259,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 	for _, bot := range h.numbers {
 		c := bot.cfg
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		if bot.ziggy != nil {
 			opts := a.whatsappDefaults[scope]
 			opts.facts = bot.ziggy.facts

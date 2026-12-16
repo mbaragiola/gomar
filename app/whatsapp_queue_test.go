@@ -91,6 +91,7 @@ func TestPostgresWhatsAppQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.openAIKey = "synthetic"
+	seedAIBudget(t, b)
 	b.client.Transport = transport
 	run := func(bot *whatsappBot, want bool) {
 		t.Helper()
@@ -110,7 +111,7 @@ func TestPostgresWhatsAppQueue(t *testing.T) {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":100,"completion_tokens":25},"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
 	})
 	done := make(chan error, 1)
 	go func() { _, err := b.runQueued(ctx); done <- err }()

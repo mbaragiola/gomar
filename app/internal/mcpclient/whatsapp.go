@@ -15,6 +15,7 @@ type DeliverySummary struct {
 	LastFailure int64 `json:"last_failure"`
 }
 type WhatsAppSettings struct {
+	Budget          AIBudget        `json:"budget"`
 	AnswersRevision int64           `json:"answers_revision"`
 	DietaryReview   bool            `json:"dietary_review"`
 	Waiting         int             `json:"waiting"`
@@ -37,4 +38,16 @@ func (c *Client) WhatsAppSettings(ctx context.Context, entity, outlet int64) (Wh
 		return WhatsAppSettings{}, invalidResponse
 	}
 	return out, nil
+}
+
+type AIBudget struct {
+	Currency  string `json:"currency"`
+	Reset     int64  `json:"reset"`
+	Cents     int64  `json:"cents"`
+	Nanos     int64  `json:"nanos"`
+	Pending   int64  `json:"pending"`
+	Revision  int64  `json:"revision"`
+	Enabled   bool   `json:"enabled"`
+	Priced    bool   `json:"priced"`
+	Exhausted bool   `json:"exhausted"`
 }

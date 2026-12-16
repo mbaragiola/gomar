@@ -261,6 +261,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("10", "confirmo Ana Pérez", "202", "")
 	bot := b.numbers["202"]
 	bot.openAIKey = "sk-fixture"
+	seedAIBudget(t, bot)
 	calls := 0
 	meta := bot.client.Transport
 	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
@@ -276,8 +277,18 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 		if calls == 2 {
 			status = 503
 		}
-		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":100,"completion_tokens":25},"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
 	})
+	if _, err := db.Exec("UPDATE whatsapp_ai_budget SET cents=0"); err != nil {
+		t.Fatal(err)
+	}
+	post("no-budget", "3", "202", "La IA no está disponible")
+	if !strings.Contains(replies[len(replies)-1], welcome) || !strings.Contains(replies[len(replies)-1], staffHint) || calls != 0 {
+		t.Fatal("fixed menu missing")
+	}
+	if _, err := db.Exec("UPDATE whatsapp_ai_budget SET cents=100"); err != nil {
+		t.Fatal(err)
+	}
 	post("ai0", "menú", "202", "con IA")
 	post("events-ai", "4", "202", "https://wa.me/12025550100")
 	post("ai1", "3", "202", "OpenAI")
@@ -500,6 +511,7 @@ func TestPostgresWhatsAppNoDBLockDuringExternalHTTP(t *testing.T) {
 	bot := b.numbers["202"]
 	bot.now = func() time.Time { return now }
 	bot.openAIKey = "sk-fixture"
+	seedAIBudget(t, bot)
 
 	signAndPost := func(guest, id, body string) int {
 		raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":%q,"timestamp":"%d","id":"wamid.%s","type":"text","text":{"body":%q}}]}}]}]}`, guest, now.Unix(), id, body)
@@ -531,7 +543,7 @@ func TestPostgresWhatsAppNoDBLockDuringExternalHTTP(t *testing.T) {
 		if r.URL.Host == "api.openai.com" {
 			openAIEntered <- struct{}{}
 			<-openAIRelease
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":100,"completion_tokens":25},"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
 		}
 		metaEntered <- struct{}{}
 		<-metaRelease

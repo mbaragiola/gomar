@@ -182,3 +182,25 @@ the uploaded bytes or saved external URL after review blocks both dietary
 answers until the next review. The service does not fetch external files.
 If a file changes at the same external URL, review it manually. A publication
 does not enable Ziggy or change the booking calendar.
+
+### Branch allowance for optional AI
+
+Start at zero. The operator verifies the current standard rates for the
+configured gpt-4.1-mini account. Set AIInputNanos and AIOutputNanos in the
+private number file to conservative whole billionths of a US dollar per
+token, rounding up. Multiply USD per million tokens by 1000. Set AIRatesUntil
+to the RFC3339 expiry of that rate check. Missing or expired rates disable
+paid calls. Restart after changing the private file. Keep a separate provider
+limit. The branch estimate excludes WhatsApp, taxes and other clients.
+
+In Reservas open WhatsApp, review the monthly USD allowance and approve it.
+Zero stops new paid calls. Each chat gets at most 12 calls per calendar month
+in Buenos Aires. A single alert in the branch panel shows when the next
+reservation would exceed the limit. Refresh to see recent use. The allowance
+renews on the first day of each month without buying credit.
+
+Each event reserves up to 4096 input and 64 output tokens before dispatch.
+Valid usage replaces the reservation. Unknown usage, failures and timeouts
+keep the full amount and discard the model answer. A retry cannot dispatch
+that event again. The ledger stores keyed event and chat digests and amounts,
+without question text, phone numbers or keys.
