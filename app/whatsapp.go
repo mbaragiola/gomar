@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
@@ -35,15 +36,47 @@ type whatsappConfig struct {
 	OpenAIKeyFile, ZiggyFile                           string
 }
 
+type chatLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
 type whatsappBot struct {
-	menuURL   string
-	openAIKey string
-	ziggy     *ziggyAgent
-	cfg       whatsappConfig
-	db        *sql.DB
-	key       [32]byte
-	now       func() time.Time
-	client    *http.Client
+	menuURL     string
+	openAIKey   string
+	ziggy       *ziggyAgent
+	cfg         whatsappConfig
+	db          *sql.DB
+	key         [32]byte
+	now         func() time.Time
+	client      *http.Client
+	chatLocksMu sync.Mutex
+	chatLocks   map[string]*chatLockEntry
+}
+
+func (b *whatsappBot) lockChat(chatKey string) func() {
+	b.chatLocksMu.Lock()
+	if b.chatLocks == nil {
+		b.chatLocks = make(map[string]*chatLockEntry)
+	}
+	entry := b.chatLocks[chatKey]
+	if entry == nil {
+		entry = &chatLockEntry{}
+		b.chatLocks[chatKey] = entry
+	}
+	entry.refs++
+	b.chatLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		b.chatLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(b.chatLocks, chatKey)
+		}
+		b.chatLocksMu.Unlock()
+	}
 }
 
 type whatsappWebhook struct {
@@ -53,7 +86,7 @@ type whatsappWebhook struct {
 }
 
 func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
-	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 2)}
+	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 8)}
 	scopes := make(map[whatsappMenu]bool)
 	for _, path := range paths {
 		b, err := loadWhatsAppNumber(db, path)
@@ -155,7 +188,7 @@ func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if age < -time.Minute || age >= 23*time.Hour {
 			continue
 		}
-		// Each worker can use one chat transaction and one reservation connection.
+		// Bound concurrent webhook handlers; DB work runs in short transactions outside HTTP calls.
 		select {
 		case h.workers <- struct{}{}:
 		default:

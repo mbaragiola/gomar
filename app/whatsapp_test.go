@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -444,5 +446,180 @@ func TestWhatsAppMenuURL(t *testing.T) {
 		if validMenuURL(raw) {
 			t.Errorf("accepted %q", raw)
 		}
+	}
+}
+
+func TestWhatsAppChatLockSerializesAndCleansUp(t *testing.T) {
+	bot := &whatsappBot{}
+	var active atomic.Int32
+	var maxConcurrent atomic.Int32
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			unlock := bot.lockChat("same-guest")
+			defer unlock()
+			cur := active.Add(1)
+			for {
+				prev := maxConcurrent.Load()
+				if cur <= prev || maxConcurrent.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			time.Sleep(15 * time.Millisecond)
+			active.Add(-1)
+		}()
+	}
+	wg.Wait()
+	if maxConcurrent.Load() != 1 {
+		t.Fatalf("same-chat requests overlapped: maxConcurrent=%d", maxConcurrent.Load())
+	}
+	bot.chatLocksMu.Lock()
+	remaining := len(bot.chatLocks)
+	bot.chatLocksMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("chat lock map leaked %d entries", remaining)
+	}
+}
+
+func TestPostgresWhatsAppNoDBLockDuringExternalHTTP(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seedPublishedReservationScope(t, ctx, db)
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_public_businesses VALUES ('fixture-bakery',1,'Bakery');
+		INSERT INTO reservation_public_branches VALUES ('fixture-bakery','centro',1,1,'fiction-bakery-north',1,true)`); err != nil {
+		t.Fatal(err)
+	}
+	path := whatsappFixture(t, true)
+	b, err := newWhatsApp(db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
+	bot := b.numbers["202"]
+	bot.now = func() time.Time { return now }
+	bot.openAIKey = "sk-fixture"
+
+	signAndPost := func(guest, id, body string) int {
+		raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":%q,"timestamp":"%d","id":"wamid.%s","type":"text","text":{"body":%q}}]}}]}]}`, guest, now.Unix(), id, body)
+		mac := hmac.New(sha256.New, []byte(b.appSecret))
+		mac.Write([]byte(raw))
+		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
+		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, r)
+		return w.Code
+	}
+
+	// Prime guest 111222331 into AI mode first using an immediate transport.
+	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.ok"}]}`))}, nil
+	})
+	if code := signAndPost("111222331", "prime-1", "3"); code != 200 {
+		t.Fatalf("prime AI mode: status=%d", code)
+	}
+
+	// Block OpenAI and Meta HTTP calls and verify DB pool InUse == 0 while blocked.
+	openAIEntered := make(chan struct{}, 1)
+	openAIRelease := make(chan struct{})
+	const concurrentGuests = 6
+	metaEntered := make(chan struct{}, concurrentGuests)
+	metaRelease := make(chan struct{})
+
+	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.openai.com" {
+			openAIEntered <- struct{}{}
+			<-openAIRelease
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+		}
+		metaEntered <- struct{}{}
+		<-metaRelease
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.ok"}]}`))}, nil
+	})
+
+	codes := make([]int, concurrentGuests)
+	var wg sync.WaitGroup
+	for i := range concurrentGuests {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			guest := fmt.Sprintf("11122233%d", idx+1)
+			text := "mañana 4"
+			if idx == 0 {
+				text = "IA mañana para cuatro"
+			}
+			codes[idx] = signAndPost(guest, fmt.Sprintf("concurrent-%d", idx), text)
+		}(i)
+	}
+
+	// Wait until guest-1 enters OpenAI HTTP and the other 5 guests enter Meta HTTP.
+	<-openAIEntered
+	for range concurrentGuests - 1 {
+		<-metaEntered
+	}
+	if inUse := db.Stats().InUse; inUse != 0 {
+		close(openAIRelease)
+		close(metaRelease)
+		wg.Wait()
+		t.Fatalf("expected 0 DB connections in use during OpenAI/Meta HTTP waits, got %d", inUse)
+	}
+	close(openAIRelease)
+	// Wait for guest-1 to reach Meta HTTP too and verify InUse == 0 again.
+	<-metaEntered
+	if inUse := db.Stats().InUse; inUse != 0 {
+		close(metaRelease)
+		wg.Wait()
+		t.Fatalf("expected 0 DB connections in use while all 6 guests wait on Meta HTTP, got %d", inUse)
+	}
+	close(metaRelease)
+	wg.Wait()
+
+	for i, code := range codes {
+		if code != 200 {
+			t.Fatalf("guest-%d got HTTP %d, want 200", i+1, code)
+		}
+	}
+
+	// Verify per-chat serialization: two simultaneous messages for the same guest never overlap.
+	var metaActive atomic.Int32
+	var metaMaxOverlap atomic.Int32
+	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		cur := metaActive.Add(1)
+		for {
+			prev := metaMaxOverlap.Load()
+			if cur <= prev || metaMaxOverlap.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
+		metaActive.Add(-1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.ok"}]}`))}, nil
+	})
+	var sameWG sync.WaitGroup
+	sameCodes := make([]int, 2)
+	for i := range 2 {
+		sameWG.Add(1)
+		go func(idx int) {
+			defer sameWG.Done()
+			sameCodes[idx] = signAndPost("111222999", fmt.Sprintf("serial-%d", idx), "hola")
+		}(i)
+	}
+	sameWG.Wait()
+	if metaMaxOverlap.Load() != 1 {
+		t.Fatalf("expected same-guest messages to serialize, got max overlap %d", metaMaxOverlap.Load())
+	}
+	for i, code := range sameCodes {
+		if code != 200 {
+			t.Fatalf("serial-%d got HTTP %d, want 200", i, code)
+		}
+	}
+	bot.chatLocksMu.Lock()
+	leaked := len(bot.chatLocks)
+	bot.chatLocksMu.Unlock()
+	if leaked != 0 {
+		t.Fatalf("expected 0 leaked chat locks, got %d", leaked)
 	}
 }
