@@ -880,3 +880,13 @@ journey covers this handoff, other outlets and businesses and denied roles.
 The dashboard pages through 100 requests at a time. Alerts and the MCP
 waiting count include the entire branch's unanswered requests in the last
 24 hours. The packaged journey checks the 101st guest and a claim on page two.
+
+### Ziggy answers
+
+Branch administrators use `gomar_open_whatsapp_settings` to see the published
+revision and dietary review flag and open the scoped editor. GET and PUT
+`ziggy-answers` stay in the signed-in app. The owner checks the private
+profile against the actual menu, previews an unsaved draft locally and
+approves each publication or rollback. MCP never receives the profile,
+draft, author or PDF. The packaged booking journey checks the version
+before and after approval and denies other roles, branches and businesses.

@@ -61,10 +61,8 @@ func loadZiggy(c whatsappConfig) (*ziggyAgent, error) {
 		return nil, invalid
 	}
 	f := profile.Facts
-	for _, v := range []string{f.Address, f.Hours, f.Seating, f.Vegan, f.Vegetarian} {
-		if len(v) > 480 || strings.IndexFunc(v, unicode.IsControl) >= 0 || strings.TrimSpace(v) != v {
-			return nil, invalid
-		}
+	if !validZiggyFacts(f) {
+		return nil, invalid
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -106,8 +104,11 @@ const ziggyPrompt = "Soy Ziggy, el asistente de IA del local. ¿En qué te puedo
 const ziggyUnavailable = "No pude resolver la consulta. Podés usar el menú o escribir 0 para hablar con el equipo."
 
 func (b *whatsappBot) ziggyReply(ctx context.Context, query string, now time.Time) ziggyResult {
-	turn := ziggyTurn{Query: strings.ToLower(query), Facts: b.ziggy.facts}
-	result := b.ziggy.run(ctx, turn)
+	return b.ziggyReplyUsing(ctx, b.ziggy, query, now)
+}
+func (b *whatsappBot) ziggyReplyUsing(ctx context.Context, agent *ziggyAgent, query string, now time.Time) ziggyResult {
+	turn := ziggyTurn{Query: strings.ToLower(query), Facts: agent.facts}
+	result := agent.run(ctx, turn)
 	if result.Action != "classify" {
 		return result
 	}
@@ -126,5 +127,5 @@ func (b *whatsappBot) ziggyReply(ctx context.Context, query string, now time.Tim
 		return ziggyResult{}
 	}
 	turn.Choice = &choice
-	return b.ziggy.run(ctx, turn)
+	return agent.run(ctx, turn)
 }

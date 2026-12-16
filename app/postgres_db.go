@@ -105,6 +105,7 @@ var postgresMigrationNames = []string{
 	"081_whatsapp_receipts.sql",
 	"082_whatsapp_queue.sql",
 	"083_whatsapp_handoffs.sql",
+	"084_ziggy_answers.sql",
 }
 
 func postgresConfig(dsn string) (*pgx.ConnConfig, error) {

@@ -15,6 +15,7 @@ import (
 )
 
 type whatsappOptions struct {
+	facts     ziggyFacts
 	ai, ziggy bool
 	Revision  int64             `json:"revision"`
 	MenuURL   string            `json:"menu_url"`
@@ -81,6 +82,7 @@ func (a *app) whatsappOptionsFor(r *http.Request, tx *sql.Tx, outlet int64) (wha
 	}
 	defaults, configured := a.whatsappDefaults[scope]
 	o, err := loadWhatsAppOptions(r.Context(), tx, outlet, defaults)
+	o.facts = defaults.facts
 	o.ai, o.ziggy = defaults.ai, defaults.ziggy
 	return o, configured, err
 }
@@ -157,5 +159,9 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM whatsapp_handoffs h JOIN outlets o ON o.record_id=h.outlet WHERE o.id=$1 AND h.closed IS NULL AND h.answered IS NULL AND requested>$2`, outlet, time.Now().Add(-24*time.Hour).Unix()).Scan(&waiting); err != nil {
 		return nil, err
 	}
-	return mcpclient.WhatsAppSettings{FirstContact: first, Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	review, err := readZiggyReview(r.Context(), tx, outlet, o.facts)
+	if err != nil {
+		return nil, err
+	}
+	return mcpclient.WhatsAppSettings{FirstContact: first, AnswersRevision: review.Revision, DietaryReview: review.Changed, Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }

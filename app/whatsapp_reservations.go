@@ -480,7 +480,15 @@ func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConcierge
 			if len(f) > 1 && strings.EqualFold(f[0], "ia") {
 				f = f[1:]
 			}
-			result := b.ziggyReply(ctx, strings.Join(f, " "), now)
+			agent := *b.ziggy
+			if b.db != nil {
+				review, err := readZiggyReview(ctx, b.db, branch.scope.outlet, agent.facts)
+				if err != nil {
+					return "", "", err
+				}
+				agent.facts = review.guestFacts()
+			}
+			result := b.ziggyReplyUsing(ctx, &agent, strings.Join(f, " "), now)
 			switch result.Action {
 			case "human":
 				return ziggyHandoff, "human", nil

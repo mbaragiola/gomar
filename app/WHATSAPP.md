@@ -168,3 +168,20 @@ every 30 seconds while visible.
 A staff echo stops the wait timer. A bot acknowledgment does not count.
 Closing records the operator and leaves the bot paused. The guest can
 send **bot** to restart it.
+
+### Review Ziggy answers
+
+In Reservas open WhatsApp and select Revisar respuestas. The first draft
+uses the operator profile. Staff answer dietary questions until the first
+publication. Guests can still ask for hours. Later drafts start with the
+branch publication.
+A preview shows the answer for a sample intent without contacting a model.
+Blank facts and allergy questions go to staff. Review changes and publish.
+To roll back, load the previous version as a draft and publish again.
+Each publication records the author and time. Reload after a conflict.
+
+The next Ziggy question uses the published facts for that branch. Changing
+the uploaded bytes or saved external URL after review blocks both dietary
+answers until the next review. The service does not fetch external files.
+If a file changes at the same external URL, review it manually. A publication
+does not enable Ziggy or change the booking calendar.
