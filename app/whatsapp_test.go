@@ -476,7 +476,7 @@ func TestWhatsAppGreetingPreview(t *testing.T) {
 		}
 		var contacts []whatsappContact
 		for i := 0; i <= 8; i++ {
-			got, _, err := bot.chatStep(t.Context(), reservationConciergeCatalog{}, "", publishedReservationBranch{}, "menú", "", "", time.Now(), contacts)
+			got, _, err := bot.chatStep(t.Context(), reservationConciergeCatalog{}, "", publishedReservationBranch{}, "menú", "", aiTurn{now: time.Now()}, contacts)
 			if err != nil || got != greeting {
 				t.Fatalf("preview %q, chat %q, error %v", greeting, got, err)
 			}

@@ -98,8 +98,7 @@ type aiTurn struct {
 }
 
 func (b *whatsappBot) reserveCall(ctx context.Context, t aiTurn) bool {
-	hold := b.pricing().reserve(t.now)
-	if hold == 0 || len(t.chat) == 0 || t.event == "" || b.db == nil {
+	if len(t.chat) == 0 || t.event == "" || b.db == nil {
 		return false
 	}
 	tx, err := b.db.BeginTx(ctx, nil)
@@ -111,7 +110,12 @@ func (b *whatsappBot) reserveCall(ctx context.Context, t aiTurn) bool {
 	if tx.QueryRowContext(ctx, `SELECT cents FROM whatsapp_ai_budget WHERE outlet=(SELECT record_id FROM outlets WHERE id=$1) FOR UPDATE`, t.outlet).Scan(&cents) != nil || cents == 0 {
 		return false
 	}
-	month, _ := aiMonth(t.now)
+	now := b.now()
+	hold := b.pricing().reserve(now)
+	if hold == 0 {
+		return false
+	}
+	month, _ := aiMonth(now)
 	// A new statement after acquiring the lock sees all earlier commitments.
 	res, err := tx.ExecContext(ctx, `INSERT INTO whatsapp_ai_calls(event,outlet,month,chat,nanos)
  SELECT $1,o.record_id,$2,$3,$4 FROM outlets o WHERE o.id=$5 AND
