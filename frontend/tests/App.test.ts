@@ -77,6 +77,19 @@ describe('aplicación', () => {
     })
   }
 
+  it('prepara la cookie y consulta la sesión juntas sin adelantar los datos del negocio', async () => {
+    const csrf = deferred<Response>()
+    const fetch = appFetch(url => url.endsWith('/auth/csrf') ? csrf.promise : undefined)
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/csrf', '/api/v1/auth/me'])
+    csrf.resolve(await response({}))
+    await flushPromises()
+    expect(wrapper.find('.staff-modules').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('muestra el ingreso en español cuando no hay sesión', async () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       if (url.endsWith('/auth/providers')) return response({ providers: [], local_password_enabled: true })
@@ -99,12 +112,16 @@ describe('aplicación', () => {
     vi.stubGlobal('fetch', fetch)
     const wrapper = mount(App, { attachTo: window.document.body })
     await flushPromises()
+    expect(window.document.title).toMatch(/ · Inicio$/)
+    await wrapper.get('.skip-link').trigger('click')
+    expect(window.document.activeElement?.contains(wrapper.get('.staff-modules').element)).toBe(true)
     expect(wrapper.get('.staff-modules').text()).toContain('Centro')
     expect(wrapper.find('[data-module="stock"]').exists()).toBe(false)
     expect(wrapper.find('[data-module="caja"]').exists()).toBe(false)
     expect(wrapper.find('.staff-chat').exists()).toBe(false)
     expect(fetch.mock.calls.some(([url]) => /\/(documents|totals|suppliers)([?]|$)/.test(url))).toBe(false)
     await enterModule(wrapper, 'documentos')
+    expect(window.document.title).toMatch(/ · Comprobantes$/)
     expect(window.document.activeElement).toBe(wrapper.get('h1').element)
     expect(wrapper.get('.content-grid').isVisible()).toBe(true)
     await wrapper.get('.staff-home').trigger('click')
