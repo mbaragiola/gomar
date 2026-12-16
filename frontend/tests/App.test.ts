@@ -77,6 +77,19 @@ describe('aplicación', () => {
     })
   }
 
+  it('prepara la cookie y consulta la sesión juntas sin adelantar los datos del negocio', async () => {
+    const csrf = deferred<Response>()
+    const fetch = appFetch(url => url.endsWith('/auth/csrf') ? csrf.promise : undefined)
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/csrf', '/api/v1/auth/me'])
+    csrf.resolve(await response({}))
+    await flushPromises()
+    expect(wrapper.find('.staff-modules').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('muestra el ingreso en español cuando no hay sesión', async () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       if (url.endsWith('/auth/providers')) return response({ providers: [], local_password_enabled: true })

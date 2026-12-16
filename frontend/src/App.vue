@@ -660,11 +660,15 @@ async function initialize(restoring = false) {
   const sessionToken = resetUserState()
   loading.value = true
   try {
-    await request('/auth/csrf')
+    // Finish cookie setup even if the logged-out response arrives first.
+    const [csrf, me] = await Promise.allSettled([
+      request('/auth/csrf'),
+      request<{ usuario: string }>('/auth/me', { cache: 'no-store' }),
+    ])
     if (!sessionIsCurrent(sessionToken)) return
-    const me = await request<{ usuario: string }>('/auth/me', { cache: 'no-store' })
-    if (!sessionIsCurrent(sessionToken)) return
-    username.value = me.usuario
+    if (me.status === 'rejected') throw me.reason
+    if (csrf.status === 'rejected') throw csrf.reason
+    username.value = me.value.usuario
     await loadEntities(sessionToken)
     if (sessionIsCurrent(sessionToken)) {
       authenticated.value = true
