@@ -49,6 +49,9 @@ func AddBookingReadTools(server *mcp.Server, client *mcpclient.Client) {
 	readTool(server, "gomar_reservation_status", "Consultá cuántas solicitudes de reserva hay para cada estado en un día de Buenos Aires, y cuántas personas suman. Sólo para administración de la sucursal; no revela identidades ni confirma reservas.", func(ctx context.Context, in reservationDateArgs) (mcpclient.ReservationStatus, error) {
 		return client.ReservationStatus(ctx, in.EntityID, in.OutletID, in.Date)
 	})
+	readTool(server, "gomar_open_staff_inbox", "Consultá cuántos archivos están pendientes por correo y WhatsApp y abrí la bandeja del local. Los archivos, datos de contacto, vínculos y aprobaciones se gestionan en la aplicación.", func(ctx context.Context, in OutletArgs) (mcpclient.StaffInbox, error) {
+		return client.StaffInbox(ctx, in.EntityID, in.OutletID)
+	})
 	readTool(server, "gomar_open_whatsapp_settings", "Consultá el estado de conexión y el próximo paso, el límite y el consumo estimado de IA en USD, la versión de Ziggy, si hay que revisar la carta, cuántas personas esperan al equipo, los resultados de entrega de las últimas 24 horas y desde qué número empiezan los destinos de WhatsApp y abrí el enlace para administrar los destinos y la carta PDF (archivo o enlace externo). Solo administración. Los enlaces externos, los teléfonos y la aprobación quedan en la aplicación.", func(ctx context.Context, in OutletArgs) (mcpclient.WhatsAppSettings, error) {
 		return client.WhatsAppSettings(ctx, in.EntityID, in.OutletID)
 	})

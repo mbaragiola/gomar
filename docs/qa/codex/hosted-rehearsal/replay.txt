@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "kind": "isolated_private_restore_rehearsal",
+  "commit": "dd137b5abc79592199b1cdcf1cf5b423264c6396",
+  "source_tree": "cab3b01d1d729619716a56962c158cd55759d397",
+  "checkpoint_utc": "2026-12-16T20:07:44.922646+00:00",
+  "clean_init_seconds": 1.388,
+  "last_recovered_write": {
+    "kind": "synthetic_payment_receipt",
+    "utc": "2026-12-16T20:07:44.902265Z"
+  },
+  "quiesce_to_snapshot_verification_seconds": 0.294,
+  "private_file_staging_seconds": 0.0,
+  "database_import_with_prestaged_files": {
+    "first_verified_download_seconds": 0.494,
+    "both_verified_downloads_seconds": 0.497
+  },
+  "checks": [
+    "protected_readiness_recovery_isolation_signup_absence_and_drain_before_and_after_restore",
+    "exact_document_and_payment_receipt_bytes_and_headers",
+    "unauthenticated_and_other_outlet_denied_without_file",
+    "post_checkpoint_attachment_absent",
+    "rejected_before_start_mixed_archive_digest_and_restored_mapping",
+    "rejected_before_start_missing_same_size_corrupt_linked_wrong_mode",
+    "restored_app_read_only_database_and_files"
+  ]
+}
+waiting for server to start.... done
+server started
+=== RUN   TestPostgresHostedUpgrade
+    hosted_rehearsal_test.go:28: schema 78 to 79 with 10000 events took 5.445372ms
+--- PASS: TestPostgresHostedUpgrade (0.99s)
+PASS
+=== RUN   TestPostgresAdminManagementAndSuppliers
+--- PASS: TestPostgresAdminManagementAndSuppliers (4.16s)
+PASS
+=== RUN   TestPostgresAdminRecoveryAndProviderOnlyRealm
+--- PASS: TestPostgresAdminRecoveryAndProviderOnlyRealm (2.42s)
+PASS
+waiting for server to shut down.... done
+server stopped
