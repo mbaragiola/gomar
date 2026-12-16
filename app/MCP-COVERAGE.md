@@ -831,3 +831,13 @@ The signed callback queues inbound guest work. Only Meta can originate
 that workflow. The settings tool returns the same branch delay warning
 as the reservation panel. The packaged journey tests an authorized branch,
 a different business or outlet, and a caller without permission.
+
+### Requests for a person
+
+The packaged WhatsApp settings tool shows unanswered requests and opens
+the selected branch in Reservas. Thread matching, taking responsibility,
+release at shift change and closure stay in the signed-in app. A person
+must compare the request time and last four digits with the verified
+WhatsApp Business inbox and accept responsibility under their own name.
+MCP receives no suffix, guest message or staff identity. The packaged
+journey covers this handoff, other outlets and businesses and denied roles.

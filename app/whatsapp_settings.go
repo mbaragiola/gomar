@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/mbaragiola/gomar/app/internal/mcpclient"
 )
@@ -147,5 +148,9 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
-	return mcpclient.WhatsAppSettings{Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	var waiting int
+	if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM whatsapp_handoffs h JOIN outlets o ON o.record_id=h.outlet WHERE o.id=$1 AND h.closed IS NULL AND h.answered IS NULL AND requested>$2`, outlet, time.Now().Add(-24*time.Hour).Unix()).Scan(&waiting); err != nil {
+		return nil, err
+	}
+	return mcpclient.WhatsAppSettings{Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }

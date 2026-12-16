@@ -153,3 +153,17 @@ after an ambiguous dispatch.
 After 30 seconds, branch settings and the packaged MCP settings tool
 show a delay warning. The support log reports oldest age and retry count
 without message content. Check the phone inbox before replying.
+
+## Staff requests
+
+Reservas shows the last four digits and request time for open requests.
+Match both in the branch's WhatsApp Business inbox. If the match is
+ambiguous, check the thread before replying. Gomar keeps no transcript
+in the task. Access ends after 24 hours and the minute sweep removes
+expired tasks. A new request alerts each open panel once. Refresh runs
+every 30 seconds while visible.
+
+**Me ocupo** claims the task. Use **Dejar para otro turno** to release it.
+A staff echo stops the wait timer. A bot acknowledgment does not count.
+Closing records the operator and leaves the bot paused. The guest can
+send **bot** to restart it.

@@ -135,6 +135,9 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert not forbidden, "staff approval attempted public intake or notification"
 
     sql("""
+    INSERT INTO gomar.whatsapp_handoffs(id,outlet,chat_key,suffix,requested)
+    SELECT gen_random_uuid(),record_id,sha256(convert_to('fixture'||id,'UTF8')),
+        CASE WHEN id=1 THEN '0100' ELSE '8901' END,extract(epoch from now())::bigint-90 FROM gomar.outlets;
     INSERT INTO gomar.whatsapp_queue(event_key,number_key,chat_key,outlet,payload,queued,expires)
     SELECT sha256('event'),sha256('number'),sha256('chat'),record_id,sha256('fixture'),
            extract(epoch from now())::bigint-60,extract(epoch from now())::bigint+1200 FROM gomar.outlets WHERE id=1;
@@ -143,6 +146,7 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     FROM gomar.outlets o CROSS JOIN (VALUES ('failed'),('unknown'),('read')) v(state)
     """)
     handoff = call("gomar_open_whatsapp_settings", scope)
+    assert handoff["waiting"] == 1 and "0100" not in str(handoff) and "8901" not in str(handoff)
     assert handoff["delivery"]["delayed"] is True
     assert handoff["delivery"]["failed"] == handoff["delivery"]["unknown"] == handoff["delivery"]["read"] == 1
     assert handoff["delivery"]["accepted"] == handoff["delivery"]["delivered"] == 0
@@ -151,6 +155,17 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     owner.goto(origin + handoff["handoff_url"])
     wa = owner.get_by_role("region", name="WhatsApp del local", exact=True)
     expect(wa).to_be_visible()
+    requests = owner.get_by_role("region", name="Atención por WhatsApp")
+    expect(requests).to_contain_text("Terminación · 0100")
+    expect(requests).not_to_contain_text("8901")
+    requests.get_by_role("button", name="Me ocupo").click()
+    requests.get_by_role("button", name="Dejar para otro turno").click()
+    requests.get_by_role("button", name="Me ocupo").click()
+    requests.get_by_role("button", name="Cerrar pedido").click()
+    expect(requests).to_contain_text("Cerró qa-admin")
+    expect(requests).not_to_contain_text("0100")
+    handoff["waiting"] = 0
+    assert call("gomar_open_whatsapp_settings", scope) == handoff
     report = wa.get_by_role("region", name="Entrega de respuestas")
     expect(report).to_contain_text("Hay respuestas demoradas")
     expect(report).to_contain_text("No se pudo entregar · 1")

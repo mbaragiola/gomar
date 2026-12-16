@@ -129,6 +129,9 @@ func (a *app) sweepWhatsAppQueue(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
+		if _, err := a.db.ExecContext(ctx, "DELETE FROM whatsapp_handoffs WHERE requested<=$1", time.Now().Add(-24*time.Hour).Unix()); err != nil && ctx.Err() == nil {
+			log.Print("WhatsApp handoff cleanup failed")
+		}
 		var age, retries int64
 		if err := a.db.QueryRowContext(ctx, "SELECT coalesce($1-min(queued),0),coalesce(sum(greatest(attempts-1,0)),0) FROM whatsapp_queue WHERE expires>$1", time.Now().Unix()).Scan(&age, &retries); err == nil && age >= 30 {
 			log.Printf("WhatsApp queue delayed: oldest_seconds=%d retries=%d", age, retries)
