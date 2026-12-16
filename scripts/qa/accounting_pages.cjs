@@ -3,7 +3,14 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 const { chromium } = require(process.env.GOMAR_DASHBOARD_PLAYWRIGHT || 'playwright-core')
 
+function isFixtureAsset(file) {
+  return ['index.html', 'style.css', 'app.js'].includes(file) || /^chunk-[\w.-]+\.js$/.test(file)
+}
+
 async function run() {
+  assert.equal(isFixtureAsset('chunk-App-hXTIpIyM.js'), true)
+  assert.equal(isFixtureAsset('chunk-App-hXTIpIyM.js.map'), false)
+  assert.equal(isFixtureAsset('unrelated.js'), false)
   const [root, evidence] = process.argv.slice(2)
   const browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE, slowMo: evidence ? 350 : 0 })
   try {
@@ -35,7 +42,7 @@ async function run() {
       if (key === 'totals') return route.fulfill({ json: { cantidad: 51, totales: [] } })
       if (pathname.startsWith('/api/v1/')) return route.fulfill({ json: fixtures[pathname.slice(7)] ?? [] })
       const file = pathname === '/' ? 'index.html' : path.basename(pathname)
-      if (!['index.html', 'style.css', 'app.js'].includes(file)) return route.abort()
+      if (!isFixtureAsset(file)) return route.abort()
       return route.fulfill({ path: path.join(root, file) })
     })
     await page.goto('https://gomar.test/')
