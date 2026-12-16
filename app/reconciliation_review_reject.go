@@ -9,35 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-type reconciliationReviewDecision struct {
-	Payment      int64  `json:"payment_row_id"`
-	Cash         int64  `json:"cash_flow_row_id"`
-	Decision     string `json:"decision"`
-	Acknowledged bool   `json:"discrepancy_acknowledged"`
-}
-
-func readReconciliationDecisions(tx *sql.Tx, id, group int64) ([]json.RawMessage, error) {
-	rows, err := tx.Query(`SELECT payment_row_id,cash_flow_row_id,acknowledged,decision FROM reconciliation_review_decisions
-		WHERE run_id=$1 AND group_ordinal=$2 ORDER BY payment_row_id,id`, id, group)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []json.RawMessage{}
-	for rows.Next() {
-		var value reconciliationReviewDecision
-		if err := rows.Scan(&value.Payment, &value.Cash, &value.Acknowledged, &value.Decision); err != nil {
-			return nil, err
-		}
-		out, err := json.Marshal(value)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, json.RawMessage(out))
-	}
-	return result, rows.Err()
-}
-
 type reconciliationRejectPairRow struct {
 	Outlet                            int64
 	Date, Amount, Currency, Reference string

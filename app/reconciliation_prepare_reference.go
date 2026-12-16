@@ -47,10 +47,6 @@ func (a *app) prepareReconciliation(w http.ResponseWriter, r *http.Request, u us
 	if err != nil {
 		return err
 	}
-	run.Outlets, err = reconciliationOutlets(tx, id)
-	if err != nil {
-		return err
-	}
 	var prior string
 	err = tx.QueryRow("SELECT (CAST(payload AS json)->>'action') FROM reconciliation_detail_events WHERE run_id=$1 AND operation_key=$2", id, *input.Key).Scan(&prior)
 	if err == nil {
