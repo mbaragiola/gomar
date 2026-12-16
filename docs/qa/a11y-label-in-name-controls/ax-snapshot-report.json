@@ -1,0 +1,121 @@
+{
+  "standard": "WCAG 2.2 Level A SC 2.5.3 Label in Name",
+  "controlsChecked": 6,
+  "allPassed": true,
+  "results": [
+    {
+      "control": "POS cart remove button",
+      "tag": "button",
+      "isFile": false,
+      "visibleLabel": "Quitar uno",
+      "hasAriaLabel": true,
+      "ariaLabelAttr": "Quitar uno — Café doble",
+      "labelsCount": 0,
+      "axRole": "button",
+      "axName": "Quitar uno — Café doble",
+      "sc253Pass": true
+    },
+    {
+      "control": "Archived treasury payable button",
+      "tag": "button",
+      "isFile": false,
+      "visibleLabel": "Ver movimientos · Local cerrado",
+      "hasAriaLabel": true,
+      "ariaLabelAttr": "Ver movimientos · Local cerrado (Factura 00001-00000002)",
+      "labelsCount": 0,
+      "axRole": "button",
+      "axName": "Ver movimientos · Local cerrado (Factura 00001-00000002)",
+      "sc253Pass": true
+    },
+    {
+      "control": "Archived treasury payment button",
+      "tag": "button",
+      "isFile": false,
+      "visibleLabel": "Ver · Local cerrado",
+      "hasAriaLabel": true,
+      "ariaLabelAttr": "Ver · Local cerrado (pago #55)",
+      "labelsCount": 0,
+      "axRole": "button",
+      "axName": "Ver · Local cerrado (pago #55)",
+      "sc253Pass": true
+    },
+    {
+      "control": "Document attachment file picker",
+      "before": {
+        "tag": "input",
+        "isFile": true,
+        "visibleLabel": "Elegir archivo",
+        "hasAriaLabel": false,
+        "ariaLabelAttr": null,
+        "labelsCount": 1,
+        "axRole": "button",
+        "axName": "Elegir archivo (archivo adjunto)",
+        "sc253Pass": true
+      },
+      "after": {
+        "tag": "input",
+        "isFile": true,
+        "visibleLabel": "comprobante-mayo.png",
+        "hasAriaLabel": false,
+        "ariaLabelAttr": null,
+        "labelsCount": 1,
+        "axRole": "button",
+        "axName": "comprobante-mayo.png (archivo adjunto)",
+        "sc253Pass": true
+      },
+      "sc253Pass": true
+    },
+    {
+      "control": "OCR file picker",
+      "before": {
+        "tag": "input",
+        "isFile": true,
+        "visibleLabel": "Elegir PDF o foto",
+        "hasAriaLabel": false,
+        "ariaLabelAttr": null,
+        "labelsCount": 1,
+        "axRole": "button",
+        "axName": "Elegir PDF o foto (archivo para OCR)",
+        "sc253Pass": true
+      },
+      "after": {
+        "tag": "input",
+        "isFile": true,
+        "visibleLabel": "factura-abril.pdf",
+        "hasAriaLabel": false,
+        "ariaLabelAttr": null,
+        "labelsCount": 1,
+        "axRole": "button",
+        "axName": "factura-abril.pdf (archivo para OCR)",
+        "sc253Pass": true
+      },
+      "sc253Pass": true
+    },
+    {
+      "control": "Reconciliation CSV file picker",
+      "before": {
+        "tag": "input",
+        "isFile": true,
+        "visibleLabel": "Elegir CSV",
+        "hasAriaLabel": false,
+        "ariaLabelAttr": null,
+        "labelsCount": 1,
+        "axRole": "button",
+        "axName": "Elegir CSV (archivo CSV)",
+        "sc253Pass": true
+      },
+      "after": {
+        "tag": "input",
+        "isFile": true,
+        "visibleLabel": "movimientos-banco.csv",
+        "hasAriaLabel": false,
+        "ariaLabelAttr": null,
+        "labelsCount": 1,
+        "axRole": "button",
+        "axName": "movimientos-banco.csv (archivo CSV)",
+        "sc253Pass": true
+      },
+      "sc253Pass": true
+    }
+  ]
+}
