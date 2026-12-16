@@ -123,12 +123,19 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 	}
 	exec("UPDATE whatsapp_connection SET phase='active'")
 	now = now.Add(24 * time.Hour)
+	if err = b.enqueue(ctx, publicwhatsapp.Message{ID: "echo", Guest: "111222333", Sent: now, Text: "hola", Staff: true}); err != nil {
+		t.Fatal(err)
+	}
 	if preview().Review != "" || approve(v.Review, "1") == nil || len(sends) != before {
 		t.Fatal("late approval")
 	}
 	if err = b.enqueue(ctx, publicwhatsapp.Message{ID: "new", Guest: "111222333", Sent: now, Text: "hola"}); err != nil {
 		t.Fatal(err)
 	}
+	if approve(v.Review, "1") == nil {
+		t.Fatal("stale review after new inbound")
+	}
+	v = preview()
 	if err = approve(preview().Review, "1"); err != nil {
 		t.Fatal(err)
 	}

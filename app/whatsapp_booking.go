@@ -161,7 +161,7 @@ func (a *app) readNotice(r *http.Request, tx *sql.Tx, outlet int64) (bookingNoti
 	v.bot = b
 	v.recipient = string(guest)
 	v.attempt = b.digest("booking-notice", id+v.decision)
-	v.Review = hex.EncodeToString(b.digest("booking-review", id+v.Text))
+	v.Review = hex.EncodeToString(b.digest("booking-review", fmt.Sprintf("%s:%d:%s", id, v.inbound, v.Text)))
 	v.Status = ""
 	return v, nil
 }
@@ -194,8 +194,17 @@ func (a *app) approveNotice(w http.ResponseWriter, r *http.Request, u user) erro
 	}
 	defer tx.Rollback()
 	ctx := r.Context()
-	if err = lockPostgresOutlet(ctx, tx, outlet); err != nil {
+	initial, err := scopedMembership(tx, u.id, entity, "")
+	if err != nil {
+		return err
+	}
+	if err = requireReservationStaff(ctx, tx, initial, outlet); err != nil {
+		return err
+	}
+	if err = lockPostgresOutlet(ctx, tx, outlet); errors.Is(err, sql.ErrNoRows) {
 		return missingOutlet
+	} else if err != nil {
+		return err
 	}
 	m, err := scopedMembership(tx, u.id, entity, "")
 	if err != nil {
