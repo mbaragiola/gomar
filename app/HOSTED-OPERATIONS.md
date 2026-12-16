@@ -4,6 +4,96 @@ This runbook covers the protected Unix listener shipped by Gomar. Use a
 disposable PostgreSQL database and fictional accounts for the release rehearsal.
 Customer admission is a separate gate.
 
+## User service deployment
+
+On the inspected Linux installation, three active user services run Gomar,
+Caddy and PostgreSQL 16. The service user owns the private state and
+release directories under `~/.local/share/turnate-pilot`. A systemd drop-in
+selects a staged directory containing `bin/gomar-server`. Inspect the running
+process. The newest directory or a guessed `current` link can be wrong.
+
+Run these read-only checks as the service user. Keep the output private.
+Review all effective drop-ins locally for the release path, enabled features,
+database connection, state, provider files and listener. Do not paste unit
+contents, process arguments or environment values into release evidence.
+
+```sh
+root="$HOME/.local/share/turnate-pilot"
+for unit in turnate-app-gomar turnate-app-proxy turnate-app-postgres; do
+  systemctl --user show "$unit" -p ActiveState -p FragmentPath -p DropInPaths
+  pid=$(systemctl --user show "$unit" -p MainPID --value)
+  readlink "/proc/$pid/exe"
+  sha256sum "/proc/$pid/exe"
+done
+pg="$root/pg16/usr"
+LD_LIBRARY_PATH="$pg/lib64:$pg/lib64/pgsql" "$pg/bin/pg_dump" --version
+LD_LIBRARY_PATH="$pg/lib64:$pg/lib64/pgsql" "$pg/bin/pg_restore" --version
+```
+
+Both bundled clients reported 16.15. The default shell could not load
+the private libpq without the library path. Keep the override local to
+those commands. Use a private PostgreSQL service entry for each target.
+Keep the database socket local to the service account. Check the server
+major version, fixture counts, free space and the last verified off-host
+copy before scheduling downtime. The presence of backup directories does
+not establish a schedule or a successful restore.
+
+### Checkpoint and rollback
+
+The release operator holds the cutover lock. Drain public requests at Caddy
+and keep the private recovery route separate. Stop the app and other writers.
+Check that the public edge refuses requests and all writer sessions have
+closed. Keep PostgreSQL running. Use an empty private checkpoint directory
+outside the state tree. Record the active binary digest, configuration
+revision, schema versions and last acknowledged write alongside the pair.
+Keep service credentials separate from the archive.
+
+The following example assumes the operator set `GOMAR_STATE`, `CHECKPOINT`
+and `PGSERVICE` for the source. Use an encrypted backup destination. Stop
+on the first error. Never reuse a populated restore target.
+
+```sh
+(
+  set -eu
+  umask 077
+  : "${GOMAR_STATE:?}" "${CHECKPOINT:?}" "${PGSERVICE:?}"
+  mkdir -m 700 "$CHECKPOINT"
+  cd "$CHECKPOINT"
+  LD_LIBRARY_PATH="$pg/lib64:$pg/lib64/pgsql" "$pg/bin/pg_dump" \
+    --dbname="service=$PGSERVICE" --format=custom --file=database.dump
+  tar -C "$GOMAR_STATE" -cf state.tar .
+  sha256sum database.dump state.tar > SHA256SUMS
+  sha256sum -c SHA256SUMS
+)
+```
+
+Verify the recorded digests from a separately protected record. Restore
+into an empty database on a disposable cluster with the expected roles
+already provisioned. Set `RESTORE_SERVICE` to its independent service entry.
+Use a fresh state path on that isolated host. Keep outbound jobs disabled.
+
+```sh
+(
+  set -eu
+  umask 077
+  : "${CHECKPOINT:?}" "${RESTORE_SERVICE:?}" "${RESTORED_STATE:?}"
+  cd "$CHECKPOINT"
+  sha256sum -c SHA256SUMS
+  mkdir -m 700 "$RESTORED_STATE"
+  tar -C "$RESTORED_STATE" -xf state.tar
+  LD_LIBRARY_PATH="$pg/lib64:$pg/lib64/pgsql" "$pg/bin/pg_restore" \
+    --exit-on-error --single-transaction --dbname="service=$RESTORE_SERVICE" database.dump
+)
+```
+
+Point the matching server's private configuration at the restored pair.
+Run `-check`, then the isolation and file checks below. Test the candidate
+on a second copy. If startup exceeds 30 seconds or readiness fails, keep
+ingress drained. Restore the previous service drop-in set and verified pair,
+reload the user manager and verify the running executable and private health
+before reopening Caddy. Reconcile writes after the checkpoint with the owner
+before switching if the new release had already accepted traffic.
+
 ## Build and initialize
 
 Build the exact release on Fedora with the locked frontend dependencies
@@ -172,6 +262,34 @@ and verified checkpoint available until recovery has been confirmed.
 Record the running commit and the verified checks after cutover. A
 database-only migration rehearsal does not replace the private-file
 recovery test or the first-owner acceptance check.
+
+## Repeat the isolated checks
+
+Run from the clean release commit after installing the locked frontend.
+Use Fedora with Bubblewrap and the PostgreSQL client and server tools.
+
+```sh
+python3 -B scripts/qa/test_recovery_cookie.py
+bash scripts/qa-postgres.sh
+bash scripts/qa-postgres.sh --private-restore
+bash scripts/qa-mcp-stock-journey.sh --with-bookings-wiki --with-local-checks
+```
+
+Keep the pass manifests with the exact commit. The database suite times
+migration from schema 78 with 10,000 synthetic events and checks their
+keys and completion state. The restore script exercises the protected
+socket as the same-user proxy, verifies recovery on the clean installation
+and on a writable sibling restore, and checks that the listener stops.
+It verifies the private files and database again on a separate read-only
+restore. The browser and packaged MCP journey uses seeded staff, checks
+allowed reads and denies other branches and organizations. Run the TLS
+edge checks above separately.
+
+The Fedora fixture at `dd137b5` took 1.388 seconds for clean initialization,
+5.45 milliseconds for schema 78 to 79 and 0.497 seconds from database
+import start to both verified downloads with files already staged. These
+figures describe a small local fixture. Time the intended upgrade on a
+representative restore before setting a maintenance window.
 
 ## Rehearsal evidence
 

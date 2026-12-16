@@ -326,6 +326,12 @@ def describe(document_id, attachment_id, payment_id):
     ]
 
 
+def check_recovery_cookie(cookies):
+    session = cookies.get("__Secure-gomar_admin")
+    require(session and session["secure"] and session["httponly"] and session["path"] == "/admin/"
+            and session["samesite"].lower() == "strict", "unexpected recovery cookie scope")
+
+
 def protected_recovery(fixture, db, state, user, password):
     """Act as the local same-UID side of the HTTPS proxy, without public ingress."""
     path = ROOT / (db + ".sock")
@@ -362,9 +368,7 @@ def protected_recovery(fixture, db, state, user, password):
             request("POST", "/admin/login/", 302, urlencode({
                 "username": user, "password": password, "csrfmiddlewaretoken": cookies["__Secure-gomar_admin_csrf"].value,
             }))
-            session = cookies["__Secure-gomar_admin"]
-            require(session["secure"] and session["httponly"] and session["path"] == "/admin/",
-                    "unexpected recovery cookie scope")
+            check_recovery_cookie(cookies)
             request("GET", "/admin/", 200)
             request("GET", "/api/v1/auth/me", 401)
         finally:
