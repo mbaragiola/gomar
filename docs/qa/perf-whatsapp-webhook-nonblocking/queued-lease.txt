@@ -1,0 +1,27 @@
+Fedora 45, PostgreSQL 18.3, go test -race -c, one local database per TestPostgresWhatsApp case.
+waiting for server to start.... done
+server started
+=== RUN   TestPostgresWhatsAppReservationAndHuman
+--- PASS: TestPostgresWhatsAppReservationAndHuman (0.61s)
+PASS
+=== RUN   TestPostgresWhatsAppNoDBLockDuringExternalHTTP
+--- PASS: TestPostgresWhatsAppNoDBLockDuringExternalHTTP (0.61s)
+PASS
+=== RUN   TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent
+    whatsapp_test.go:733: two-instance dedup: duplicate_sends=1 stored_events=1 in_use_during_http=0 retry_recovered=true
+    whatsapp_test.go:773: queued 31s: owner=200 duplicate=503 sends=1
+--- PASS: TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent (0.55s)
+PASS
+=== RUN   TestPostgresWhatsAppCrossInstanceStaffHandoffNotOverwritten
+--- PASS: TestPostgresWhatsAppCrossInstanceStaffHandoffNotOverwritten (0.50s)
+PASS
+=== RUN   TestPostgresWhatsAppCrossInstanceSameSecondResumeDoesNotOverwriteStaffHandoff
+    whatsapp_test.go:934: same-second resume vs staff handoff: human=true selection=""
+--- PASS: TestPostgresWhatsAppCrossInstanceSameSecondResumeDoesNotOverwriteStaffHandoff (0.50s)
+PASS
+=== RUN   TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent
+    whatsapp_test.go:1062: crash recovery: early_retry_status=503 recovered_status=200 recovered_sends=1 final_state=completed post_complete_sends=1
+--- PASS: TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent (0.50s)
+PASS
+waiting for server to shut down.... done
+server stopped
