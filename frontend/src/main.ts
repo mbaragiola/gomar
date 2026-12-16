@@ -36,10 +36,23 @@ const Root = defineComponent(() => () => {
   }
   if (pendingSignOut.value) return h(App)
   // Choose the isolated shell before mounting anything that loads staff data.
-  if (path === '/alta') return h(NativeSignup, { key: `${search}:${hash}:${emptyQuery}`, validAddress: !hash && !search && !emptyQuery })
-  if (isPayableEligibilityHandoff(path, hash)) return h(PayableEligibilityHandoff, { hash, search: search || (emptyQuery ? '?' : '') })
-  if (isReconciliationCloseHandoff(path, hash)) return h(ReconciliationCloseHandoff, { hash, search })
-  return path === '/pos' ? h(PosRoute, { hash, search, emptyQuery }) : h(App)
+  if (path === '/alta') {
+    document.title = `${appName} · Revisá el alta`
+    return h(NativeSignup, { key: `${search}:${hash}:${emptyQuery}`, validAddress: !hash && !search && !emptyQuery })
+  }
+  if (isPayableEligibilityHandoff(path, hash)) {
+    document.title = `${appName} · Revisar comprobante`
+    return h(PayableEligibilityHandoff, { hash, search: search || (emptyQuery ? '?' : '') })
+  }
+  if (isReconciliationCloseHandoff(path, hash)) {
+    document.title = `${appName} · Revisión de cierre`
+    return h(ReconciliationCloseHandoff, { hash, search })
+  }
+  if (path === '/pos') {
+    document.title = `${appName} · Caja`
+    return h(PosRoute, { hash, search, emptyQuery })
+  }
+  return h(App)
 })
 
 addStaffManifest(window)
