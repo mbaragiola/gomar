@@ -20,7 +20,7 @@ For everyday examples, see the [Spanish prompt guide](MCP-GUIA-DE-CONSULTAS.md).
 | Reconciliation | Scoped counts, paged run list, metadata and setup by ID and a read-only close eligibility check; propose one empty single-outlet draft | Native only: private files, source rows, preparing matches, decisions and closing review. Setup metadata does not prove readiness. |
 | Reservations and menus | Daily counts, setup flags, one exact configured future start and one numbered table check, staff queue and detail, public candidate times, published menu metadata; propose confirmation or cancellation of an existing request and prepare a table, future slot, or fixed informational cancellation notice for an existing disabled venue | Native only: public booking, guest and contact details, custom venue settings and enablement, actual menu files and publication. Preparation never enables or books anything. |
 
-The packaged live server registers 47 baseline read tools. Discovery does not
+The packaged live server registers 46 baseline read tools. Discovery does not
 guarantee access: app flags and current permissions determine which queries
 can run. There are also 26 distinct opt-in proposal actions, not 26
 simultaneous writes. Of those, 22 are named actions and four use distinct older
@@ -245,6 +245,8 @@ in scope or eligibility make the handoff unavailable; sign in normally and
 reopen if needed. The link is not approval, posting, or a payment.
 
 ### Reconciliation close eligibility
+
+Use `gomar_list_reconciliation_runs` and `gomar_read_reconciliation_run` for scoped metadata. Only Gomar displays candidate pairs and decisions because the source rows can contain private bank data. To review them, sign in to the same business, select the authorized outlet, open **Conciliación financiera** and select the run. Gomar checks access to every participating outlet again.
 
 `gomar_check_reconciliation_close_eligibility` checks one `run_id` at the
 selected entity and branch with the current reconciliation permission and
@@ -725,14 +727,6 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
-## Browser navigation and announcements
-
-Skip links move keyboard focus in the browser. The browser also sets page
-titles and announces changes to assistive technology. These steps require a
-local document and do not give an MCP caller another way to act. Existing
-workflow permissions and handoffs still apply, including the managed
-employee handoff above. Announcements never include temporary passwords.
-
 ## Scoped sales export
 
 `gomar_open_sales_export` returns only a same-origin page path for the
@@ -840,3 +834,18 @@ to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
 packaged booking journey tests the link, browser edits and scope denials.
+
+## Radio groups and table headers
+
+The browser handles arrow keys within each reconciliation group and the
+WhatsApp menu source picker. Assistive technology reads the table headers
+for each cell. These browser steps need no operator handoff. They do not
+change reconciliation decisions, menu settings, admin access or MCP data.
+
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.

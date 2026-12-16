@@ -133,6 +133,7 @@ func TestPostgresStaffInbox(t *testing.T) {
 	}
 	calls := 0
 	var reply string
+	reject := false
 	const receipt = "%PDF-1.5\nreceipt\n%%EOF"
 	bot.client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -141,6 +142,9 @@ func TestPostgresStaffInbox(t *testing.T) {
 		case "graph.facebook.com/v27.0/202/messages":
 			raw, _ := io.ReadAll(r.Body)
 			reply = string(raw)
+			if reject {
+				return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+			}
 		case "graph.facebook.com/v27.0/321":
 			body = fmt.Sprintf(`{"id":"321","mime_type":"application/pdf","file_size":%d,"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/"}`, len(receipt))
 		case "lookaside.fbsbx.com/whatsapp_business/attachments/":
@@ -178,7 +182,16 @@ func TestPostgresStaffInbox(t *testing.T) {
 	}
 	msg.Text = "pendientes"
 	msg.ID = "wamid.count"
+	reject = true
+	if err := bot.processStaff(ctx, msg); err == nil {
+		t.Fatal("expected provider rejection")
+	}
+	reject = false
 	post()
+	post()
+	if calls != 5 {
+		t.Fatalf("expected one rejected attempt and one successful retry, got %d calls", calls-3)
+	}
 	if !strings.Contains(reply, "local: 1.") {
 		t.Fatal("wrong pending count")
 	}

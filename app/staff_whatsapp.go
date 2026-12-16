@@ -70,13 +70,27 @@ func (b *whatsappBot) processStaff(ctx context.Context, m publicwhatsapp.Message
 	if strings.HasPrefix(text, "vincular ") {
 		return nil
 	}
-	res, err := b.db.ExecContext(ctx, "INSERT INTO whatsapp_events VALUES($1,$2) ON CONFLICT DO NOTHING", b.digest("staff", m.ID), m.Sent.Unix())
+	event := b.digest("staff", m.ID)
+	token, err := newWhatsAppClaimToken()
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil
+	claimed, err := b.claimEvent(ctx, b.db, event, m.Sent.Unix(), token, b.now())
+	if err != nil || !claimed {
+		return err
 	}
+	err = b.replyStaff(ctx, m, s, text)
+	if err != nil && !errors.Is(err, errWhatsAppSendUnknown) {
+		b.releaseEventClaim(event, token)
+		return err
+	}
+	if completeErr := b.completeEventClaim(ctx, event, token); completeErr != nil {
+		return completeErr
+	}
+	return err
+}
+
+func (b *whatsappBot) replyStaff(ctx context.Context, m publicwhatsapp.Message, s staffSender, text string) error {
 	intent := strings.ToLower(text)
 	if b.openAIKey != "" && strings.HasPrefix(intent, "ia ") && len(text) <= 180 && !strings.ContainsAny(text, "@+|") {
 		var choice struct{ Intent string }

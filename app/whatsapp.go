@@ -222,6 +222,8 @@ func (b *whatsappBot) digest(kind, id string) []byte {
 	return h.Sum(nil)
 }
 
+var errWhatsAppSendUnknown = errors.New("WhatsApp reply outcome unknown")
+
 func (b *whatsappBot) send(ctx context.Context, to, text string) error {
 	payload, err := json.Marshal(publicwhatsapp.Draft{MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}})
 	if err != nil {
@@ -235,12 +237,15 @@ func (b *whatsappBot) send(ctx context.Context, to, text string) error {
 	r.Header.Set("Authorization", "Bearer "+b.cfg.AccessToken)
 	resp, err := b.client.Do(r)
 	if err != nil {
-		return err
+		return errors.Join(errWhatsAppSendUnknown, err)
 	}
 	defer resp.Body.Close()
 	var result struct{ Messages []struct{ ID string } }
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&result) != nil || len(result.Messages) != 1 || result.Messages[0].ID == "" {
+	if resp.StatusCode != 200 {
 		return errors.New("WhatsApp did not accept reply")
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&result) != nil || len(result.Messages) != 1 || result.Messages[0].ID == "" {
+		return errWhatsAppSendUnknown
 	}
 	return nil
 }
