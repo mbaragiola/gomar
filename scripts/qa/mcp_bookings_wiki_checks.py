@@ -287,6 +287,12 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert status["state"] == "En revisión" and "code" not in status
     connection.get_by_role("button", name="Cancelar este paso").click()
     expect(connection).to_contain_text("Conectá el teléfono")
+    sql("UPDATE gomar.whatsapp_connection SET phase='active',binding=sha256('lost-fixture-number') WHERE outlet=(SELECT record_id FROM gomar.outlets WHERE id=1)")
+    connection.get_by_role("button", name="Revisar conexión").click()
+    expect(connection).to_contain_text("Necesita atención")
+    connection.get_by_role("button", name="Pausar asistente").click()
+    expect(connection).to_contain_text("Pausado")
+    assert call("gomar_open_whatsapp_settings", scope)["connection"]["state"] == "Pausado"
     sql("""
     INSERT INTO gomar.whatsapp_handoffs(id,outlet,chat_key,suffix,requested)
     SELECT gen_random_uuid(),o.record_id,sha256(convert_to('waiting-'||i,'UTF8')),
