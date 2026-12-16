@@ -1,0 +1,18 @@
+waiting for server to start.... done
+server started
+=== RUN   TestWhatsAppChoiceScope
+    whatsapp_choices_test.go:45: Rejected forwarded, repeated, reordered and expired selections. No link sent for a stale choice.
+--- PASS: TestWhatsAppChoiceScope (0.00s)
+PASS
+=== RUN   TestWhatsAppChoiceList
+    whatsapp_choices_test.go:76: Eight destinations, human help, day choices and twelve numbered times with a second page.
+--- PASS: TestWhatsAppChoiceList (0.00s)
+PASS
+=== RUN   TestPostgresWhatsAppReservationAndHuman
+--- PASS: TestPostgresWhatsAppReservationAndHuman (0.73s)
+PASS
+=== RUN   TestPostgresWhatsAppQueue
+--- PASS: TestPostgresWhatsAppQueue (0.71s)
+PASS
+waiting for server to shut down.... done
+server stopped
