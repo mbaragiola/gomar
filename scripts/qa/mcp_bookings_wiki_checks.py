@@ -139,17 +139,24 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert not forbidden, "staff approval attempted public intake or notification"
 
     handoff = call("gomar_open_whatsapp_settings", scope)
-    assert handoff["ziggy"] is False
+    assert handoff["ziggy"] is False and handoff["first_contact"] == 3
     assert handoff["handoff_url"] == "/#whatsapp/1/1" and handoff["contact_count"] == 0
     owner.goto(origin + handoff["handoff_url"])
     wa = owner.get_by_role("region", name="WhatsApp del local", exact=True)
     expect(wa).to_be_visible()
     expect(wa.get_by_text("el bot se pausa", exact=False)).to_be_visible()
     links = wa.get_by_role("group", name="Links a otros números de WhatsApp")
-    links.get_by_role("button", name="Agregar opción al menú").click()
+    links.get_by_role("button", name="Agregar opción al menú").press("Enter")
     links.get_by_label("Nombre en el menú").fill("Eventos")
+    preview = wa.get_by_role("region", name="Vista previa del mensaje")
+    expect(preview).to_contain_text("3 · Eventos")
+    expect(preview).to_contain_text("0 · Hablar con una persona")
     wa.get_by_role("textbox", name="WhatsApp con código de país").fill("+12025550100")
     expect(wa.get_by_text("Ziggy configurado.")).to_have_count(0)
+    owner.route("**/reservations/menu", lambda route: route.fulfill(status=503), times=1)
+    wa.get_by_role("checkbox").check()
+    expect(preview).to_contain_text("No sabemos si hay un PDF disponible")
+    wa.get_by_role("checkbox").uncheck()
     wa.get_by_role("checkbox").check()
     expect(wa.get_by_label("Archivo PDF")).to_be_visible()
     wa.get_by_label("Archivo PDF").set_input_files({
@@ -160,9 +167,11 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     wa.get_by_role("button", name="Subir menú PDF").click()
     wa.get_by_role("button", name="Confirmar cambio de menú").click()
     expect(wa.get_by_text("Menú guardado.", exact=True)).to_be_visible()
+    expect(preview).to_contain_text("se incluirá el enlace al PDF")
     wa.get_by_role("button", name="Retirar menú PDF").click()
     wa.get_by_role("button", name="Confirmar cambio de menú").click()
     expect(wa.get_by_text("Menú retirado.", exact=True)).to_be_visible()
+    expect(preview).to_contain_text("Sin un PDF disponible")
     wa.get_by_label("Usar enlace externo").check()
     url = wa.get_by_label("Enlace a la carta PDF", exact=True)
     url.fill("http://menu.example.com/carta.pdf")
@@ -182,6 +191,8 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     owner.reload()
     expect(links.get_by_label("Nombre en el menú")).to_have_value("Eventos")
     assert links.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+    expect(preview).to_contain_text(menu_url)
+    assert preview.evaluate("(el) => el.scrollWidth <= el.clientWidth")
     wa.get_by_role("button", name="Quitar").click()
     expect(url).to_have_value(menu_url)
     url.fill("http://invalid.example.org")
