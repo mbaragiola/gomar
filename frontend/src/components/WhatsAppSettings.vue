@@ -118,6 +118,8 @@ onMounted(() => sync())
       </fieldset>
       <section class="preview" aria-label="Vista previa del mensaje">
         <h4>Así se verá el mensaje de bienvenida</h4>
+        <p>Esta vista previa no envía mensajes ni comprueba los enlaces.</p>
+        <p v-if="!state.options.contacts.length">Sin destinos adicionales. Agregá uno para ver cómo aparece en el menú.</p>
         <p class="greeting">{{ greeting }}</p>
         <template v-if="state.options.share_pdf">
           <p v-if="external && previewURL">Ver la carta (PDF): {{ state.options.menu_url }}</p>

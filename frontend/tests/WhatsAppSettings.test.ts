@@ -20,6 +20,8 @@ it.each([
   const preview = () => panel.get('.greeting').text()
   const click = (name: string) => panel.findAll('button').find(b => b.text() === name)!.trigger('click')
   expect(preview()).toBe(greeting + '\n0 · Hablar con una persona')
+  expect(panel.text()).toContain('Sin destinos adicionales.')
+  expect(panel.text()).toContain('no envía mensajes ni comprueba los enlaces.')
   for (let i = 0; i < 8; i++) {
     await click('Agregar destino')
     const row = panel.findAll('.dest')[i]!
