@@ -96,4 +96,31 @@ func TestPostgresWhatsAppHandoffs(t *testing.T) {
 	if err = db.QueryRow("SELECT human FROM whatsapp_chats").Scan(&paused); err != nil || paused {
 		t.Fatal(paused, err)
 	}
+
+	if _, err = db.ExecContext(ctx, `INSERT INTO whatsapp_handoffs(id,outlet,chat_key,suffix,requested)
+ SELECT gen_random_uuid(),o.record_id,sha256(convert_to('guest'||i,'UTF8')),lpad(i::text,4,'0'),$1::bigint+i
+ FROM outlets o CROSS JOIN generate_series(1,101) i WHERE o.id=1`, now.Unix()-200); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	m, err := scopedMembership(tx, 1, 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, offset := range []int{0, 100} {
+		r := httptest.NewRequest("GET", fmt.Sprintf("/?offset=%d", offset), nil).WithContext(ctx)
+		r.SetPathValue("outlet", "1")
+		_, out, err := staffRequests(r, tx, m, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := out.(staffRequestPage)
+		if page.Waiting != 101 || page.Total != 102 || len(page.Items) != min(100, 102-offset) || page.Items[0].Suffix != fmt.Sprintf("%04d", offset+1) {
+			t.Fatal("wrong queue page", offset, page.Waiting, page.Total, len(page.Items))
+		}
+	}
 }

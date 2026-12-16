@@ -246,6 +246,8 @@ reopen if needed. The link is not approval, posting, or a payment.
 
 ### Reconciliation close eligibility
 
+Use `gomar_list_reconciliation_runs` and `gomar_read_reconciliation_run` for scoped metadata. Only Gomar displays candidate pairs and decisions because the source rows can contain private bank data. To review them, sign in to the same business, select the authorized outlet, open **Conciliación financiera** and select the run. Gomar checks access to every participating outlet again.
+
 `gomar_check_reconciliation_close_eligibility` checks one `run_id` at the
 selected entity and branch with the current reconciliation permission and
 access to all participating branches. It returns `eligible: true` or
@@ -725,6 +727,21 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
+## Radio groups and table headers
+
+The browser handles arrow keys within each reconciliation group and the
+WhatsApp menu source picker. Assistive technology reads the table headers
+for each cell. These browser steps need no operator handoff. They do not
+change reconciliation decisions, menu settings, admin access or MCP data.
+
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
+
 ## Scoped sales export
 
 `gomar_open_sales_export` returns only a same-origin page path for the
@@ -841,6 +858,9 @@ must compare the request time and last four digits with the verified
 WhatsApp Business inbox and accept responsibility under their own name.
 MCP receives no suffix, guest message or staff identity. The packaged
 journey covers this handoff, other outlets and businesses and denied roles.
+The dashboard pages through 100 requests at a time. Alerts and the MCP
+waiting count include the entire branch's unanswered requests in the last
+24 hours. The packaged journey checks the 101st guest and a claim on page two.
 
 ### Ziggy answers
 
