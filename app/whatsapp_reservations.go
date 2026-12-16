@@ -412,18 +412,20 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 	return unavailable, "", nil
 }
 
+// The editor and guest chat must agree about the first extra option.
+func whatsappGreeting(ai, ziggy bool) (string, int) {
+	if ziggy {
+		return welcome + "\n3 · Hablar con Ziggy (IA de OpenAI)", 4
+	}
+	if ai {
+		return welcome + "\n3 · Consultar disponibilidad con IA (opcional)", 4
+	}
+	return welcome, 3
+}
+
 // Keep the offered times so a number never changes meaning if a slot fills.
 func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
-	menu := welcome
-	if b.ziggy != nil {
-		menu += "\n3 · Hablar con Ziggy (IA de OpenAI)"
-	} else if b.openAIKey != "" {
-		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
-	}
-	firstContact := 3
-	if b.openAIKey != "" {
-		firstContact++
-	}
+	menu, firstContact := whatsappGreeting(b.openAIKey != "", b.ziggy != nil)
 	for i, contact := range contacts {
 		menu += fmt.Sprintf("\n%d · %s", firstContact+i, contact.Label)
 	}
