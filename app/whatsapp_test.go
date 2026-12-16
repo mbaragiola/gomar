@@ -449,6 +449,35 @@ func TestWhatsAppMenuURL(t *testing.T) {
 	}
 }
 
+func TestWhatsAppGreetingPreview(t *testing.T) {
+	for _, mode := range []struct {
+		key    string
+		ziggy  *ziggyAgent
+		first  int
+		option string
+	}{
+		{"", nil, 3, ""},
+		{"test", nil, 4, "3 · Consultar disponibilidad con IA (opcional)"},
+		{"test", &ziggyAgent{}, 4, "3 · Hablar con Ziggy (IA de OpenAI)"},
+	} {
+		bot := whatsappBot{openAIKey: mode.key, ziggy: mode.ziggy}
+		greeting, first := whatsappGreeting(mode.key != "", mode.ziggy != nil)
+		if first != mode.first || !strings.Contains(greeting, mode.option) {
+			t.Fatalf("unexpected option %d in %q", first, greeting)
+		}
+		var contacts []whatsappContact
+		for i := 0; i <= 8; i++ {
+			got, _, err := bot.chatStep(t.Context(), reservationConciergeCatalog{}, "", publishedReservationBranch{}, "menú", "", "", time.Now(), contacts)
+			if err != nil || got != greeting {
+				t.Fatalf("preview %q, chat %q, error %v", greeting, got, err)
+			}
+			label := fmt.Sprintf("Destino%d", i)
+			contacts = append(contacts, whatsappContact{label, "+12025550100"})
+			greeting += fmt.Sprintf("\n%d · %s", first+i, label)
+		}
+	}
+}
+
 func TestWhatsAppChatLockSerializesAndCleansUp(t *testing.T) {
 	bot := &whatsappBot{}
 	var active atomic.Int32

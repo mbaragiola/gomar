@@ -15,6 +15,7 @@ type DeliverySummary struct {
 }
 type WhatsAppSettings struct {
 	Delivery     DeliverySummary `json:"delivery"`
+	FirstContact int             `json:"first_contact"`
 	Ziggy        bool            `json:"ziggy"`
 	Configured   bool            `json:"configured"`
 	SharePDF     bool            `json:"share_pdf"`

@@ -258,7 +258,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 	for _, bot := range h.numbers {
 		c := bot.cfg
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{ai: bot.openAIKey != "", ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		query := "business=" + c.Business + "&branch=" + c.Branch
 		path := reservationMenuPath(c.Venue) + "?" + query
 		a.whatsappMenus[path] = whatsappMenu{c.Business, c.Branch, c.Venue}
