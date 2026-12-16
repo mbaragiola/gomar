@@ -246,6 +246,8 @@ reopen if needed. The link is not approval, posting, or a payment.
 
 ### Reconciliation close eligibility
 
+Use `gomar_list_reconciliation_runs` and `gomar_read_reconciliation_run` for scoped metadata. Only Gomar displays candidate pairs and decisions because the source rows can contain private bank data. To review them, sign in to the same business, select the authorized outlet, open **Conciliación financiera** and select the run. Gomar checks access to every participating outlet again.
+
 `gomar_check_reconciliation_close_eligibility` checks one `run_id` at the
 selected entity and branch with the current reconciliation permission and
 access to all participating branches. It returns `eligible: true` or
