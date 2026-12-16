@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "kind": "isolated_private_restore_rehearsal",
+  "commit": "365ad41abd039625da51bee3efc27158ddeb590e",
+  "source_tree": "d9d2d1132b1dea2e51bc7da78bb09815ecbb8b9f",
+  "checkpoint_utc": "2026-12-16T20:55:26.008601+00:00",
+  "clean_init_seconds": 2.925,
+  "last_recovered_write": {
+    "kind": "synthetic_payment_receipt",
+    "utc": "2026-12-16T20:55:25.964498Z"
+  },
+  "quiesce_to_snapshot_verification_seconds": 0.617,
+  "private_file_staging_seconds": 0.001,
+  "database_import_with_prestaged_files": {
+    "first_verified_download_seconds": 1.25,
+    "both_verified_downloads_seconds": 1.271
+  },
+  "checks": [
+    "operator_verified_owner_email_and_initial_grant_without_sql_writes",
+    "protected_readiness_recovery_isolation_signup_absence_and_drain_before_and_after_restore",
+    "exact_document_and_payment_receipt_bytes_and_headers",
+    "unauthenticated_and_other_outlet_denied_without_file",
+    "post_checkpoint_attachment_absent",
+    "rejected_before_start_mixed_archive_digest_and_restored_mapping",
+    "rejected_before_start_missing_same_size_corrupt_linked_wrong_mode",
+    "restored_app_read_only_database_and_files"
+  ]
+}
