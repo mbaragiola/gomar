@@ -163,6 +163,16 @@ func storeStaffFiles(ctx context.Context, db *sql.DB, s staffSender, source, kin
 	return tx.Commit()
 }
 
+// Record only the channel and time. An unassigned destination has no
+// authorized reviewer and cannot create a record.
+func quarantineStaff(ctx context.Context, db *sql.DB, source, destination string) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO staff_quarantine(outlet,source,received)
+ SELECT DISTINCT outlet,$1,$3 FROM staff_channels
+ WHERE ($1='email' AND alias=$2) OR ($1='whatsapp' AND outlet::text=$2)
+ ON CONFLICT(outlet,source) DO UPDATE SET received=excluded.received`, source, destination, time.Now().Unix())
+	return err
+}
+
 // Only a trusted receiving relay can submit a raw message. The personal
 // destination is deposit-only, even when the sender address matches.
 func (a *app) staffMail(w http.ResponseWriter, r *http.Request) {
@@ -193,19 +203,25 @@ func (a *app) staffMail(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	block := func(status int) {
+		if quarantineStaff(r.Context(), a.db, "email", alias) != nil {
+			status = 503
+		}
+		w.WriteHeader(status)
+	}
 	msg, err := mail.ReadMessage(bytes.NewReader(raw))
 	if err != nil || len(msg.Header["From"]) != 1 {
-		w.WriteHeader(422)
+		block(422)
 		return
 	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil {
-		w.WriteHeader(422)
+		block(422)
 		return
 	}
 	sender, err := findSender(r.Context(), a.db, "s.alias=$1 AND s.email=$2", alias, strings.ToLower(from.Address))
 	if errors.Is(err, sql.ErrNoRows) {
-		w.WriteHeader(403)
+		block(403)
 		return
 	}
 	if err != nil {

@@ -77,3 +77,8 @@ and looks for Spanish labels followed by a colon. It never executes text
 or sends it to a model. Treat all values as low-confidence suggestions.
 If isolation or reading fails, review the original manually. The app
 does not store extracted text.
+
+For unknown staff numbers or unknown and ambiguous senders at an assigned
+address, quarantine keeps only the last event time per channel and branch
+for seven days. Administrators see the latest time. Ask the member to
+resubmit after verification. No one can release unknown files into the queue.

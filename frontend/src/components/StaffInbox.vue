@@ -4,7 +4,7 @@ import { download, request } from '../api'
 
 type Member = { suspended: boolean, revoke_only: boolean, id: string, name: string, phone: string, email: string, self: boolean, linked: boolean, alias?: string }
 type Item = { duplicate: boolean, conflict: boolean, id: string, source: string, kind: string, mime: string, received: number }
-type Inbox = { receipts: boolean, total: number, admin: boolean, review: boolean, email_ready: boolean, whatsapp_ready: boolean, members: Member[], items: Item[] }
+type Inbox = { blocked: number, receipts: boolean, total: number, admin: boolean, review: boolean, email_ready: boolean, whatsapp_ready: boolean, members: Member[], items: Item[] }
 const props = defineProps<{ path: string, open: boolean }>()
 const data = ref<Inbox>()
 const me = computed(() => data.value?.members.find(m => m.self))
@@ -99,6 +99,7 @@ async function getFile(item: Item) {
         <p v-if="code">Enviá desde {{ me.phone }} al WhatsApp del equipo en los próximos 10 minutos <code>vincular {{ code }}</code></p>
       </template>
       <p>Adjuntá la factura en PDF, JPG o PNG de hasta 4 MB. <span v-if="data.receipts">Para un comprobante de pago, empezá el asunto o la descripción con <code>[pago]</code>.</span></p>
+      <p v-if="data.blocked">Último envío en cuarentena · {{ new Date(data.blocked * 1000).toLocaleString('es-AR') }}. No guardamos el archivo. Verificá los canales antes de pedir otro envío.</p>
       <form v-if="data.admin" @submit.prevent="save(false)">
         <label>Persona del equipo<select v-model="member" required :disabled="busy" @change="select">
           <option value="">Elegí una persona</option>

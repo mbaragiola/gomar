@@ -97,7 +97,7 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 		if err = rows.Scan(&v.ID, &v.Name, &v.Email, &v.Phone, &v.Linked, &v.Suspended, &v.Alias, &v.Self, &v.RevokeOnly); err != nil {
 			return 0, nil, err
 		}
-		if v.Alias != "" && v.Email != "" && a.mailDomain != "" {
+		if !v.Suspended && v.Alias != "" && v.Email != "" && a.mailDomain != "" {
 			v.Alias += "@" + a.mailDomain
 		} else {
 			v.Alias = ""
@@ -128,7 +128,13 @@ func (a *app) inboxList(r *http.Request, tx *sql.Tx, m entityMembership, _ []byt
 	if err = tx.QueryRow("SELECT record_id FROM outlets WHERE id=$1", outlet).Scan(&outletUUID); err != nil {
 		return 0, nil, err
 	}
-	return 200, map[string]any{"members": members, "items": items, "total": total, "receipts": inboxPermission(m.role, "receipt"), "email_ready": a.mailDomain != "", "whatsapp_ready": a.staffNumbers[outletUUID], "admin": m.role == "administration", "review": slices.Contains(capabilities[m.role], "review_documents")}, nil
+	var blocked int64
+	if m.role == "administration" {
+		if err = tx.QueryRow("SELECT coalesce(max(received),0) FROM staff_quarantine WHERE outlet=$1 AND received>$2", outletUUID, time.Now().Add(-inboxTTL).Unix()).Scan(&blocked); err != nil {
+			return 0, nil, err
+		}
+	}
+	return 200, map[string]any{"blocked": blocked, "members": members, "items": items, "total": total, "receipts": inboxPermission(m.role, "receipt"), "email_ready": a.mailDomain != "", "whatsapp_ready": a.staffNumbers[outletUUID], "admin": m.role == "administration", "review": slices.Contains(capabilities[m.role], "review_documents")}, nil
 }
 
 func inboxManage(r *http.Request, tx *sql.Tx, m entityMembership, body []byte) (int, any, error) {
@@ -319,6 +325,9 @@ func (a *app) sweepInbox(ctx context.Context) {
 	for {
 		if _, err := a.db.ExecContext(ctx, "DELETE FROM whatsapp_events WHERE sent_at<$1", time.Now().Add(-24*time.Hour).Unix()); err != nil && ctx.Err() == nil {
 			log.Print("WhatsApp event cleanup failed")
+		}
+		if _, err := a.db.ExecContext(ctx, "DELETE FROM staff_quarantine WHERE received <= $1", time.Now().Add(-inboxTTL).Unix()); err != nil && ctx.Err() == nil {
+			log.Print("staff quarantine cleanup failed")
 		}
 		if _, err := a.db.ExecContext(ctx, "DELETE FROM staff_inbox WHERE received <= $1", time.Now().Add(-inboxTTL).Unix()); err != nil && ctx.Err() == nil {
 			log.Print("staff inbox cleanup failed")

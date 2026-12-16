@@ -98,6 +98,13 @@ func TestPostgresStaffInbox(t *testing.T) {
 	}
 	send(m.Email, "", "bad", 403)
 	send("other@example.org", "", a.mailKey, 403)
+	var blocked int
+	if err := db.QueryRow("SELECT count(*) FROM staff_quarantine WHERE source='email'").Scan(&blocked); err != nil || blocked != 1 {
+		t.Fatal("quarantine", blocked, err)
+	}
+	if _, items := list(); len(items) != 0 {
+		t.Fatal("unknown mail in inbox")
+	}
 	send(m.Email, "", a.mailKey, 204)
 	send(m.Email, "", a.mailKey, 204)
 	send(m.Email, "[pago]", a.mailKey, 204)

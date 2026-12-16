@@ -22,6 +22,9 @@ func (b *whatsappBot) processStaff(ctx context.Context, m publicwhatsapp.Message
 	}
 	s, err := findSender(ctx, b.db, "s.outlet=$1 AND s.phone=$2", b.cfg.StaffOutletUUID, phone)
 	if errors.Is(err, sql.ErrNoRows) {
+		if m.MediaID != "" {
+			return quarantineStaff(ctx, b.db, "whatsapp", b.cfg.StaffOutletUUID)
+		}
 		return nil
 	}
 	if err != nil {

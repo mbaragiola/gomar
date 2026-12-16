@@ -35,3 +35,11 @@ CREATE TABLE staff_inbox (
     UNIQUE(outlet,digest)
 );
 CREATE INDEX staff_inbox_expiry ON staff_inbox(received);
+
+-- Keep only the latest blocked event per channel. Never store unknown files.
+CREATE TABLE staff_quarantine (
+    outlet uuid NOT NULL REFERENCES outlets(record_id) ON DELETE CASCADE,
+    source text NOT NULL CHECK(source IN ('email','whatsapp')),
+    received bigint NOT NULL,
+    PRIMARY KEY(outlet,source)
+);
