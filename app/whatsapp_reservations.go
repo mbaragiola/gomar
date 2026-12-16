@@ -55,6 +55,37 @@ func (b *whatsappBot) completeEventClaim(ctx context.Context, event []byte, clai
 	return err
 }
 
+func (b *whatsappBot) claimEvent(ctx context.Context, tx sessionStore, event []byte, sent int64, claimToken string, now time.Time) (bool, error) {
+	result, err := tx.ExecContext(ctx, `INSERT INTO whatsapp_events(event_key,sent_at,state,claim_token,lease_until)
+		VALUES($1,$2,'processing',$3,$4)
+		ON CONFLICT (event_key) DO UPDATE
+			SET sent_at = EXCLUDED.sent_at,
+				state = 'processing',
+				claim_token = EXCLUDED.claim_token,
+				lease_until = EXCLUDED.lease_until
+		WHERE whatsapp_events.state = 'processing' AND whatsapp_events.lease_until <= $5`,
+		event, sent, claimToken, now.Add(b.eventLeaseTTL()).Unix(), now.Unix())
+	if err != nil {
+		return false, err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		var existingState string
+		if err := tx.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", event).Scan(&existingState); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return false, errWhatsAppEventInProgress
+			}
+			return false, err
+		}
+		if existingState == "completed" {
+			return false, nil
+		}
+		// Active processing lease: return a retryable error (HTTP 503) so a sender
+		// that stops on 2xx retries if the owning worker crashes before completion.
+		return false, errWhatsAppEventInProgress
+	}
+	return true, nil
+}
+
 func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) error {
 	sent := m.Sent.Unix()
 	chat, event := b.digest("chat", m.Guest), b.digest("event", m.ID)
@@ -87,32 +118,9 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		return err
 	}
 	now := b.now()
-	result, err := tx.ExecContext(ctx, `INSERT INTO whatsapp_events(event_key,sent_at,state,claim_token,lease_until)
-		VALUES($1,$2,'processing',$3,$4)
-		ON CONFLICT (event_key) DO UPDATE
-			SET sent_at = EXCLUDED.sent_at,
-				state = 'processing',
-				claim_token = EXCLUDED.claim_token,
-				lease_until = EXCLUDED.lease_until
-		WHERE whatsapp_events.state = 'processing' AND whatsapp_events.lease_until <= $5`,
-		event, sent, claimToken, now.Add(b.eventLeaseTTL()).Unix(), now.Unix())
-	if err != nil {
+	claimed, err := b.claimEvent(ctx, tx, event, sent, claimToken, now)
+	if err != nil || !claimed {
 		return err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		var existingState string
-		if err := tx.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", event).Scan(&existingState); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return errWhatsAppEventInProgress
-			}
-			return err
-		}
-		if existingState == "completed" {
-			return nil
-		}
-		// Active processing lease: return a retryable error (HTTP 503) so a sender
-		// that stops on 2xx retries if the owning worker crashes before completion.
-		return errWhatsAppEventInProgress
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key) VALUES($1) ON CONFLICT DO NOTHING", chat); err != nil {
 		return err
@@ -412,18 +420,20 @@ func (b *whatsappBot) reservationReply(ctx context.Context, text, selection, eve
 	return unavailable, "", nil
 }
 
+// The editor and guest chat must agree about the first extra option.
+func whatsappGreeting(ai, ziggy bool) (string, int) {
+	if ziggy {
+		return welcome + "\n3 · Hablar con Ziggy (IA de OpenAI)", 4
+	}
+	if ai {
+		return welcome + "\n3 · Consultar disponibilidad con IA (opcional)", 4
+	}
+	return welcome, 3
+}
+
 // Keep the offered times so a number never changes meaning if a slot fills.
 func (b *whatsappBot) chatStep(ctx context.Context, catalog reservationConciergeCatalog, venue string, branch publishedReservationBranch, text, selection, event string, now time.Time, contacts []whatsappContact) (string, string, error) {
-	menu := welcome
-	if b.ziggy != nil {
-		menu += "\n3 · Hablar con Ziggy (IA de OpenAI)"
-	} else if b.openAIKey != "" {
-		menu += "\n3 · Consultar disponibilidad con IA (opcional)"
-	}
-	firstContact := 3
-	if b.openAIKey != "" {
-		firstContact++
-	}
+	menu, firstContact := whatsappGreeting(b.openAIKey != "", b.ziggy != nil)
 	for i, contact := range contacts {
 		menu += fmt.Sprintf("\n%d · %s", firstContact+i, contact.Label)
 	}

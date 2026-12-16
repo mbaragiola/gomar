@@ -25,7 +25,7 @@ async function check(browser, entry, evidence) {
       return route.fulfill({ json })
     }
     const file = pathname === '/' ? 'index.html' : pathname === '/pos' ? 'pos-shell.html' : path.basename(pathname)
-    if (!['index.html', 'pos-shell.html', 'style.css', 'app.js'].includes(file)) return route.abort()
+    if (!['index.html', 'pos-shell.html', 'style.css', 'app.js'].includes(file) && !/^chunk-[\w.-]+\.js$/.test(file)) return route.abort()
     return route.fulfill({ path: path.join(process.argv[2], file) })
   })
   try {

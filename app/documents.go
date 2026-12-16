@@ -188,8 +188,12 @@ func listDocuments(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (i
 		}
 		return nativePrintedReferenceMatches(r, tx, m, only.Int64, cursor, *reference)
 	}
+	limit, offset, err := accountingPage(query)
+	if err != nil {
+		return 0, nil, err
+	}
 	rows, err := tx.Query(selectDocuments+
-		" ORDER BY d.issue_date DESC,d.id DESC", m.ID, m.id, only)
+		" ORDER BY d.issue_date DESC,d.id DESC LIMIT $4 OFFSET $5", m.ID, m.id, only, limit, offset)
 	if err != nil {
 		return 0, nil, err
 	}
