@@ -18,7 +18,7 @@ same WhatsApp chat. The adapter does not assign an agent or run an inbox.
    times, cancellation terms and guest privacy notice. The adapter cannot
    publish a venue. Staff confirm pending requests in the normal branch queue
    and review a separate notice under **Avisar al cliente**.
-4. Apply migrations 075 through 086 on an isolated copy first. Run the server behind the
+4. Apply migrations 075 through 087 on an isolated copy first. Run the server behind the
    protected Unix HTTPS proxy without direct public reservation routes. Add
    one `-whatsapp-config /absolute/private/path` per number. Use a regular
    owner-only file (0400 or 0600) with a single compact JSON object, no

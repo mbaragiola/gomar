@@ -22,6 +22,7 @@ func main() {
 	initOnly := flag.Bool("init", false, "apply migrations and exit")
 	checkOnly := flag.Bool("check", false, "verify the PostgreSQL schema and existing state without changing them")
 	admin := flag.String("create-admin", "", "create a local platform administrator (password on stdin)")
+	admitOwner := flag.Bool("admit-owner", false, "verify a new owner by email and create one organization and outlet from private stdin")
 	enableDelivery := flag.Bool("enable-delivery", false, "enable the prototype delivery inbox for permitted staff")
 	enablePOS := flag.Bool("enable-pos", false, "enable the prototype POS for permitted staff")
 	enablePOSTableFinalization := flag.Bool("enable-pos-table-finalization", false, "allow authorized staff to finalize covered saved checks as POS sales")
@@ -53,6 +54,8 @@ func main() {
 	enableReservationTableAddProposals := flag.Bool("enable-mcp-reservation-table-add-proposals", false, "allow proposing one table for a disabled reservation venue")
 	enableReservationConfirmProposals := flag.Bool("enable-mcp-reservation-confirm-proposals", false, "allow proposing confirmation of one pending reservation for browser approval")
 	publicationOriginSecretFile := flag.String("reservation-publication-secret-file", "", "serve published reservations through protected HTTPS ingress")
+	mailDomain := flag.String("staff-email-domain", "", "dedicated incoming mail subdomain")
+	mailKey := flag.String("staff-email-key-file", "", "private relay signing key file")
 	var whatsappFiles []string
 	flag.Func("whatsapp-config", "private WhatsApp Business config file per number (repeatable, protected Unix ingress only)", func(path string) error {
 		whatsappFiles = append(whatsappFiles, path)
@@ -126,16 +129,27 @@ func main() {
 		log.Fatal("-enable-stock requires -enable-pos")
 	}
 	modes := 0
-	for _, enabled := range []bool{*initOnly, *checkOnly, createAdmin} {
+	for _, enabled := range []bool{*initOnly, *checkOnly, createAdmin, *admitOwner} {
 		if enabled {
 			modes++
 		}
 	}
 	if *state == "" || flag.NArg() != 0 || modes > 1 || modes != 0 && (explicitTCP || unixMode || *publicReservations || *reservationContacts || *enableReservationConfirmProposals || *enableReservationTableAddProposals || *enableReservationSlotAddProposals || *enableReservationPolicyNoticeProposals || *enableOutletDisplayLabelProposals || *enableReservationCancelProposals || *enablePOSCreateProposals || *enableStockMinimumProposals || *enableStockTrackingProposals || *enableStockProductSetupProposals || *enableSupplierNameProposals || *enablePOS || *enableDelivery || *enableMCP || *enableWikiProposals || *enableDocumentProposals || *enableWikiEditProposals || *enableStockReceiptProposals || *enableProposalSessions || *enableDocumentReviewProposals || *enableDocumentEditProposals || *enableDocumentNumberProposals || *enableDocumentPointOfSaleProposals || *enableStockAdjustmentProposals || *enablePOSCatalogProposals || *enableReconciliationDraftProposals || *enableProviderAuth || *enableAdminRecovery || *providerOnly || *googleOnly || *providerEmployee || *employeeOnboarding) {
-		log.Fatal("provide -state; choose at most one of -init, -check and -create-admin without server flags")
+		log.Fatal("provide -state; choose at most one of -init, -check, -create-admin and -admit-owner without server flags")
 	}
 	if len(whatsappFiles) > 0 && (modes != 0 || !unixMode || *publicReservations) {
 		log.Fatal("WhatsApp requires protected Unix serving without direct public reservation routes")
+	}
+	var relayKey string
+	if *mailDomain != "" || *mailKey != "" {
+		if modes != 0 || !unixMode || !menuDomain.MatchString(*mailDomain) || strings.ToLower(*mailDomain) != *mailDomain {
+			log.Fatal("staff mail needs a dedicated domain and protected Unix listener")
+		}
+		var err error
+		relayKey, err = readProviderSecretFile(*mailKey)
+		if err != nil || len(relayKey) < 32 {
+			log.Fatal("invalid staff mail key file")
+		}
 	}
 	var publicationOriginSecret string
 	if *publicationOriginSecretFile != "" {
@@ -222,6 +236,12 @@ func main() {
 	if *initOnly || *checkOnly {
 		return
 	}
+	if *admitOwner {
+		if err := admitFirstOwner(db, os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if createAdmin {
 		password, err := readLocalAdminPassword(os.Stdin, adminUsername)
 		if err != nil {
@@ -253,7 +273,18 @@ func main() {
 		server.BaseContext = ingress.baseContext
 		server.ConnContext = ingress.connContext
 		application.host = *unixAuthority
+		application.mailDomain, application.mailKey = *mailDomain, relayKey
 		handler := application.routes()
+		if relayKey != "" {
+			ordinary := handler
+			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/webhooks/staff-email" {
+					application.staffMail(w, r)
+					return
+				}
+				ordinary.ServeHTTP(w, r)
+			})
+		}
 		if publicationOriginSecret != "" {
 			guest, err := reservationPublicationOrigin(db, publicationOriginSecret, time.Now)
 			if err != nil {
@@ -297,6 +328,7 @@ func main() {
 	defer stopPruning()
 	go application.pruneWikiProposalsLoop(pruneContext)
 	go application.stagedIntakeSweepLoop(pruneContext)
+	go application.sweepInbox(pruneContext)
 	go application.credentialPruneLoop(pruneContext)
 	go application.reservationExpiryLoop(pruneContext)
 	go application.pruneReceipts(pruneContext)
