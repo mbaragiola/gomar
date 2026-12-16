@@ -188,6 +188,7 @@ function handleSelect(id: string): void {
   --_text: var(--ink, currentColor);
   --_surface: var(--dashboard-paper, var(--paper, transparent));
   --_line: var(--line, rgba(128, 128, 128, 0.28));
+  --_control-line: var(--dashboard-control-line, var(--control-line, rgba(110, 133, 119, 1)));
   --_line-strong: var(--line, rgba(128, 128, 128, 0.5));
   --_muted: var(--_text);
   --_surface-hover: rgba(128, 128, 128, 0.06);
@@ -205,6 +206,7 @@ function handleSelect(id: string): void {
 @supports (color: color-mix(in srgb, currentColor 10%, transparent)) {
   .staff-modules {
     --_line: var(--dashboard-line, var(--line, color-mix(in srgb, var(--_text) 16%, transparent)));
+    --_control-line: var(--dashboard-control-line, var(--control-line, color-mix(in srgb, var(--_text) 52%, transparent)));
     --_line-strong: var(--dashboard-accent, color-mix(in srgb, var(--_text) 34%, transparent));
     --_muted: var(--muted, var(--_text));
     --_surface-hover: color-mix(in srgb, var(--_text) 4%, var(--_surface));
@@ -296,7 +298,7 @@ function handleSelect(id: string): void {
   align-items: flex-start;
   justify-content: flex-start;
   gap: 0.9375rem;
-  border: 1px solid var(--_line);
+  border: 1px solid var(--_control-line);
   border-radius: 0.875rem;
   background-color: var(--_surface);
   color: var(--_text);
@@ -322,6 +324,17 @@ function handleSelect(id: string): void {
   outline: 2px solid var(--_text);
   outline-offset: 2px;
   border-color: var(--_line-strong);
+}
+
+@media (forced-colors: active) {
+  .module-tile {
+    border-color: ButtonBorder;
+  }
+
+  .module-tile:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .module-icon {
