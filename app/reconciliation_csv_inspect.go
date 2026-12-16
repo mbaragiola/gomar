@@ -235,14 +235,8 @@ func readReconciliationCSVScope(tx *sql.Tx, u user, entity, id, outlet int64) (r
 		return reconciliationReadRun{}, problem{404, "No se encontró la conciliación."}
 	}
 	run := runs[0]
-	if outlet != 0 {
-		allowed, err := reconciliationOutlets(tx, id)
-		if err != nil {
-			return run, err
-		}
-		if !slices.Contains(allowed, outlet) {
-			return run, problem{403, "La configuración incluye un local no autorizado."}
-		}
+	if outlet != 0 && !slices.Contains(run.Outlets, outlet) {
+		return run, problem{403, "La configuración incluye un local no autorizado."}
 	}
 	return run, nil
 }

@@ -297,6 +297,22 @@ const viewNames: Record<StaffPanel, string> = {
   chat: 'Integraciones', suppliers: 'Proveedores', access: 'Accesos y locales',
 }
 
+const pageTitle = computed(() => {
+  if (publicVenue) return 'Reservas'
+  if (loading.value) return 'Cargando'
+  if (pendingSignOut.value) return 'Sesión bloqueada'
+  if (workspaceEntry.value === 'invalid' || workspaceDenied.value) return 'Local no disponible'
+  if (!authenticated.value) return 'Iniciar sesión'
+  return staffView.value === 'dashboard' ? 'Inicio' : viewNames[staffView.value]
+})
+watch(pageTitle, title => { document.title = `${appName} · ${title}` }, { immediate: true })
+
+function skipNavigation() {
+  const target = staffHeading.value ?? staffDashboard.value ?? document.getElementById('contenido')
+  target?.focus()
+  target?.scrollIntoView?.()
+}
+
 const staffModules = computed<readonly StaffModule[]>(() => {
   const entity = currentEntity.value
   const outlet = outlets.value.find(item => item.id === selectedOutletId.value)
@@ -660,11 +676,15 @@ async function initialize(restoring = false) {
   const sessionToken = resetUserState()
   loading.value = true
   try {
-    await request('/auth/csrf')
+    // Finish cookie setup even if the logged-out response arrives first.
+    const [csrf, me] = await Promise.allSettled([
+      request('/auth/csrf'),
+      request<{ usuario: string }>('/auth/me', { cache: 'no-store' }),
+    ])
     if (!sessionIsCurrent(sessionToken)) return
-    const me = await request<{ usuario: string }>('/auth/me', { cache: 'no-store' })
-    if (!sessionIsCurrent(sessionToken)) return
-    username.value = me.usuario
+    if (me.status === 'rejected') throw me.reason
+    if (csrf.status === 'rejected') throw csrf.reason
+    username.value = me.value.usuario
     await loadEntities(sessionToken)
     if (sessionIsCurrent(sessionToken)) {
       authenticated.value = true
@@ -2079,12 +2099,13 @@ onBeforeUnmount(() => {
   </main>
 
   <div v-else class="app-shell" :class="{ 'staff-dashboard-shell': staffView === 'dashboard' && !workspaceDenied && entities.length }">
+    <a class="skip-link" href="#contenido" @click.prevent="skipNavigation">Saltar al contenido principal</a>
     <header class="topbar">
       <div><span class="brand-mark small" aria-hidden="true">{{ appName[0] }}</span><strong>{{ appName }}</strong></div>
       <div class="session"><span>{{ username }}</span><ThemeSelect /><button class="text-button" @click="signOut">Cerrar sesión</button></div>
     </header>
 
-    <main class="workspace">
+    <main id="contenido" class="workspace" tabindex="-1">
       <section v-if="workspaceDenied" class="card staff-entry" aria-labelledby="unavailable-workspace">
         <h1 id="unavailable-workspace">Este local no está disponible</h1>
         <p>No pudimos abrir el negocio y el local de este enlace con tu cuenta.</p>
@@ -2176,7 +2197,7 @@ onBeforeUnmount(() => {
           </details>
         </nav>
         <p v-if="discoveringOutlets" class="card empty" role="status">Cargando locales…</p>
-        <div v-else-if="staffView === 'dashboard'" ref="staffDashboard">
+        <div v-else-if="staffView === 'dashboard'" ref="staffDashboard" tabindex="-1">
           <StaffModuleGrid v-if="hasOutlet" :branch="activeOutletName" :modules="staffModules" @select="selectStaffModule" @click.capture="rememberNativeModule" />
           <section v-else-if="staffModules.length" class="card">
             <button v-for="module in staffModules" :key="module.id" type="button" class="secondary" :data-module="module.id" @click="selectStaffModule(module.id)">{{ module.label }}</button>
@@ -2400,8 +2421,8 @@ onBeforeUnmount(() => {
                   <p><strong>Aplicado:</strong> {{ money(allocatedTotal.toFixed(2), activePayment.moneda) }} / {{ money(activePayment.total, activePayment.moneda) }}</p>
                   <button class="primary" :disabled="paymentWriteState.get(activePayment.id) === 'pending'" @click="postCurrentPayment">Registrar pago</button>
                 </template>
-                <p v-else-if="activePayment.estado === 'posted'" class="ocr-status">Pago registrado. Para corregirlo, registrá una reversión.</p>
-                <p v-else-if="activePayment.estado === 'reversed'" class="ocr-status">Pago revertido.</p>
+                <p v-else-if="activePayment.estado === 'posted'" class="ocr-status" role="status">Pago registrado. Para corregirlo, registrá una reversión.</p>
+                <p v-else-if="activePayment.estado === 'reversed'" class="ocr-status" role="status">Pago revertido.</p>
                 <form v-if="canWritePayment && !activePayment.tiene_comprobante" :key="activePayment.id" class="upload" @submit.prevent="uploadPaymentReceipt">
                   <label class="file-picker">{{ activePaymentReceipt?.file.name ?? 'Adjuntar comprobante privado' }}<input ref="paymentReceiptInput" aria-describedby="payment-receipt-format-help" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required @change="selectPaymentReceipt" /></label>
                   <button class="secondary" :disabled="!activePaymentReceipt || paymentWriteState.get(activePayment.id) === 'pending'">Adjuntar</button>
