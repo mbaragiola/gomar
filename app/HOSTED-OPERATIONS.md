@@ -305,12 +305,37 @@ status after protected ingress shut down. The paired restore fixture
 recovered the original fictional document and payment receipt with matching
 bytes while denying an anonymous and a foreign-outlet read.
 
-The HTTPS rehearsal used a seeded ordinary tenant account. The shipped
-protected server does not wire hosted discovery, signup and first-owner
-billing admission together. The audited first outlet grant requires an
-eligible tenant administrator who already exists. Verify a first owner,
-initial grant, and recovery on the supported customer admission path without
-SQL before opening a paid or complimentary hosted tenant.
+## Admit the first owner
+
+Mariano runs this once per new business from a private terminal. Use the
+release that matches the database, a fresh CUIT and an unused owner email.
+Load GOMAR_POSTGRES_DSN from the protected service environment and set
+GOMAR_STATE to its state path. Use a trusted PATH and check local sendmail
+delivery first. Stop if mail is unavailable.
+
+```sh
+python3 -I scripts/admit-owner.py /absolute/path/to/gomar-server
+```
+
+Enter recovery administrator credentials, legal name, CUIT, outlet,
+owner email and a unique initial password. Share the password only with
+the owner over a private channel. Ask the owner to check the business and
+outlet in the email and confirm the eight digits. One attempt expires
+after ten minutes. Abort if details differ. Keep credentials and codes
+out of shell arguments, tickets and logs.
+
+The command checks the operator again and commits the account, business,
+administration membership, first outlet and grant together. The membership
+event records the operator, time, business and verified email. If the
+command stops, check access history before retrying. Never use SQL to
+finish an admission. Have the owner sign in with the verified email and
+check the outlet. This path uses local accounts. Keep public signup off.
+It adds no billing or provider integration.
+
+The private restore test uses a local mail sink. A wrong answer leaves
+no tenant. The right answer grants the first outlet, records the audit
+and lets the owner sign in and save documents before recovery.
+The separate HTTPS edge check uses a seeded account.
 
 ## Guest reservation origin
 
