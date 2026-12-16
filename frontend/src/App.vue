@@ -20,6 +20,7 @@ import antigravityLogo from './assets/antigravity.png'
 import claudeLogo from './assets/claude.svg'
 import codexLogo from './assets/codex.svg'
 import StockPanel from './components/StockPanel.vue'
+import StaffInbox from './components/StaffInbox.vue'
 import PurchaseTotals from './components/PurchaseTotals.vue'
 import DeliveryInbox from './components/DeliveryInbox.vue'
 import KnowledgePanel from './components/KnowledgePanel.vue'
@@ -1267,9 +1268,10 @@ async function openDocument(id: number, selection?: PrintedReference | 'draft') 
 }
 
 const unavailableHandoff = 'No se pudo abrir el borrador desde este enlace. Verificá el local y tus permisos.'
+const inboxHandoff = ref(false)
 const whatsAppHandoff = ref(false)
 const hasHandoffLocation = () => window.location.pathname === '/' &&
-  (window.location.hash.startsWith('#whatsapp/') || window.location.hash.startsWith(draftHandoffPrefix) || window.location.hash.startsWith(restoreHandoffPrefix))
+  (window.location.hash.startsWith('#inbox/') || window.location.hash.startsWith('#whatsapp/') || window.location.hash.startsWith(draftHandoffPrefix) || window.location.hash.startsWith(restoreHandoffPrefix))
 function closeShownHandoff() {
   if (!shownHandoff.value) return
   shownHandoff.value = null
@@ -1280,6 +1282,7 @@ function closeShownHandoff() {
 }
 
 function clearHandoffLocation() {
+  inboxHandoff.value = false
   whatsAppHandoff.value = false
   handoffGeneration += 1
   closeShownHandoff()
@@ -1303,9 +1306,10 @@ async function syncAttachmentHandoff() {
   closeShownHandoff()
   restoreTarget.value = undefined
   if (!hasHandoffLocation()) return
-  if (window.location.hash.startsWith('#whatsapp/')) {
+  if (window.location.hash.startsWith('#inbox/') || window.location.hash.startsWith('#whatsapp/')) {
     const hash = window.location.hash
-    const parts = /^#whatsapp\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash)
+    const inbox = hash.startsWith('#inbox/')
+    const parts = /^#(?:inbox|whatsapp)\/([1-9]\d*)\/([1-9]\d*)$/.exec(hash)
     const entity = Number(parts?.[1])
     const outlet = Number(parts?.[2])
     const session = sessionGeneration
@@ -1314,7 +1318,7 @@ async function syncAttachmentHandoff() {
       context === contextGeneration && window.location.hash === hash
     try {
       if (!Number.isSafeInteger(entity) || !Number.isSafeInteger(outlet)) throw new Error()
-      await request(`/entities/${entity}/outlets/${outlet}/reservations/whatsapp`, { cache: 'no-store' })
+      await request(`/entities/${entity}/outlets/${outlet}/${inbox ? 'staff-inbox' : 'reservations/whatsapp'}`, { cache: 'no-store' })
       if (!current()) return
       if (selectedEntityId.value !== entity || selectedOutletId.value !== outlet) {
         selectedEntityId.value = entity
@@ -1323,11 +1327,12 @@ async function syncAttachmentHandoff() {
         await loading
       }
       if (!current()) return
-      if (!canManageAccess.value || selectedEntityId.value !== entity || selectedOutletId.value !== outlet) throw new Error()
-      whatsAppHandoff.value = true
-      await selectStaffView('reservations', true)
+      if ((inbox ? !canManageDrafts.value && !canRecordPayments.value : !canManageAccess.value) || selectedEntityId.value !== entity || selectedOutletId.value !== outlet) throw new Error()
+      inboxHandoff.value = inbox
+      whatsAppHandoff.value = !inbox
+      await selectStaffView(inbox ? 'documents' : 'reservations', true)
     } catch {
-      if (current()) error.value = 'No se pudo abrir WhatsApp. Verificá el local y tus permisos.'
+      if (current()) error.value = inbox ? 'No se pudo abrir la bandeja. Verificá el local y tus permisos.' : 'No se pudo abrir WhatsApp. Verificá el local y tus permisos.'
     }
     return
   }
@@ -2398,6 +2403,12 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <StaffInbox
+          v-if="staffView === 'documents' && hasOutlet && (canManageDrafts || canRecordPayments)"
+          :key="`inbox-${selectedEntityId}-${selectedOutletId}-${inboxHandoff}`"
+          :path="`/entities/${selectedEntityId}/outlets/${selectedOutletId}/staff-inbox`"
+          :open="inboxHandoff"
+        />
         <PurchaseTotals
           v-if="staffView === 'documents' && canReadBusiness && hasOutlet"
           :class="{ 'staff-mobile-detail': showDocumentDetail || showCreate }"

@@ -20,7 +20,7 @@ For everyday examples, see the [Spanish prompt guide](MCP-GUIA-DE-CONSULTAS.md).
 | Reconciliation | Scoped counts, paged run list, metadata and setup by ID and a read-only close eligibility check; propose one empty single-outlet draft | Native only: private files, source rows, preparing matches, decisions and closing review. Setup metadata does not prove readiness. |
 | Reservations and menus | Daily counts, setup flags, one exact configured future start and one numbered table check, staff queue and detail, public candidate times, published menu metadata; propose confirmation or cancellation of an existing request and prepare a table, future slot, or fixed informational cancellation notice for an existing disabled venue | Native only: public booking, guest and contact details, custom venue settings and enablement, actual menu files and publication. Preparation never enables or books anything. |
 
-The packaged live server registers 46 baseline read tools. Discovery does not
+The packaged live server registers 47 baseline read tools. Discovery does not
 guarantee access: app flags and current permissions determine which queries
 can run. There are also 26 distinct opt-in proposal actions, not 26
 simultaneous writes. Of those, 22 are named actions and four use distinct older
@@ -794,6 +794,17 @@ shift are native-only. Packaged MCP already supports scoped workspace
 discovery and authorized POS reads/proposals through its existing grant
 and validation. This UI adds no new MCP credential, route, tool, write
 permission, or POS grant.
+
+### Staff inbox
+
+`gomar_open_staff_inbox` returns the caller's pending count and opens
+Comprobantes for one authorized outlet. The app checks membership again.
+Contact verification, suspension, revocation and pairing stay in the signed-in app because
+they require private contact details or proof of control. The relay and
+WhatsApp accept attachments only. Local file reading, download and review stay in the app so
+files never reach the model and a person confirms removal. The packaged
+journey checks the handoff, assignment and revocation, another outlet,
+another entity and a read-only role.
 
 ### WhatsApp guest intake
 
