@@ -190,7 +190,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		case "/api/v1/mcp/entities/20/outlets/12/staff-inbox":
 			w.WriteHeader(http.StatusForbidden)
 		case "/api/v1/mcp/entities/20/outlets/10/whatsapp-settings":
-			_, _ = io.WriteString(w, `{"configured":true,"share_pdf":true,"contact_count":2,"handoff_url":"/#whatsapp/20/10","phone":"`+secret+`"}`)
+			_, _ = io.WriteString(w, `{"configured":true,"ziggy":true,"share_pdf":true,"contact_count":2,"handoff_url":"/#whatsapp/20/10","phone":"`+secret+`"}`)
 		case "/api/v1/mcp/entities/20/outlets/12/whatsapp-settings":
 			w.WriteHeader(http.StatusForbidden)
 		case "/api/v1/mcp/entities/20/outlets/10/reservation-setup":
@@ -347,6 +347,9 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		}
 		block, ok := result.Content[0].(*mcp.TextContent)
 		wire, _ := json.Marshal(result)
+		if ok && test.name == "gomar_open_whatsapp_settings" && !test.isError && !strings.Contains(block.Text, `"ziggy":true`) {
+			t.Fatal("missing Ziggy configuration status")
+		}
 		if !ok || result.IsError != test.isError || !strings.Contains(block.Text, test.want) || strings.Contains(string(wire), secret) ||
 			(!test.isError && result.StructuredContent == nil) {
 			t.Fatalf("unexpected result for %s: %s", test.name, wire)

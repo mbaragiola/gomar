@@ -60,6 +60,6 @@ permissions and chooses the response. Fixed commands work without a key.
 
 Run `node examples/staff-email/worker.test.mjs`, the PostgreSQL suite
 (including `TestPostgresStaffInbox`) and the packaged MCP journey with
-`--with-bookings-wiki`. Before live intake, check migration 078, runtime
+`--with-bookings-wiki`. Before live intake, check migration 080, runtime
 table grants, provider delivery, file retrieval and revocation with test
 accounts. The synthetic tests use a fake provider transport.

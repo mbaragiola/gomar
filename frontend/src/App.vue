@@ -2379,7 +2379,7 @@ onBeforeUnmount(() => {
                 <span><strong>{{ money(item.saldo, item.moneda) }}</strong><small v-if="item.fecha_vencimiento">Vence {{ localDate(item.fecha_vencimiento) }}</small><small v-else>Sin vencimiento informado</small></span>
                 <span class="status" :class="{ overdue: item.vencida, reviewed: item.estado === 'settled' }">{{ item.vencida ? 'Vencida' : item.estado_nombre }}</span>
                 <button
-                  v-if="item.archivada" class="text-button" :aria-label="`Ver movimientos de ${item.referencia}`"
+                  v-if="item.archivada" class="text-button" :aria-label="`Ver movimientos · Local cerrado (${item.referencia})`"
                   @click="openTreasuryHistory('payables', item.id)"
                 >
                   Ver movimientos · Local cerrado
@@ -2429,7 +2429,7 @@ onBeforeUnmount(() => {
               <span><strong>#{{ payment.id }} · {{ payment.supplier.razon_social }}</strong><small>{{ payment.outlet.nombre }} · {{ payment.metodo_nombre }} · {{ payment.referencia || 'Sin referencia' }}</small></span>
               <span><strong>{{ money(payment.total, payment.moneda) }}</strong><small>{{ payment.tipo === 'reversal' ? `Reversión de #${payment.reversion_de}` : payment.estado_nombre }}</small></span>
               <span class="row-actions">
-                <button v-if="payment.archivado" class="text-button" :aria-label="`Ver pago archivado #${payment.id}`" @click="openTreasuryHistory('payments', payment.id)">Ver · Local cerrado</button>
+                <button v-if="payment.archivado" class="text-button" :aria-label="`Ver · Local cerrado (pago #${payment.id})`" @click="openTreasuryHistory('payments', payment.id)">Ver · Local cerrado</button>
                 <button v-else-if="hasOutlet && payment.outlet.id === selectedOutletId" class="text-button" :aria-label="`Abrir pago #${payment.id} de ${payment.supplier.razon_social}`" @click="openPayment(payment)">Abrir</button>
                 <small v-else-if="hasOutlet">Seleccioná {{ payment.outlet.nombre }} para abrir</small>
                 <button v-if="hasOutlet && !payment.archivado && payment.tiene_comprobante" class="text-button" :aria-label="`Comprobante del pago #${payment.id} de ${payment.supplier.razon_social}`" @click="downloadPaymentReceipt(payment)">Comprobante</button>
@@ -2476,8 +2476,8 @@ onBeforeUnmount(() => {
             <div><h3>Cargar PDF o foto</h3><p class="muted">PDF, PNG o JPEG. Máximo 10 MB y 8 páginas. La carga queda privada y no inicia OCR.</p></div>
             <p class="ocr-status">{{ ocrConfig.mensaje }}</p>
             <form v-if="ocrConfig.habilitado && !intakeOperation" class="upload" @submit.prevent="uploadForOcr">
-              <label class="file-picker">{{ intakeFile?.name ?? 'Elegir PDF o foto' }}
-                <input aria-label="Archivo para OCR" type="file" accept=".pdf,.png,.jpg,.jpeg" required @change="intakeFile = ($event.target as HTMLInputElement).files?.[0] ?? null" />
+              <label class="file-picker"><span>{{ intakeFile?.name ?? 'Elegir PDF o foto' }}</span><span class="sr-only"> (archivo para OCR)</span>
+                <input data-picker="ocr-intake" type="file" accept=".pdf,.png,.jpg,.jpeg" required @change="intakeFile = ($event.target as HTMLInputElement).files?.[0] ?? null" />
               </label>
               <button class="secondary" :disabled="busy || !intakeFile">Preparar carga</button>
             </form>
@@ -2641,8 +2641,8 @@ onBeforeUnmount(() => {
                 </ul>
                 <p v-else class="muted">Sin archivos adjuntos.</p>
                 <form v-if="canUploadVisibleAttachment" class="upload" @submit.prevent="uploadAttachment">
-                  <label class="file-picker">{{ uploadFile?.name ?? 'Elegir archivo' }}
-                    <input aria-label="Archivo adjunto" aria-describedby="attachment-format-help" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required @change="uploadFile = ($event.target as HTMLInputElement).files?.[0] ?? null" />
+                  <label class="file-picker"><span>{{ uploadFile?.name ?? 'Elegir archivo' }}</span><span class="sr-only"> (archivo adjunto)</span>
+                    <input data-picker="document-attachment" aria-describedby="attachment-format-help" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required @change="uploadFile = ($event.target as HTMLInputElement).files?.[0] ?? null" />
                   </label>
                   <button class="secondary" :disabled="busy || !uploadFile">Subir archivo</button>
                   <small id="attachment-format-help">Una imagen PNG o JPEG por carga. Máximo 10 MiB y 40 megapíxeles por imagen.</small>

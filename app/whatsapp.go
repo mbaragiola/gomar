@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
@@ -33,17 +34,51 @@ type whatsappConfig struct {
 	AppSecret, VerifyToken, AccessToken, ChatKey       string
 	ShareMenuPDF                                       bool
 	SharedInboxVerified                                bool
-	OpenAIKeyFile                                      string
+	OpenAIKeyFile, ZiggyFile                           string
+}
+
+type chatLockEntry struct {
+	mu   sync.Mutex
+	refs int
 }
 
 type whatsappBot struct {
-	menuURL   string
-	openAIKey string
-	cfg       whatsappConfig
-	db        *sql.DB
-	key       [32]byte
-	now       func() time.Time
-	client    *http.Client
+	menuURL     string
+	openAIKey   string
+	ziggy       *ziggyAgent
+	cfg         whatsappConfig
+	db          *sql.DB
+	key         [32]byte
+	now         func() time.Time
+	eventLease  time.Duration
+	client      *http.Client
+	chatLocksMu sync.Mutex
+	chatLocks   map[string]*chatLockEntry
+}
+
+func (b *whatsappBot) lockChat(chatKey string) func() {
+	b.chatLocksMu.Lock()
+	if b.chatLocks == nil {
+		b.chatLocks = make(map[string]*chatLockEntry)
+	}
+	entry := b.chatLocks[chatKey]
+	if entry == nil {
+		entry = &chatLockEntry{}
+		b.chatLocks[chatKey] = entry
+	}
+	entry.refs++
+	b.chatLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		b.chatLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(b.chatLocks, chatKey)
+		}
+		b.chatLocksMu.Unlock()
+	}
 }
 
 type whatsappWebhook struct {
@@ -53,7 +88,7 @@ type whatsappWebhook struct {
 }
 
 func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
-	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 2)}
+	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 8)}
 	scopes := make(map[whatsappMenu]bool)
 	for _, path := range paths {
 		b, err := loadWhatsAppNumber(db, path)
@@ -114,6 +149,12 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 			return nil, errors.New("invalid optional OpenAI key file")
 		}
 	}
+	if c.ZiggyFile != "" {
+		bot.ziggy, err = loadZiggy(c)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return bot, nil
 }
 
@@ -154,7 +195,7 @@ func (h *whatsappWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if age < -time.Minute || age >= 23*time.Hour {
 			continue
 		}
-		// Each worker can use one chat transaction and one reservation connection.
+		// Bound concurrent webhook handlers; DB work runs in short transactions outside HTTP calls.
 		select {
 		case h.workers <- struct{}{}:
 		default:
@@ -217,7 +258,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 			continue
 		}
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		query := "business=" + c.Business + "&branch=" + c.Branch
 		path := reservationMenuPath(c.Venue) + "?" + query
 		a.whatsappMenus[path] = whatsappMenu{c.Business, c.Branch, c.Venue}

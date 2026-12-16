@@ -112,3 +112,9 @@ than 24 hours. The normal reservation record includes the guest name.
 
 Remove the number's flag and restart to stop automatic replies. Leave the
 staff inbox available. Do not remove shared subscriptions for other numbers.
+
+## Optional branch assistant
+
+[Ziggy](../ziggy/README.md) adds branch-specific guest support to option 3.
+Set both `OpenAIKeyFile` and `ZiggyFile` on a guest number to opt in.
+Keep staff numbers separate. The operator installs both private files.
