@@ -349,11 +349,7 @@ func reconciliationOutletLabels(data []byte, config reconciliationPreviewConfig)
 	return labels, validation
 }
 
-func validateReconciliationCSVOutlets(tx *sql.Tx, id int64, config reconciliationPreviewConfig) error {
-	allowed, err := reconciliationOutlets(tx, id)
-	if err != nil {
-		return err
-	}
+func validateReconciliationCSVOutlets(allowed []int64, config reconciliationPreviewConfig) error {
 	for _, outlet := range config.outlets {
 		if !slices.Contains(allowed, outlet) {
 			return problem{403, "La configuración incluye un local no autorizado."}
@@ -375,7 +371,7 @@ func (a *app) reconcileCSVConfigScope(r *http.Request, u user, entity, id int64,
 	if draftOnly && run.State != "draft" {
 		return problem{409, "La conciliación ya no admite cambios de archivos."}
 	}
-	if err := validateReconciliationCSVOutlets(tx, id, config); err != nil {
+	if err := validateReconciliationCSVOutlets(run.Outlets, config); err != nil {
 		return err
 	}
 	return tx.Commit()
