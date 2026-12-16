@@ -731,6 +731,49 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 		t.Fatalf("expected 1 failed + 1 retry send = 2, got %d", sends)
 	}
 	t.Logf("two-instance dedup: duplicate_sends=1 stored_events=%d in_use_during_http=0 retry_recovered=true", storedEvents)
+
+	// Queue A for longer than the lease, then retry on B during delivery.
+	totalSends.Store(0)
+	metaEntered = make(chan struct{}, 1)
+	metaRelease = make(chan struct{})
+	instB.numbers["202"].client.Transport = whatsappTransport(func(*http.Request) (*http.Response, error) {
+		totalSends.Add(1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.ok"}]}`))}, nil
+	})
+	bot := instA.numbers["202"]
+	key := hex.EncodeToString(bot.digest("chat", "111222444"))
+	unlock := bot.lockChat(key)
+	queued := strings.Replace(retryRaw, "wamid.retryable-1", "wamid.queued", 1)
+	done := make(chan int, 1)
+	go func() { done <- postTo(instA, queued) }()
+	for {
+		bot.chatLocksMu.Lock()
+		waiting := bot.chatLocks[key].refs == 2
+		bot.chatLocksMu.Unlock()
+		if waiting {
+			break
+		}
+		if ctx.Err() != nil {
+			unlock()
+			close(metaRelease)
+			t.Fatal("request never queued")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	now = now.Add(31 * time.Second)
+	unlock()
+	select {
+	case <-metaEntered:
+	case code := <-done:
+		t.Fatalf("queued request returned %d before delivery", code)
+	}
+	codeB = postTo(instB, queued)
+	close(metaRelease)
+	codeA = <-done
+	t.Logf("queued 31s: owner=%d duplicate=%d sends=%d", codeA, codeB, totalSends.Load())
+	if codeA != 200 || codeB != 503 || totalSends.Load() != 1 {
+		t.Fatal("queued event must have exactly one active owner")
+	}
 }
 
 func TestPostgresWhatsAppCrossInstanceStaffHandoffNotOverwritten(t *testing.T) {

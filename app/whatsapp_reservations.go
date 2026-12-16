@@ -56,10 +56,6 @@ func (b *whatsappBot) completeEventClaim(ctx context.Context, event []byte, clai
 }
 
 func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) error {
-	now := b.now()
-	nowUnix := now.Unix()
-	cutoff := now.Add(-24 * time.Hour).Unix()
-	leaseUntil := now.Add(b.eventLeaseTTL()).Unix()
 	sent := m.Sent.Unix()
 	chat, event := b.digest("chat", m.Guest), b.digest("event", m.ID)
 	claimToken, err := newWhatsAppClaimToken()
@@ -68,6 +64,8 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	}
 	unlock := b.lockChat(hex.EncodeToString(chat))
 	defer unlock()
+
+	cutoff := b.now().Add(-24 * time.Hour).Unix()
 
 	text := strings.TrimSpace(m.Text)
 	handoff := text == "0" || askPerson.MatchString(text) || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
@@ -86,6 +84,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE last_message<$1", cutoff); err != nil {
 		return err
 	}
+	now := b.now()
 	result, err := tx.ExecContext(ctx, `INSERT INTO whatsapp_events(event_key,sent_at,state,claim_token,lease_until)
 		VALUES($1,$2,'processing',$3,$4)
 		ON CONFLICT (event_key) DO UPDATE
@@ -94,7 +93,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 				claim_token = EXCLUDED.claim_token,
 				lease_until = EXCLUDED.lease_until
 		WHERE whatsapp_events.state = 'processing' AND whatsapp_events.lease_until <= $5`,
-		event, sent, claimToken, leaseUntil, nowUnix)
+		event, sent, claimToken, now.Add(b.eventLeaseTTL()).Unix(), now.Unix())
 	if err != nil {
 		return err
 	}
@@ -167,6 +166,18 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	}
 	// Automated flow: commit the recoverable 'processing' event lease and release the DB connection
 	// before running OpenAI/Ziggy/reservation lookups and Meta delivery.
+	// Lock waits can outlast the provisional deadline. Start the full lease
+	// while we own the row, just before making the claim visible.
+	var leaseUntil int64
+	renew := func(tx *sql.Tx) error {
+		leaseUntil = b.now().Add(b.eventLeaseTTL()).Unix()
+		_, err := tx.ExecContext(ctx, "UPDATE whatsapp_events SET lease_until=$2 WHERE event_key=$1",
+			event, leaseUntil)
+		return err
+	}
+	if err = renew(tx); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
@@ -216,12 +227,28 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 	}
 
+	// Reply generation may outlive the lease. Lock the event before checking
+	// the clock so a stalled worker cannot deliver after another worker takes over.
+	checkOwner := func(tx *sql.Tx, requireActive bool) error {
+		var until int64
+		err := tx.QueryRowContext(ctx, `SELECT lease_until FROM whatsapp_events
+			WHERE event_key=$1 AND state='processing' AND claim_token=$2 FOR UPDATE`, event, claimToken).Scan(&until)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && requireActive && until <= b.now().Unix()) {
+			return errWhatsAppEventInProgress
+		}
+		return err
+	}
+
 	commitChatState := func() error {
 		wtx, err := b.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer wtx.Rollback()
+		// After a successful send, finish even if time elapsed, provided nobody reclaimed the event.
+		if err := checkOwner(wtx, human); err != nil {
+			return err
+		}
 		var curHuman bool
 		var curLast, curResumed, curVersion int64
 		var curSelection string
@@ -284,6 +311,24 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		return err
 	}
 	if reply != "" {
+		delivery, err := b.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer delivery.Rollback()
+		if err := checkOwner(delivery, true); err != nil {
+			return err
+		}
+		if err := renew(delivery); err != nil {
+			return err
+		}
+		if err := delivery.Commit(); err != nil {
+			return err
+		}
+		if b.now().Add(b.client.Timeout).Unix() > leaseUntil {
+			b.releaseEventClaim(event, claimToken)
+			return errWhatsAppEventInProgress
+		}
 		if err = b.send(ctx, m.Guest, reply); err != nil {
 			b.releaseEventClaim(event, claimToken)
 			return err
