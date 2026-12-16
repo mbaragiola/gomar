@@ -696,11 +696,18 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 	close(metaRelease)
 	wg.Wait()
 
-	if codeA != 200 || codeB != 200 {
-		t.Fatalf("expected 200/200, got A=%d B=%d", codeA, codeB)
+	if !((codeA == 200 && codeB == 503) || (codeA == 503 && codeB == 200)) {
+		t.Fatalf("expected one 200 owner and one 503 in-progress duplicate, got A=%d B=%d", codeA, codeB)
 	}
 	if sends := totalSends.Load(); sends != 1 {
 		t.Fatalf("duplicate Meta sends across two instances: got %d, want 1", sends)
+	}
+	// Once completed, a retry of the same event acknowledges with 200 and does not re-send.
+	if code := postTo(instB, dupRaw); code != 200 {
+		t.Fatalf("expected 200 on post-completion retry, got %d", code)
+	}
+	if sends := totalSends.Load(); sends != 1 {
+		t.Fatalf("post-completion duplicate re-sent Meta message: got %d, want 1", sends)
 	}
 	var storedEvents int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM whatsapp_events").Scan(&storedEvents); err != nil || storedEvents != 1 {
@@ -964,22 +971,35 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 		t.Fatalf("expected interrupted event state='processing', got %q", state)
 	}
 
-	// Retry before lease expiry is suppressed to avoid racing a live worker.
-	clockB.Store(baseTime.Add(2 * time.Second).Unix())
-	if code := postTo(instB, raw); code != 200 {
-		t.Fatalf("in-lease retry returned %d", code)
+	// Simulate a webhook sender that stops redelivering as soon as it receives a 2xx response.
+	// Early retry at T+2s (before lease expiry) must return retryable 503 (not 200) so the sender
+	// keeps retrying until the lease expires at T+6s and delivery succeeds exactly once.
+	var acked bool
+	var earlyCode, recoveredCode int
+	for _, attempt := range []struct {
+		offset time.Duration
+		code   *int
+	}{
+		{2 * time.Second, &earlyCode},
+		{6 * time.Second, &recoveredCode},
+	} {
+		if acked {
+			break
+		}
+		clockB.Store(baseTime.Add(attempt.offset).Unix())
+		*attempt.code = postTo(instB, raw)
+		if *attempt.code >= 200 && *attempt.code < 300 {
+			acked = true
+		}
 	}
-	if sendsB.Load() != 0 {
-		t.Fatalf("expected 0 sends before lease expiry, got %d", sendsB.Load())
+	if earlyCode != 503 {
+		t.Fatalf("expected retryable 503 before lease expiry so sender does not stop, got %d", earlyCode)
 	}
-
-	// Retry after lease expiry reclaims the 'processing' event and delivers once.
-	clockB.Store(baseTime.Add(6 * time.Second).Unix())
-	if code := postTo(instB, raw); code != 200 {
-		t.Fatalf("post-lease retry returned %d", code)
+	if recoveredCode != 200 || !acked {
+		t.Fatalf("expected 200 after lease expiry recovery, got %d (acked=%t)", recoveredCode, acked)
 	}
 	if sendsB.Load() != 1 {
-		t.Fatalf("expected 1 send after lease recovery, got %d", sendsB.Load())
+		t.Fatalf("expected exactly 1 send after crash recovery, got %d", sendsB.Load())
 	}
 	if err := db.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", eventKey).Scan(&state); err != nil {
 		t.Fatal(err)
@@ -988,7 +1008,7 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 		t.Fatalf("expected recovered event state='completed', got %q", state)
 	}
 
-	// Subsequent retry after completion does not re-send.
+	// Subsequent retry after completion acknowledges 200 and does not re-send.
 	clockB.Store(baseTime.Add(20 * time.Second).Unix())
 	if code := postTo(instB, raw); code != 200 {
 		t.Fatalf("post-completion duplicate returned %d", code)
@@ -996,5 +1016,5 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 	if sendsB.Load() != 1 {
 		t.Fatalf("expected completed event not to re-send, got %d", sendsB.Load())
 	}
-	t.Logf("crash recovery: pre_lease_sends=0 recovered_sends=1 final_state=%s post_complete_sends=1", state)
+	t.Logf("crash recovery: early_retry_status=%d recovered_status=%d recovered_sends=1 final_state=%s post_complete_sends=1", earlyCode, recoveredCode, state)
 }

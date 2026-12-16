@@ -27,6 +27,8 @@ const sizePrompt = "¿Cuántas personas son? Escribí un número del 1 al 12."
 
 const defaultWhatsAppEventLease = 30 * time.Second
 
+var errWhatsAppEventInProgress = errors.New("whatsapp event processing in progress")
+
 func (b *whatsappBot) eventLeaseTTL() time.Duration {
 	if b.eventLease > 0 {
 		return b.eventLease
@@ -97,7 +99,19 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		return err
 	}
 	if n, _ := result.RowsAffected(); n == 0 {
-		return nil
+		var existingState string
+		if err := tx.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", event).Scan(&existingState); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return errWhatsAppEventInProgress
+			}
+			return err
+		}
+		if existingState == "completed" {
+			return nil
+		}
+		// Active processing lease: return a retryable error (HTTP 503) so a sender
+		// that stops on 2xx retries if the owning worker crashes before completion.
+		return errWhatsAppEventInProgress
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO whatsapp_chats(chat_key) VALUES($1) ON CONFLICT DO NOTHING", chat); err != nil {
 		return err
