@@ -146,7 +146,8 @@ database connection before provider calls.
 The queue encrypts each message with a key derived from the number's
 ChatKey. Keep this key stable while work remains. Each job expires after
 30 minutes or at the end of the 23-hour reply window, whichever comes
-first. A minute sweep removes expired ciphertext. A stopped worker's
+first. The minute sweep removes expired ciphertext and keeps the keyed
+event ID in the 24-hour replay ledger. A stopped worker's
 lease expires after 45 seconds. The delivery record blocks a second send
 after an ambiguous dispatch.
 
@@ -171,7 +172,9 @@ send **bot** to restart it.
 ### Review Ziggy answers
 
 In Reservas open WhatsApp and select Revisar respuestas. The first draft
-uses the operator profile. Later drafts start with the branch publication.
+uses the operator profile. Staff answer dietary questions until the first
+publication. Guests can still ask for hours. Later drafts start with the
+branch publication.
 A preview shows the answer for a sample intent without contacting a model.
 Blank facts and allergy questions go to staff. Review changes and publish.
 To roll back, load the previous version as a draft and publish again.

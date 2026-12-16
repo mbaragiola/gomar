@@ -48,6 +48,7 @@ func TestPostgresAIBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2030, 3, 1, 2, 59, 59, 0, time.UTC)
+	b.now = func() time.Time { return now }
 	turn := aiTurn{1, "first", []byte("chat"), now}
 	if !b.reserveCall(ctx, turn) || b.reserveCall(ctx, turn) {
 		t.Fatal("retry")
@@ -65,7 +66,7 @@ func TestPostgresAIBudget(t *testing.T) {
 	if err != nil || !s.Exhausted || s.Pending != 2 || s.Reset != now.Unix()+1 {
 		t.Fatal(s, err)
 	}
-	restarted := &whatsappBot{db: db, cfg: b.cfg, openAIKey: b.openAIKey}
+	restarted := &whatsappBot{db: db, cfg: b.cfg, openAIKey: b.openAIKey, now: b.now}
 	if restarted.reconcile(ctx, turn, 0, 0) || !restarted.reconcile(ctx, turn, 100, 20) || restarted.reconcile(ctx, turn, 100, 20) {
 		t.Fatal("usage")
 	}
@@ -80,6 +81,7 @@ func TestPostgresAIBudget(t *testing.T) {
 	}
 	turn.outlet = 1
 	turn.now = now.Add(time.Second)
+	b.now = func() time.Time { return turn.now }
 	for i := 0; i < 12; i++ {
 		turn.event = fmt.Sprint(i)
 		if !b.reserveCall(ctx, turn) || !b.reconcile(ctx, turn, 1, 1) {
@@ -89,6 +91,24 @@ func TestPostgresAIBudget(t *testing.T) {
 	turn.event = "extra"
 	if b.reserveCall(ctx, turn) {
 		t.Fatal("chat cap")
+	}
+	delayed := aiTurn{3, "delayed", turn.chat, now}
+	fresh := delayed
+	fresh.now = turn.now
+	for _, event := range []string{"current-a", "current-b"} {
+		fresh.event = event
+		if !b.reserveCall(ctx, fresh) {
+			t.Fatal(event)
+		}
+	}
+	if b.reserveCall(ctx, delayed) {
+		t.Fatal("late turn used previous month")
+	}
+	b.cfg.AIRatesUntil = turn.now.Format(time.RFC3339)
+	delayed.outlet = 4
+	delayed.event = "expired"
+	if b.reserveCall(ctx, delayed) {
+		t.Fatal("late turn used expired rates")
 	}
 }
 

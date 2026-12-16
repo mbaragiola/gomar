@@ -75,6 +75,20 @@ func TestPostgresWhatsAppQueue(t *testing.T) {
 			t.Fatal(w.Code)
 		}
 	}
+	b.now = func() time.Time { return now }
+	post("wamid.expired", "hola")
+	b.now = func() time.Time { return now.Add(31 * time.Minute) }
+	if res, err := db.ExecContext(ctx, expireWhatsAppQueue, b.now().Unix()); err != nil {
+		t.Fatal(err)
+	} else if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatal("expected one expired job", n)
+	}
+	post("wamid.expired", "hola")
+	var replayed bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM whatsapp_queue)").Scan(&replayed); err != nil || replayed {
+		t.Fatal("expired callback requeued", err)
+	}
+	b.now = time.Now
 	post("wamid.start", "3")
 	post("wamid.start", "3")
 	post("wamid.next", "IA mañana para cuatro")

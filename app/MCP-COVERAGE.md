@@ -833,7 +833,9 @@ guest requests only. It cannot use staff MCP tools or approve reservations.
 Admins preview and approve the public link or PDF in the same branch editor.
 The tool checks the selected business, branch grant
 and administration role. It reports whether a number is configured, the
-PDF preference and destination count. It returns a branch-specific link
+PDF preference, destination count and first destination number
+(3 without AI, 4 with either AI mode). The full draft preview stays in the
+editor because it includes unsaved changes and may include a private URL. It returns a branch-specific link
 to Reservas → WhatsApp. The signed-in admin reviews and saves changes there.
 Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
@@ -858,6 +860,9 @@ must compare the request time and last four digits with the verified
 WhatsApp Business inbox and accept responsibility under their own name.
 MCP receives no suffix, guest message or staff identity. The packaged
 journey covers this handoff, other outlets and businesses and denied roles.
+The dashboard pages through 100 requests at a time. Alerts and the MCP
+waiting count include the entire branch's unanswered requests in the last
+24 hours. The packaged journey checks the 101st guest and a claim on page two.
 
 ### Ziggy answers
 

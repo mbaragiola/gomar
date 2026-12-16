@@ -45,6 +45,8 @@ func readZiggyReview(ctx context.Context, q sqlQueryRower, outlet int64, default
 		return r, err
 	}
 	r.Facts = defaults
+	// The initial profile has no proof of which menu it describes.
+	r.Changed = defaults.Vegan != "" || defaults.Vegetarian != ""
 	if current != nil {
 		if err = json.Unmarshal(current, &r.Facts); err != nil {
 			return r, err

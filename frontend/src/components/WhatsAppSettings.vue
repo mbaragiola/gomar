@@ -10,6 +10,9 @@ type Contact = { Label: string; Phone: string }
 type Settings = {
   delivery: { delayed: boolean, accepted: number, delivered: number, read: number, failed: number, unknown: number, last_failure: number }
   configured: boolean
+  greeting: string
+  first_contact: number
+  staff_hint: string
   ziggy: boolean
   options: { revision: number; share_pdf: boolean; menu_url: string; contacts: Contact[] }
 }
@@ -33,6 +36,14 @@ const previewURL = computed(() => {
   } catch {
     return ''
   }
+})
+
+const greeting = computed(() => {
+  const current = state.value
+  if (!current) return ''
+  const destinations = current.options.contacts.map((row, i) =>
+    '\n' + (current.first_contact + i) + ' · ' + (row.Label || '…'))
+  return current.greeting + destinations.join('') + current.staff_hint
 })
 
 function review() {
@@ -114,13 +125,26 @@ onMounted(() => sync())
         <legend>Links a otros números de WhatsApp</legend>
         <p>Agregá una opción como «Eventos». Cuando el cliente la elige, el bot le manda un link para abrir un chat con ese número. No se reenvían mensajes.</p>
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
-          <label>Nombre en el menú<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
+          <label>Opción {{ state.first_contact + i }} · Nombre en el menú<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
           <label>WhatsApp con código de país<input v-model.trim="row.Phone" required type="tel" autocomplete="off" placeholder="+54 9 …"></label>
           <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir en el menú</button>
           <button type="button" class="secondary" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
         </div>
         <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar opción al menú</button>
       </fieldset>
+      <section class="preview" aria-label="Vista previa del mensaje">
+        <h4>Así se verá el mensaje de bienvenida</h4>
+        <p>Esta vista previa no envía mensajes ni comprueba los enlaces.</p>
+        <p v-if="!state.options.contacts.length">Sin destinos adicionales. Agregá uno para ver cómo aparece en el menú.</p>
+        <p class="greeting">{{ greeting }}</p>
+        <template v-if="state.options.share_pdf">
+          <p v-if="external && previewURL">Ver la carta (PDF): {{ state.options.menu_url }}</p>
+          <p v-else-if="external">Ingresá un enlace válido para incluir la carta.</p>
+          <p v-else-if="upload?.available">Cuando el local esté publicado, se incluirá el enlace al PDF.</p>
+          <p v-else-if="upload?.available === false">Sin un PDF disponible, el mensaje sale sin carta.</p>
+          <p v-else>No sabemos si hay un PDF disponible. Volvé a consultar la carta.</p>
+        </template>
+      </section>
       <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
       <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
       <div v-else>
@@ -145,6 +169,9 @@ onMounted(() => sync())
 </template>
 
 <style scoped>
+.preview { padding: 1rem; border-inline-start: .25rem solid currentColor; overflow-wrap: anywhere; margin-block: 1rem; }
+.preview h4 { margin: 0; }
+.greeting { white-space: pre-line; }
 .wa { border-block: 1px solid currentColor; padding: 1rem 0; margin-block: 1rem; }
 .wa fieldset { min-width: 0; padding: 1rem; margin: 1rem 0; border: 1px solid #8894a580; border-radius: .6rem; }
 .wa legend { font-weight: 700; }
