@@ -95,15 +95,15 @@ onMounted(() => sync())
         <p>Si el cliente escribe <strong>0</strong>, el bot se pausa y tu equipo puede responder en el mismo chat.</p>
       </fieldset>
       <fieldset :disabled="busy || reviewing">
-        <legend>Enlaces a otros números de WhatsApp</legend>
-        <p>Si agregás «Eventos» al menú, quien elija esa opción recibirá un enlace para escribirle al equipo de eventos. El chat nuevo empieza sin el historial del anterior.</p>
+        <legend>Links a otros números de WhatsApp</legend>
+        <p>Agregá una opción como «Eventos». Cuando el cliente la elige, el bot le manda un link para abrir un chat con ese número. No se reenvían mensajes.</p>
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
           <label>Nombre en el menú<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
           <label>WhatsApp con código de país<input v-model.trim="row.Phone" required type="tel" autocomplete="off" placeholder="+54 9 …"></label>
           <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir en el menú</button>
           <button type="button" class="secondary" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
         </div>
-        <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar número de WhatsApp</button>
+        <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar opción al menú</button>
       </fieldset>
       <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
       <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
@@ -114,10 +114,10 @@ onMounted(() => sync())
         <template v-if="state.options.contacts.length">
           <p>Al elegir una opción, el cliente verá el número de WhatsApp correspondiente.</p>
           <ul>
-            <li v-for="(row, i) in state.options.contacts" :key="i"><strong>{{ row.Label }}</strong> → {{ row.Phone }}</li>
+            <li v-for="(row, i) in state.options.contacts" :key="i"><strong>{{ row.Label }}</strong> · Link a WhatsApp {{ row.Phone }}</li>
           </ul>
         </template>
-        <p v-else>El menú no incluirá enlaces a otros números de WhatsApp.</p>
+        <p v-else>El menú no incluirá links a otros números de WhatsApp.</p>
         <button type="button" :disabled="busy" @click="sync(true)">Guardar opciones</button>
         <button class="secondary" type="button" :disabled="busy" @click="reviewing = false">Seguir editando</button>
       </div>
