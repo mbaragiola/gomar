@@ -137,7 +137,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		b.ServeHTTP(w, r)
+		b.receive(w, r, (*whatsappBot).process)
 		if (!fail && w.Code != 200) || (fail && w.Code != 503) || want == "" && len(replies) != old || want != "" && (len(replies) != old+1 || !strings.Contains(replies[old], want)) {
 			t.Fatalf("%s got %d %q", id, w.Code, replies[old:])
 		}
@@ -257,7 +257,7 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("10", "confirmo Ana Pérez", "202", "todavía no está confirmada")
 	fail = false
 	post("10-retyped", "confirmo Ana Pérez", "202", "Ya recibimos")
-	post("10", "confirmo Ana Pérez", "202", "asistente")
+	post("10", "confirmo Ana Pérez", "202", "")
 	post("10", "confirmo Ana Pérez", "202", "")
 	bot := b.numbers["202"]
 	bot.openAIKey = "sk-fixture"
@@ -358,10 +358,8 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "UPDATE reservation_public_branches SET enabled=false,revision=2"); err != nil {
 		t.Fatal(err)
 	}
-	post("11", "mañana 4", "202", "no tomamos")
-	fail = true
-	post("12", "humano", "202", "equipo")
-	fail = false
+	post("11", "mañana 4", "202", "")
+	post("12", "humano", "202", "")
 	post("13", "mañana 4", "202", "")
 	var total, correct int
 	if err := db.QueryRowContext(ctx, "SELECT count(*),count(*) FILTER (WHERE outlet_id=1 AND status='pending' AND guest_name='Ana Pérez') FROM reservation_requests").Scan(&total, &correct); err != nil || total != 1 || correct != 1 {
@@ -539,7 +537,7 @@ func TestPostgresWhatsAppNoDBLockDuringExternalHTTP(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		b.ServeHTTP(w, r)
+		b.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -700,7 +698,7 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -743,7 +741,7 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 		t.Fatalf("stored events=%d err=%v, want 1", storedEvents, err)
 	}
 
-	// Failed delivery releases the DB event claim so a retry on the other instance succeeds.
+	// An ambiguous result must not cause a second dispatch on another instance.
 	totalSends.Store(0)
 	metaRelease = make(chan struct{})
 	close(metaRelease)
@@ -754,12 +752,12 @@ func TestPostgresWhatsAppTwoInstancesDeduplicateSameEvent(t *testing.T) {
 	}
 	failMeta.Store(false)
 	if code := postTo(instB, retryRaw); code != 200 {
-		t.Fatalf("expected 200 on retry after claim release, got %d", code)
+		t.Fatalf("expected 200 on duplicate callback, got %d", code)
 	}
-	if sends := totalSends.Load(); sends != 2 {
-		t.Fatalf("expected 1 failed + 1 retry send = 2, got %d", sends)
+	if sends := totalSends.Load(); sends != 1 {
+		t.Fatalf("expected one dispatch despite a retry, got %d", sends)
 	}
-	t.Logf("two-instance dedup: duplicate_sends=1 stored_events=%d in_use_during_http=0 retry_recovered=true", storedEvents)
+	t.Logf("two-instance dedup: duplicate_sends=1 stored_events=%d in_use_during_http=0 retry_suppressed=true", storedEvents)
 
 	// Queue A for longer than the lease, then retry on B during delivery.
 	totalSends.Store(0)
@@ -845,7 +843,7 @@ func TestPostgresWhatsAppCrossInstanceStaffHandoffNotOverwritten(t *testing.T) {
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -921,7 +919,7 @@ func TestPostgresWhatsAppCrossInstanceSameSecondResumeDoesNotOverwriteStaffHando
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
@@ -987,15 +985,15 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 	var clockB atomic.Int64
 	clockB.Store(baseTime.Unix())
 
-	var sendsA, sendsB atomic.Int32
+	var sendsB atomic.Int32
 	instA.numbers["202"].now = func() time.Time { return baseTime }
 	instA.numbers["202"].eventLease = 5 * time.Second
 	instA.numbers["202"].client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
 		if inUse := db.Stats().InUse; inUse != 0 {
 			t.Errorf("expected 0 DB connections in use during instA Meta call, got %d", inUse)
 		}
-		// Simulate abrupt worker crash before Meta receives the request (no releaseEventClaim).
-		panic("simulated worker crash before Meta send")
+		// Once transport starts, the next worker cannot know whether Meta received the request.
+		panic("simulated worker crash during dispatch")
 	})
 
 	instB.numbers["202"].now = func() time.Time { return time.Unix(clockB.Load(), 0).UTC() }
@@ -1014,13 +1012,13 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
 		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		w := httptest.NewRecorder()
-		inst.ServeHTTP(w, r)
+		inst.receive(w, r, (*whatsappBot).process)
 		return w.Code
 	}
 
 	raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":"111222777","timestamp":"%d","id":"wamid.crash-1","type":"text","text":{"body":"hola"}}]}}]}]}`, baseTime.Unix())
 
-	// Worker A commits the 'processing' lease and crashes before sending.
+	// Worker A commits the send intent and crashes in the transport.
 	crashed := false
 	func() {
 		defer func() {
@@ -1030,8 +1028,8 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 		}()
 		_ = postTo(instA, raw)
 	}()
-	if !crashed || sendsA.Load() != 0 {
-		t.Fatalf("expected simulated crash without send: crashed=%t sendsA=%d", crashed, sendsA.Load())
+	if !crashed {
+		t.Fatal("expected simulated crash")
 	}
 
 	eventKey := instA.numbers["202"].digest("event", "wamid.crash-1")
@@ -1045,7 +1043,7 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 
 	// Simulate a webhook sender that stops redelivering as soon as it receives a 2xx response.
 	// Early retry at T+2s (before lease expiry) must return retryable 503 (not 200) so the sender
-	// keeps retrying until the lease expires at T+6s and delivery succeeds exactly once.
+	// keeps retrying until the lease expires at T+6s and the second worker completes the event without resending.
 	var acked bool
 	var earlyCode, recoveredCode int
 	for _, attempt := range []struct {
@@ -1070,8 +1068,8 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 	if recoveredCode != 200 || !acked {
 		t.Fatalf("expected 200 after lease expiry recovery, got %d (acked=%t)", recoveredCode, acked)
 	}
-	if sendsB.Load() != 1 {
-		t.Fatalf("expected exactly 1 send after crash recovery, got %d", sendsB.Load())
+	if sendsB.Load() != 0 {
+		t.Fatalf("expected no second send after uncertain dispatch, got %d", sendsB.Load())
 	}
 	if err := db.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", eventKey).Scan(&state); err != nil {
 		t.Fatal(err)
@@ -1085,8 +1083,21 @@ func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.
 	if code := postTo(instB, raw); code != 200 {
 		t.Fatalf("post-completion duplicate returned %d", code)
 	}
-	if sendsB.Load() != 1 {
+	if sendsB.Load() != 0 {
 		t.Fatalf("expected completed event not to re-send, got %d", sendsB.Load())
 	}
-	t.Logf("crash recovery: early_retry_status=%d recovered_status=%d recovered_sends=1 final_state=%s post_complete_sends=1", earlyCode, recoveredCode, state)
+	if err := db.QueryRowContext(ctx, "SELECT state FROM whatsapp_receipts WHERE attempt=$1", eventKey).Scan(&state); err != nil || state != "unknown" {
+		t.Fatal(state, err)
+	}
+
+	// A crash before the intent exists is safe to retry once the lease expires.
+	unsent := instB.numbers["202"].digest("event", "wamid.unsent")
+	if _, err := db.ExecContext(ctx, `INSERT INTO whatsapp_events(event_key,sent_at,state,claim_token,lease_until)
+ VALUES($1,$2,'processing','crashed',$2)`, unsent, baseTime.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	before := strings.Replace(raw, "wamid.crash-1", "wamid.unsent", 1)
+	if postTo(instB, before) != 200 || postTo(instB, before) != 200 || sendsB.Load() != 1 {
+		t.Fatal("unsent recovery", sendsB.Load())
+	}
 }

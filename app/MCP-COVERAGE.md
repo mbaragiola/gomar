@@ -727,6 +727,27 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
+## Private owner admission
+
+The private `-admit-owner` command has no HTTP or MCP route. Only the
+local recovery administrator can start it. The isolated restore fixture
+checks email confirmation, the first grant and denied foreign access.
+
+## Radio groups and table headers
+
+The browser handles arrow keys within each reconciliation group and the
+WhatsApp menu source picker. Assistive technology reads the table headers
+for each cell. These browser steps need no operator handoff. They do not
+change reconciliation decisions, menu settings, admin access or MCP data.
+
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
+
 ## Scoped sales export
 
 `gomar_open_sales_export` returns only a same-origin page path for the
@@ -837,21 +858,12 @@ Destination edits and PDF publication stay native because they disclose
 phone numbers or files to guests. The link carries no authority. The
 packaged booking journey tests the link, browser edits and scope denials.
 
-## Radio groups and table headers
+The signed WhatsApp status callback runs only at provider ingress.
+Administrators see the same 24-hour delivery counts and last failure time
+in branch settings and through `gomar_open_whatsapp_settings`. The packaged
+journey checks branch separation, other businesses and denied roles.
 
-The browser handles arrow keys within each reconciliation group and the
-WhatsApp menu source picker. Assistive technology reads the table headers
-for each cell. These browser steps need no operator handoff. They do not
-change reconciliation decisions, menu settings, admin access or MCP data.
-
-## Browser navigation and announcements
-
-Skip links move keyboard focus in the browser. The browser also sets page
-titles and announces changes to assistive technology. These steps require a
-local document and do not give an MCP caller another way to act. Existing
-workflow permissions and handoffs still apply, including the managed
-employee handoff above. Announcements never include temporary passwords.
-
-The private `-admit-owner` command has no HTTP or MCP route. Only the
-local recovery administrator can start it. The isolated restore fixture
-checks email confirmation, the first grant and denied foreign access.
+The signed callback queues inbound guest work. Only Meta can originate
+that workflow. The settings tool returns the same branch delay warning
+as the reservation panel. The packaged journey tests an authorized branch,
+a different business or outlet, and a caller without permission.

@@ -124,9 +124,13 @@ func (a *app) whatsappSettings(r *http.Request, tx *sql.Tx, outlet int64, body [
 			return 0, nil, err
 		}
 	}
+	delivery, err := deliverySummary(r.Context(), tx, outlet)
+	if err != nil {
+		return 0, nil, err
+	}
 	greeting, first := whatsappGreeting(o.ai, o.ziggy)
 	return 200, map[string]any{
-		"options": o, "configured": configured, "ziggy": o.ziggy,
+		"delivery": delivery, "options": o, "configured": configured, "ziggy": o.ziggy,
 		"greeting": greeting, "first_contact": first, "staff_hint": staffHint,
 	}, nil
 }
@@ -143,6 +147,10 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
+	delivery, err := deliverySummary(r.Context(), tx, outlet)
+	if err != nil {
+		return nil, err
+	}
 	_, first := whatsappGreeting(o.ai, o.ziggy)
-	return mcpclient.WhatsAppSettings{FirstContact: first, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	return mcpclient.WhatsAppSettings{Delivery: delivery, FirstContact: first, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }

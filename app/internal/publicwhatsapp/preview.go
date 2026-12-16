@@ -25,6 +25,7 @@ var slug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type Route struct{ BusinessID, PhoneNumberID, Venue string }
 type Draft struct {
+	Callback         string         `json:"biz_opaque_callback_data,omitempty"`
 	MessagingProduct string         `json:"messaging_product"`
 	To               string         `json:"to"`
 	Type             string         `json:"type"`
@@ -55,6 +56,16 @@ type previewEnvelope struct {
 				Metadata         struct {
 					PhoneNumberID string `json:"phone_number_id"`
 				} `json:"metadata"`
+				Statuses []struct {
+					ID        string `json:"id"`
+					Recipient string `json:"recipient_id"`
+					State     string `json:"status"`
+					Timestamp string `json:"timestamp"`
+					Callback  string `json:"biz_opaque_callback_data"`
+					Errors    []struct {
+						Code int `json:"code"`
+					} `json:"errors"`
+				} `json:"statuses"`
 				Echoes []struct {
 					To        string `json:"to"`
 					ID        string `json:"id"`
@@ -235,6 +246,43 @@ func Messages(raw []byte) []Message {
 			case "smb_message_echoes":
 				for _, e := range v.Echoes {
 					add(e.To, e.ID, e.Timestamp, "", true, media{})
+				}
+			}
+		}
+	}
+	return out
+}
+
+type Status struct {
+	Code                                            int
+	Business, Phone, ID, Recipient, State, Callback string
+	Timestamp                                       int64
+}
+
+func Statuses(raw []byte) []Status {
+	var e previewEnvelope
+	if json.Unmarshal(raw, &e) != nil || e.Object != "whatsapp_business_account" {
+		return nil
+	}
+	var out []Status
+	for _, entry := range e.Entry {
+		for _, change := range entry.Changes {
+			v := change.Value
+			if change.Field != "messages" || v.MessagingProduct != "whatsapp" {
+				continue
+			}
+			for _, s := range v.Statuses {
+				ts, err := strconv.ParseInt(s.Timestamp, 10, 64)
+				if err != nil || !wamid.MatchString(s.ID) || !accountID.MatchString(s.Recipient) {
+					continue
+				}
+				switch s.State {
+				case "sent", "failed", "delivered", "read":
+					var code int
+					if len(s.Errors) > 0 {
+						code = s.Errors[0].Code
+					}
+					out = append(out, Status{Business: entry.ID, Phone: v.Metadata.PhoneNumberID, ID: s.ID, Recipient: s.Recipient, State: s.State, Callback: s.Callback, Timestamp: ts, Code: code})
 				}
 			}
 		}

@@ -5,14 +5,24 @@ import (
 	"fmt"
 )
 
+type DeliverySummary struct {
+	Delayed     bool  `json:"delayed"`
+	Accepted    int   `json:"accepted"`
+	Delivered   int   `json:"delivered"`
+	Read        int   `json:"read"`
+	Failed      int   `json:"failed"`
+	Unknown     int   `json:"unknown"`
+	LastFailure int64 `json:"last_failure"`
+}
 type WhatsAppSettings struct {
-	FirstContact int    `json:"first_contact"`
-	Ziggy        bool   `json:"ziggy"`
-	Configured   bool   `json:"configured"`
-	SharePDF     bool   `json:"share_pdf"`
-	ExternalMenu bool   `json:"external_menu"`
-	ContactCount int    `json:"contact_count"`
-	HandoffURL   string `json:"handoff_url"`
+	Delivery     DeliverySummary `json:"delivery"`
+	FirstContact int             `json:"first_contact"`
+	Ziggy        bool            `json:"ziggy"`
+	Configured   bool            `json:"configured"`
+	SharePDF     bool            `json:"share_pdf"`
+	ExternalMenu bool            `json:"external_menu"`
+	ContactCount int             `json:"contact_count"`
+	HandoffURL   string          `json:"handoff_url"`
 }
 
 func WhatsAppURL(entity, outlet int64) string { return fmt.Sprintf("/#whatsapp/%d/%d", entity, outlet) }

@@ -298,6 +298,13 @@ func main() {
 				log.Fatal("invalid WhatsApp reservation configuration")
 			}
 			bot.configureMenus(application)
+			workers, stopWorkers := context.WithCancel(context.Background())
+			defer stopWorkers()
+			for _, number := range bot.numbers {
+				for range 2 {
+					go number.queueWorker(workers)
+				}
+			}
 			ordinary := handler
 			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/webhooks/whatsapp" {
@@ -324,6 +331,8 @@ func main() {
 	go application.sweepInbox(pruneContext)
 	go application.credentialPruneLoop(pruneContext)
 	go application.reservationExpiryLoop(pruneContext)
+	go application.pruneReceipts(pruneContext)
+	go application.sweepWhatsAppQueue(pruneContext)
 	if ingress != nil {
 		if err := ingress.serve(server, protectedUnixShutdownGrace, func() {
 			fmt.Printf("unix://%s\n", *unixPath)

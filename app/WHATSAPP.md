@@ -105,7 +105,7 @@ Send `humano` midway through a new request. Confirm that staff see the
 request in the app, can answer there and the bot stays silent on further
 guest messages. A staff message echo also pauses automation. The guest
 can send `bot` to start again. The pause ends after 24 hours of inactivity.
-The adapter ignores media and status updates. It does not forward transcripts.
+The guest adapter ignores media. Signed status updates only affect delivery tracking. It does not forward transcripts.
 The local message and chat tables hold keyed digests, times, a pause flag
 and the current selection. The next accepted message clears rows older
 than 24 hours. The normal reservation record includes the guest name.
@@ -118,3 +118,39 @@ staff inbox available. Do not remove shared subscriptions for other numbers.
 [Ziggy](../ziggy/README.md) adds branch-specific guest support to option 3.
 Set both `OpenAIKeyFile` and `ZiggyFile` on a guest number to opt in.
 Keep staff numbers separate. The operator installs both private files.
+
+## Delivery status
+
+The branch settings and the packaged MCP settings tool show separate
+counts for accepted, delivered, read, failed and unknown replies in the
+last 24 hours. Check WhatsApp Business before following up. A missing
+read receipt does not mean failure. Delivery never changes a reservation.
+
+Each attempt uses scoped HMACs for the event, recipient and provider ID.
+The callback carries the opaque attempt key so an early signed update
+can bind the provider ID. The app keeps no message text, phone number
+or provider error details in this table. Only the numeric error code
+reaches the support log for a matched failure. An hourly sweep deletes expired
+rows. An ambiguous response leaves the attempt unknown and blocks a
+second dispatch for that event.
+
+## Processing inbound messages
+
+After checking the signature and number, Gomar commits guest messages to
+PostgreSQL before acknowledging them. Each number has two workers and room
+for 256 pending jobs. A full queue returns 503 so Meta can retry. Staff
+echoes pause the chat immediately, even while a worker waits for AI.
+Other messages run in arrival order within a chat. Workers release the
+database connection before provider calls.
+
+The queue encrypts each message with a key derived from the number's
+ChatKey. Keep this key stable while work remains. Each job expires after
+30 minutes or at the end of the 23-hour reply window, whichever comes
+first. The minute sweep removes expired ciphertext and keeps the keyed
+event ID in the 24-hour replay ledger. A stopped worker's
+lease expires after 45 seconds. The delivery record blocks a second send
+after an ambiguous dispatch.
+
+After 30 seconds, branch settings and the packaged MCP settings tool
+show a delay warning. The support log reports oldest age and retry count
+without message content. Check the phone inbox before replying.
