@@ -65,6 +65,8 @@ func scanReconciliationRuns(tx *sql.Tx, m entityMembership, id any) ([]reconcili
 func scanReconciliationRunsIncludingState(tx *sql.Tx, m entityMembership, id any, includeDeleted bool) ([]reconciliationReadRun, error) {
 	rows, err := tx.Query(`SELECT r.id,r.entity_id,r.state,r.revision,r.rules_version,r.match_reference,
 		r.created_at,r.closed_at,r.deleted_at,r.unresolved_count,r.confirmed_count,r.rejected_count,
+		(SELECT json_agg(o.id ORDER BY o.name,o.id) FROM reconciliation_read_outlets ro
+			JOIN outlets o ON o.id=ro.outlet_id WHERE ro.run_id=r.id),
 		(SELECT COUNT(*) FROM reconciliation_read_sources s WHERE s.run_id=r.id),
 		(SELECT COALESCE(SUM(s.row_count),0) FROM reconciliation_read_sources s WHERE s.run_id=r.id)
 		FROM reconciliation_read_runs r
@@ -83,10 +85,14 @@ func scanReconciliationRunsIncludingState(tx *sql.Tx, m entityMembership, id any
 	result := []reconciliationReadRun{}
 	for rows.Next() {
 		var run reconciliationReadRun
+		var outlets []byte
 		err := rows.Scan(&run.ID, &run.EntityID, &run.State, &run.Revision, &run.Rules, &run.MatchReference,
 			&run.Created, &run.Closed, &run.Deleted, &run.Unresolved, &run.Counts.Confirmed, &run.Counts.Rejected,
-			&run.Counts.Sources, &run.Counts.Rows)
+			&outlets, &run.Counts.Sources, &run.Counts.Rows)
 		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(outlets, &run.Outlets); err != nil {
 			return nil, err
 		}
 		run.createdInstant, err = reconciliationWireTime(&run.Created)
@@ -116,24 +122,6 @@ func scanReconciliationRunsIncludingState(tx *sql.Tx, m entityMembership, id any
 		return 0
 	})
 	return result, nil
-}
-
-func reconciliationOutlets(tx *sql.Tx, id int64) ([]int64, error) {
-	rows, err := tx.Query(`SELECT o.id FROM reconciliation_read_outlets ro JOIN outlets o ON o.id=ro.outlet_id
-		WHERE ro.run_id=$1 ORDER BY o.name,o.id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		result = append(result, id)
-	}
-	return result, rows.Err()
 }
 
 func reconciliationSources(tx *sql.Tx, id int64) ([]reconciliationReadSource, error) {
@@ -180,12 +168,6 @@ func (a *app) readReconciliation(w http.ResponseWriter, r *http.Request, u user)
 	runs, err := scanReconciliationRuns(tx, member, id)
 	if err != nil {
 		return err
-	}
-	for i := range runs {
-		runs[i].Outlets, err = reconciliationOutlets(tx, runs[i].ID)
-		if err != nil {
-			return err
-		}
 	}
 	var body any = runs
 	if id != nil {

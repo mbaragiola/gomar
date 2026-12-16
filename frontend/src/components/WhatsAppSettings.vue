@@ -94,10 +94,11 @@ onMounted(() => sync())
         <legend>Mensaje de bienvenida</legend>
         <label class="pdf"><input v-model="state.options.share_pdf" type="checkbox"> Compartir el enlace público a la carta PDF</label>
         <div v-if="state.options.share_pdf" class="source">
-          <div class="pdf">
+          <fieldset class="pdf">
+            <legend>Origen de la carta PDF</legend>
             <label class="pdf"><input v-model="external" type="radio" name="menu-source" :value="false"> Subir carta PDF</label>
             <label class="pdf"><input v-model="external" type="radio" name="menu-source" :value="true"> Usar enlace externo</label>
-          </div>
+          </fieldset>
           <template v-if="external">
             <label>Enlace a la carta PDF
               <input v-model.trim="state.options.menu_url" required type="url" maxlength="1024" placeholder="https://tulocal.com/carta.pdf" autocomplete="off">
@@ -107,15 +108,18 @@ onMounted(() => sync())
           </template>
           <ReservationMenu v-else ref="upload" :path="path" />
         </div>
-        <h4>Otros chats</h4>
-        <p>Cada opción abre otro chat sin reenviar la conversación. El 0 siempre deja al cliente con el equipo del local.</p>
+        <p>Si el cliente escribe <strong>0</strong>, el bot se pausa y tu equipo puede responder en el mismo chat.</p>
+      </fieldset>
+      <fieldset :disabled="busy || reviewing">
+        <legend>Links a otros números de WhatsApp</legend>
+        <p>Agregá una opción como «Eventos». Cuando el cliente la elige, el bot le manda un link para abrir un chat con ese número. No se reenvían mensajes.</p>
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
-          <label>Opción {{ i + 1 }}<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
+          <label>Nombre en el menú<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
           <label>WhatsApp con código de país<input v-model.trim="row.Phone" required type="tel" autocomplete="off" placeholder="+54 9 …"></label>
-          <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir</button>
+          <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir en el menú</button>
           <button type="button" class="secondary" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
         </div>
-        <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar destino</button>
+        <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar opción al menú</button>
       </fieldset>
       <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
       <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
@@ -123,7 +127,13 @@ onMounted(() => sync())
         <p v-if="!state.options.share_pdf">Se dejará de compartir la carta por WhatsApp y se quitará el enlace externo guardado. El PDF subido se conserva.</p>
         <p v-else-if="external">El mensaje incluirá el enlace externo que revisaste.</p>
         <p v-else>El mensaje incluirá la carta cuando haya un PDF publicado.</p>
-        <p>Los clientes verán los números indicados. Los destinos que quitaste dejarán de aparecer en los próximos mensajes.</p>
+        <template v-if="state.options.contacts.length">
+          <p>Al elegir una opción, el cliente verá el número de WhatsApp correspondiente.</p>
+          <ul>
+            <li v-for="(row, i) in state.options.contacts" :key="i"><strong>{{ row.Label }}</strong> · Link a WhatsApp {{ row.Phone }}</li>
+          </ul>
+        </template>
+        <p v-else>El menú no incluirá links a otros números de WhatsApp.</p>
         <button type="button" :disabled="busy" @click="sync(true)">Guardar opciones</button>
         <button class="secondary" type="button" :disabled="busy" @click="reviewing = false">Seguir editando</button>
       </div>
@@ -137,6 +147,8 @@ onMounted(() => sync())
 <style scoped>
 .wa { border-block: 1px solid currentColor; padding: 1rem 0; margin-block: 1rem; }
 .wa fieldset { min-width: 0; padding: 1rem; margin: 1rem 0; border: 1px solid #8894a580; border-radius: .6rem; }
+.wa legend { font-weight: 700; }
+.wa li { overflow-wrap: anywhere; }
 .wa .pdf, .dest { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 .source { padding: .9rem 0; display: grid; gap: .8rem; min-width: 0; }
 .source label { min-width: 0; }

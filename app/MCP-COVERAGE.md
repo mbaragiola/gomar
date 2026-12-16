@@ -246,6 +246,8 @@ reopen if needed. The link is not approval, posting, or a payment.
 
 ### Reconciliation close eligibility
 
+Use `gomar_list_reconciliation_runs` and `gomar_read_reconciliation_run` for scoped metadata. Only Gomar displays candidate pairs and decisions because the source rows can contain private bank data. To review them, sign in to the same business, select the authorized outlet, open **Conciliación financiera** and select the run. Gomar checks access to every participating outlet again.
+
 `gomar_check_reconciliation_close_eligibility` checks one `run_id` at the
 selected entity and branch with the current reconciliation permission and
 access to all participating branches. It returns `eligible: true` or
@@ -871,3 +873,18 @@ cancellation, activation and emergency pause in the signed-in app. These
 steps verify phone control or change live replies. MCP receives no code,
 provider identity or phone number. The browser journey checks cancellation
 and MCP readback plus denied roles, outlets and businesses.
+
+## Radio groups and table headers
+
+The browser handles arrow keys within each reconciliation group and the
+WhatsApp menu source picker. Assistive technology reads the table headers
+for each cell. These browser steps need no operator handoff. They do not
+change reconciliation decisions, menu settings, admin access or MCP data.
+
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
