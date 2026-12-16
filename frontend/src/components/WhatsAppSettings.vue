@@ -6,6 +6,9 @@ import { ApiError, request } from '../api'
 type Contact = { Label: string; Phone: string }
 type Settings = {
   configured: boolean
+  greeting: string
+  first_contact: number
+  staff_hint: string
   ziggy: boolean
   options: { revision: number; share_pdf: boolean; menu_url: string; contacts: Contact[] }
 }
@@ -29,6 +32,14 @@ const previewURL = computed(() => {
   } catch {
     return ''
   }
+})
+
+const greeting = computed(() => {
+  const current = state.value
+  if (!current) return ''
+  const destinations = current.options.contacts.map((row, i) =>
+    '\n' + (current.first_contact + i) + ' · ' + (row.Label || '…'))
+  return current.greeting + destinations.join('') + current.staff_hint
 })
 
 function review() {
@@ -94,16 +105,27 @@ onMounted(() => sync())
           </template>
           <ReservationMenu v-else ref="upload" :path="path" />
         </div>
-        <h4>Otros chats</h4>
-        <p>Cada opción abre otro chat sin reenviar la conversación. El 0 siempre deja al cliente con el equipo del local.</p>
+        <h4>Derivar a otro WhatsApp</h4>
+        <p>Por ejemplo, si agregás Eventos, el cliente recibe un enlace para iniciar otro chat. No se reenvía la conversación.</p>
+        <p>Con el 0, el bot deja de responder y el equipo atiende en el mismo chat.</p>
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
-          <label>Opción {{ i + 1 }}<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
+          <label>Opción {{ state.first_contact + i }}<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
           <label>WhatsApp con código de país<input v-model.trim="row.Phone" required type="tel" autocomplete="off" placeholder="+54 9 …"></label>
           <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir</button>
           <button type="button" class="secondary" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
         </div>
         <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar destino</button>
       </fieldset>
+      <section class="preview" aria-label="Vista previa del mensaje">
+        <h4>Así se verá el mensaje de bienvenida</h4>
+        <p class="greeting">{{ greeting }}</p>
+        <template v-if="state.options.share_pdf">
+          <p v-if="external && previewURL">Ver la carta (PDF): {{ state.options.menu_url }}</p>
+          <p v-else-if="external">Ingresá un enlace válido para incluir la carta.</p>
+          <p v-else-if="upload?.available">Cuando el local esté publicado, se incluirá el enlace al PDF.</p>
+          <p v-else>Sin un PDF disponible, el mensaje sale sin carta.</p>
+        </template>
+      </section>
       <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
       <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
       <div v-else>
@@ -120,6 +142,9 @@ onMounted(() => sync())
 </template>
 
 <style scoped>
+.preview { padding: 1rem; border-inline-start: .25rem solid currentColor; overflow-wrap: anywhere; margin-block: 1rem; }
+.preview h4 { margin: 0; }
+.greeting { white-space: pre-line; }
 .wa { border-block: 1px solid currentColor; padding: 1rem 0; margin-block: 1rem; }
 .wa fieldset { min-width: 0; padding: 1rem; margin: 1rem 0; border: 1px solid #8894a580; border-radius: .6rem; }
 .wa .pdf, .dest { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
