@@ -29,3 +29,10 @@ target, include the notices that apply, and include the LICENSE and PATENTS
 from the exact Go toolchain whose standard library was linked. If vendoring
 source, also retain any notices that apply to the vendored files. The module
 lock alone does not say what was compiled into a binary.
+
+## Optional Ziggy executable
+
+Ziggy adapts the agent design of [Mote](https://github.com/slavingia/mote/tree/99d6081695935a815a961d47f3507f30c4c361f5)
+by Sahil Lavingia. The files in `ziggy/` use the [MIT license](ziggy/LICENSE).
+Ship the complete notice with `gomar-ziggy`. Gomar's Go and Vue code retains
+the repository license.

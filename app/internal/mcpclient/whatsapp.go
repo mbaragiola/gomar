@@ -6,6 +6,7 @@ import (
 )
 
 type WhatsAppSettings struct {
+	Ziggy        bool   `json:"ziggy"`
 	Configured   bool   `json:"configured"`
 	SharePDF     bool   `json:"share_pdf"`
 	ExternalMenu bool   `json:"external_menu"`

@@ -14,6 +14,7 @@ import (
 )
 
 type whatsappOptions struct {
+	ziggy    bool
 	Revision int64             `json:"revision"`
 	MenuURL  string            `json:"menu_url"`
 	SharePDF bool              `json:"share_pdf"`
@@ -79,6 +80,7 @@ func (a *app) whatsappOptionsFor(r *http.Request, tx *sql.Tx, outlet int64) (wha
 	}
 	defaults, configured := a.whatsappDefaults[scope]
 	o, err := loadWhatsAppOptions(r.Context(), tx, outlet, defaults)
+	o.ziggy = defaults.ziggy
 	return o, configured, err
 }
 
@@ -122,7 +124,7 @@ func (a *app) whatsappSettings(r *http.Request, tx *sql.Tx, outlet int64, body [
 			return 0, nil, err
 		}
 	}
-	return 200, map[string]any{"options": o, "configured": configured}, nil
+	return 200, map[string]any{"options": o, "configured": configured, "ziggy": o.ziggy}, nil
 }
 
 func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error) {
@@ -137,5 +139,5 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
-	return mcpclient.WhatsAppSettings{Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	return mcpclient.WhatsAppSettings{Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }
