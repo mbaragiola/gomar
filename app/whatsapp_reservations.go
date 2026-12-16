@@ -145,6 +145,9 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		return tx.Commit()
 	case m.Staff:
+		if _, err = tx.ExecContext(ctx, `UPDATE whatsapp_handoffs SET answered=$2,revision=revision+1 WHERE chat_key=$1 AND closed IS NULL AND answered IS NULL AND requested<=$2`, chat, sent); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3,state_version=state_version+1 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
 			return err
 		}
@@ -153,6 +156,11 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		return tx.Commit()
 	case human && !isResume:
+		if handoff && sent >= last {
+			if err = b.requestStaff(ctx, tx, chat, m.Guest, sent); err != nil {
+				return err
+			}
+		}
 		// Staff already receive this thread. Never parse a booking in human mode.
 		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET last_message=$2,state_version=state_version+1 WHERE chat_key=$1", chat, max(last, sent)); err != nil {
 			return err
@@ -162,6 +170,9 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		return tx.Commit()
 	case handoff:
+		if err = b.requestStaff(ctx, tx, chat, m.Guest, sent); err != nil {
+			return err
+		}
 		// Persist the pause even if Meta times out receiving the acknowledgement.
 		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3,state_version=state_version+1 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
 			return err
@@ -284,6 +295,15 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 				return err
 			}
 			return wtx.Commit()
+		}
+		if human {
+			if err = b.requestStaff(ctx, wtx, chat, m.Guest, sent); err != nil {
+				return err
+			}
+		} else if isResume {
+			if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_handoffs SET closed=$2,revision=revision+1 WHERE chat_key=$1 AND closed IS NULL AND requested<=$2", chat, sent); err != nil {
+				return err
+			}
 		}
 		nextResumed := max(curResumed, resumed)
 		if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4,resumed_at=$5,state_version=state_version+1 WHERE chat_key=$1",

@@ -17,6 +17,8 @@ const (
 
 func (a *app) registerReservations(add func(string, string, http.HandlerFunc), publicEnabled bool) {
 	a.registerReservationPublic(add, publicEnabled, time.Now)
+	add(reservationStaffBase+"/staff-requests", "GET", a.scoped("", staffRequests))
+	add(reservationStaffBase+"/staff-requests", "POST", a.scopedRequest("", staffRequests, true))
 	add(reservationStaffBase+"/whatsapp", "GET", a.reservationStaff(a.whatsappSettings, false))
 	add(reservationStaffBase+"/whatsapp", "PUT", a.reservationStaff(a.whatsappSettings, true))
 	if a.reservationContacts && publicEnabled {

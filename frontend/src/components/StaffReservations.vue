@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import ReservationMenu from './ReservationMenu.vue'
 import WhatsAppSettings from './WhatsAppSettings.vue'
+import WhatsAppRequests from './WhatsAppRequests.vue'
 import { ApiError, request } from '../api'
 import { reservationSlotUTC, reservationTimes } from '../reservation-format'
 import { localDateTime, todayInBuenosAires } from '../format'
@@ -184,6 +185,7 @@ onMounted(load)
     <button v-if="canEdit" type="button" class="secondary" :aria-expanded="whatsapp" @click="whatsapp = !whatsapp">
       {{ whatsapp ? 'Cerrar WhatsApp' : 'WhatsApp' }}
     </button>
+    <WhatsAppRequests v-if="canEdit" :key="path" :path="path" />
     <WhatsAppSettings v-if="canEdit && whatsapp" :path="path" />
     <p v-if="busy" role="status">Cargando…</p>
     <p v-if="notice" role="status">{{ notice }}</p>
