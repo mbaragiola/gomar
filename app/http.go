@@ -21,6 +21,8 @@ import (
 )
 
 type app struct {
+	mailDomain, mailKey string
+	staffNumbers        map[string]bool
 	whatsappDefaults    map[whatsappMenu]whatsappOptions
 	whatsappMenus       map[string]whatsappMenu
 	enableMCPRemote     bool
@@ -320,6 +322,10 @@ func (a *app) composeRoutes(observe func(method, pattern string)) http.Handler {
 	a.registerMCPPOSCatalogProposals(addAPI)
 	a.registerMCPReconciliationDraftProposals(addAPI)
 	a.registerReservations(addAPI, a.publicReservations)
+	addAPI(inboxBase, "GET", a.scoped("read_business_data", a.inboxList))
+	addAPI(inboxBase, "PUT", a.scopedMutation(inboxManage))
+	addAPI(inboxBase, "POST", a.scopedRequest("read_business_data", inboxAction, true))
+	addAPI(inboxBase+"/{file}", "GET", a.protected(a.inboxDownload))
 	a.registerMCPReservationConfirmProposals(addAPI)
 	a.registerMCPReservationTableAddProposals(addAPI)
 	a.registerMCPReservationSlotAddProposals(addAPI)
