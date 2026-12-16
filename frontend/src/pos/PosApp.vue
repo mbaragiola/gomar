@@ -118,6 +118,15 @@ async function appRequest<T = unknown>(path: string, options: RequestInit = {}):
   }
 }
 
+async function checkSession() {
+  const [csrf, me] = await Promise.allSettled([appRequest('/auth/csrf'), appRequest('/auth/me')])
+  // A rejected session must never fall back to the offline shift.
+  for (const result of [me, csrf]) {
+    if (result.status === 'rejected' && !(result.reason instanceof ConnectionUnavailable)) throw result.reason
+  }
+  if (csrf.status === 'rejected' || me.status === 'rejected') throw new ConnectionUnavailable()
+}
+
 function clearView() {
   epoch++
   grant.value = null
@@ -241,9 +250,7 @@ async function refreshScopedCaja(target: WorkspaceLink) {
   verifying.value = true
   let verifiedLease = false
   try {
-    await appRequest('/auth/csrf')
-    if (!live()) return
-    await appRequest('/auth/me')
+    await checkSession()
     if (!live()) return
     const allowed = await appRequest<Entity[]>('/entities')
     if (!live()) return
@@ -338,8 +345,8 @@ async function refresh() {
       await openCached(current, token)
       return
     }
-    await appRequest('/auth/csrf')
-    await appRequest('/auth/me')
+    await checkSession()
+    if (token !== epoch || !navigator.onLine) return
     const authorized = await appRequest<Entity[]>('/entities')
     if (token !== epoch || !navigator.onLine) return
     online.value = true
