@@ -1,0 +1,3 @@
+/ both session requests overlapped before entity discovery
+/pos both session requests overlapped before entity discovery
+/pos?entidad=7&local=42 both session requests overlapped before entity discovery
