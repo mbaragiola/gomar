@@ -48,7 +48,7 @@ func (b *whatsappBot) enqueue(ctx context.Context, m publicwhatsapp.Message) err
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		if b.cfg.TestNumber || b.cfg.ConnectionOffline || !b.cfg.PrivacyNoticeChecked {
+		if b.now().Sub(m.Sent) >= 23*time.Hour || b.cfg.TestNumber || b.cfg.ConnectionOffline || !b.cfg.PrivacyNoticeChecked {
 			return nil
 		}
 		return b.sendReply(ctx, event, m.Guest, "Listo, eliminamos el vínculo de este chat con tus reservas.")

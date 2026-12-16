@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -77,6 +80,8 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 	}
 	id := book("111222333")
 	second := book("111222444")
+	third := book("111222555")
+	bookedAt := now
 	if id == second {
 		t.Fatal("matched by name")
 	}
@@ -136,7 +141,24 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 		t.Fatal("stale review after new inbound")
 	}
 	v = preview()
-	if err = approve(preview().Review, "1"); err != nil {
+	next := publicwhatsapp.Message{ID: "same-second", Guest: "111222333", Sent: now, Text: "otra consulta"}
+	if err = b.enqueue(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	fresh := preview()
+	if fresh.Review == "" || fresh.Review == v.Review {
+		t.Error("distinct message in the same second must change the review")
+	} else if approve(v.Review, "1") == nil {
+		t.Fatal("accepted stale approval")
+	}
+	if err = b.enqueue(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if preview().Review != fresh.Review {
+		t.Fatal("duplicate delivery changed the review")
+	}
+	v = fresh
+	if err = approve(v.Review, "1"); err != nil {
 		t.Fatal(err)
 	}
 	if approve(v.Review, "1") == nil || len(sends) != before+1 || sends[before].To != "111222333" || sends[before].Text.Body != v.Text {
@@ -163,7 +185,36 @@ func TestPostgresWhatsAppBookingNotice(t *testing.T) {
 			t.Fatal(n, err)
 		}
 	}
-	expiry := bookingExpiry(now)
+	id = third
+	now = bookedAt
+	exec("UPDATE reservation_requests SET status='confirmed',table_label='Mesa 1' WHERE id=$1", id)
+	if preview().Review == "" {
+		t.Fatal("missing link before delayed opt-out")
+	}
+	sent := now.Add(time.Minute)
+	now = sent.Add(23*time.Hour + time.Minute)
+	before = len(sends)
+	raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":"111222555","timestamp":"%d","id":%q,"type":"text","text":{"body":%q}}]}}]}]}`, sent.Unix(), "wamid.late", "BAJA")
+	mac := hmac.New(sha256.New, []byte(h.appSecret))
+	mac.Write([]byte(raw))
+	req := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
+	req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if len(sends) != before {
+		t.Fatal("replied to delayed opt-out")
+	}
+	if err = b.enqueue(ctx, publicwhatsapp.Message{ID: "later", Guest: "111222555", Sent: now, Text: "hola"}); err != nil {
+		t.Fatal(err)
+	}
+	if preview().Review != "" {
+		t.Error("greeting enabled approval after delayed opt-out")
+	}
+	count(1)
+	expiry := bookingExpiry(bookedAt.AddDate(0, 0, 1))
 	if err = a.pruneBookingLinks(ctx, expiry.Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}

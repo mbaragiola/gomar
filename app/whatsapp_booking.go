@@ -62,7 +62,7 @@ func (b *whatsappBot) recordGuest(ctx context.Context, tx *sql.Tx, m publicwhats
 		_, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_booking_links WHERE chat=$1", chat)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "UPDATE whatsapp_booking_links SET inbound=greatest(inbound,$2) WHERE chat=$1", chat, m.Sent.Unix())
+	_, err := tx.ExecContext(ctx, "UPDATE whatsapp_booking_links SET inbound=greatest(inbound,$2),revision=revision+1 WHERE chat=$1", chat, m.Sent.Unix())
 	return err
 }
 
@@ -127,15 +127,16 @@ func (a *app) readNotice(r *http.Request, tx *sql.Tx, outlet int64) (bookingNoti
 		return v, nil
 	}
 	var encrypted []byte
+	var revision int64
 	var decision, state string
 	now := b.now()
-	err = tx.QueryRowContext(ctx, `SELECT l.recipient,l.inbound,coalesce(l.decision,''),coalesce(d.state,'unknown')
+	err = tx.QueryRowContext(ctx, `SELECT l.recipient,l.inbound,l.revision,coalesce(l.decision,''),coalesce(d.state,'unknown')
  FROM whatsapp_booking_links l JOIN whatsapp_connection c ON c.binding=l.binding AND c.phase='active'
  JOIN outlets o ON o.record_id=c.outlet JOIN reservation_public_branches p ON p.outlet_id=o.id
  JOIN reservation_venues v ON v.outlet_id=o.id AND v.enabled AND v.slug=p.venue
  LEFT JOIN whatsapp_receipts d ON d.attempt=l.attempt
  WHERE l.reservation=$1 AND o.id=$2 AND l.binding=$3 AND l.expires>$4 AND p.enabled AND p.business_slug=$5 AND p.slug=$6 AND p.venue=$7
- FOR UPDATE OF l`, id, outlet, opts.number.binding, now.Unix(), b.cfg.Business, b.cfg.Branch, b.cfg.Venue).Scan(&encrypted, &v.inbound, &decision, &state)
+ FOR UPDATE OF l`, id, outlet, opts.number.binding, now.Unix(), b.cfg.Business, b.cfg.Branch, b.cfg.Venue).Scan(&encrypted, &v.inbound, &revision, &decision, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, nil
 	}
@@ -161,7 +162,7 @@ func (a *app) readNotice(r *http.Request, tx *sql.Tx, outlet int64) (bookingNoti
 	v.bot = b
 	v.recipient = string(guest)
 	v.attempt = b.digest("booking-notice", id+v.decision)
-	v.Review = hex.EncodeToString(b.digest("booking-review", fmt.Sprintf("%s:%d:%s", id, v.inbound, v.Text)))
+	v.Review = hex.EncodeToString(b.digest("booking-review", fmt.Sprintf("%s:%d:%d:%s", id, v.inbound, revision, v.Text)))
 	v.Status = ""
 	return v, nil
 }

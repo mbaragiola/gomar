@@ -209,7 +209,7 @@ func (h *whatsappWebhook) receive(w http.ResponseWriter, r *http.Request, accept
 			continue
 		}
 		age := b.now().Sub(m.Sent)
-		if age < -time.Minute || age >= 23*time.Hour {
+		if age < -time.Minute || (age >= 23*time.Hour && (b.cfg.StaffOutletUUID != "" || !isOptOut(m))) {
 			continue
 		}
 		// Bound concurrent webhook handlers; DB work runs in short transactions outside HTTP calls.

@@ -5,6 +5,7 @@ CREATE TABLE whatsapp_booking_links (
     chat bytea NOT NULL,
     recipient bytea NOT NULL,
     inbound bigint NOT NULL,
+    revision bigint NOT NULL DEFAULT 0,
     expires bigint NOT NULL,
     decision text CHECK (decision IN ('confirmed','cancelled')),
     attempt bytea
