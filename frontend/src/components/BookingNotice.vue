@@ -30,7 +30,7 @@ async function review(token?: string) {
     <template v-if="preview">
       <p>{{ preview.text }}</p>
       <p v-if="preview.status" role="status">{{ preview.status }}</p>
-      <button v-else-if="preview.review" type="button" :disabled="busy" @click="review(preview.review)">Aprobar y enviar por WhatsApp</button>
+      <button v-else-if="preview.review" type="button" :disabled="busy" @click="review(preview?.review)">Aprobar y enviar por WhatsApp</button>
     </template>
   </div>
 </template>
