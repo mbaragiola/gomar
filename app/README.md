@@ -9,6 +9,7 @@ delivery inbox are disabled unless enabled explicitly. The delivery adapters
 in this repository are offline previews; there is no live intake by default.
 
 See [WhatsApp Business reservations](WHATSAPP.md) for guest requests and staff handoff.
+See [staff file intake](STAFF-INBOX.md) for forwarded email and staff WhatsApp.
 
 ## Build and test
 
@@ -323,3 +324,15 @@ image. It does not accept PDFs.
 In **Cuentas a pagar**, the private receipt picker for an existing payment
 record accepts one PNG or JPEG, up to 10 MiB and 40 megapixels. It does not
 accept PDFs. Receipts stay in the app and are not available through MCP.
+
+### Accounting history pages
+
+The native documents, payables and payments lists return up to 50 rows.
+Use `limit` from 1 through 50 and a nonnegative `offset` to request another
+page with the same filters. Each response remains an array. Refresh from
+the first page after a change to the data. Printed reference and draft
+queue searches keep their existing cursors.
+
+MCP clients use `gomar_list_documents`, `gomar_list_payables` and
+`gomar_list_recorded_payments` with the same business and outlet on every
+request. Pass the previous `next_id` as `after_id` until there is no next ID.
