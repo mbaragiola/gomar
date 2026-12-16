@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/mbaragiola/gomar/app/internal/publicwhatsapp"
 	"strings"
@@ -74,4 +75,37 @@ func TestWhatsAppChoiceList(t *testing.T) {
 		t.Fatal(messages)
 	}
 	t.Log("Eight destinations, human help, day choices and twelve numbered times with a second page.")
+}
+
+func TestWhatsAppInvalidDayRetry(t *testing.T) {
+	b := whatsappBot{}
+	now := time.Now()
+	state := ""
+	step := func(input, event string) string {
+		t.Helper()
+		reply, next, err := b.offeredStep(t.Context(), reservationConciergeCatalog{}, publishedReservationBranch{Revision: "one"}, input, state, event, now, whatsappOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state = next
+		return reply + staffHint
+	}
+	step("1", "day")
+	list := b.choiceList("retry", step("31/02", "retry"))
+	if list == nil || !strings.Contains(list.Body.Text, "Revisá la fecha.") {
+		t.Fatal("missing retry")
+	}
+	rows := list.Action.Sections[0].Rows
+	if len(rows) != 4 || rows[0].Title != "1 · Hoy" || rows[1].Title != "2 · Mañana" || rows[2].Title != "3 · Otra fecha" || rows[3].ID != b.choiceID("retry", "0") {
+		t.Fatal(rows)
+	}
+	follow := step(rows[1].ID, "tomorrow")
+	if follow != sizePrompt+staffHint {
+		t.Fatal(follow)
+	}
+	data, err := json.Marshal([]any{list, rows[1], follow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Local picker fixture %s", data)
 }

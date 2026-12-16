@@ -104,7 +104,7 @@ func (b *whatsappBot) choiceList(event, body string) *publicwhatsapp.List {
 		if !ok || err != nil || n < 1 || n > 12 || len([]rune(line)) > 72 {
 			continue
 		}
-		if !menu && !strings.HasPrefix(body, dayPrompt) && !strings.Contains(title, ":") {
+		if !menu && !strings.Contains(body, dayPrompt) && !strings.Contains(title, ":") {
 			continue
 		}
 		add(action, line)
