@@ -725,6 +725,14 @@ returns no customer contact. No provider, ingestion, polling or
 operation changing orders is added.
 
 
+## Browser navigation and announcements
+
+Skip links move keyboard focus in the browser. The browser also sets page
+titles and announces changes to assistive technology. These steps require a
+local document and do not give an MCP caller another way to act. Existing
+workflow permissions and handoffs still apply, including the managed
+employee handoff above. Announcements never include temporary passwords.
+
 ## Scoped sales export
 
 `gomar_open_sales_export` returns only a same-origin page path for the
