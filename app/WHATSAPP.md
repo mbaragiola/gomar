@@ -146,7 +146,8 @@ database connection before provider calls.
 The queue encrypts each message with a key derived from the number's
 ChatKey. Keep this key stable while work remains. Each job expires after
 30 minutes or at the end of the 23-hour reply window, whichever comes
-first. A minute sweep removes expired ciphertext. A stopped worker's
+first. The minute sweep removes expired ciphertext and keeps the keyed
+event ID in the 24-hour replay ledger. A stopped worker's
 lease expires after 45 seconds. The delivery record blocks a second send
 after an ambiguous dispatch.
 
