@@ -92,4 +92,31 @@ func TestPostgresWhatsAppReceipts(t *testing.T) {
 	if err = db.QueryRow("SELECT (SELECT count(*) FROM whatsapp_chats)+(SELECT count(*) FROM reservation_requests)").Scan(&count); err != nil || count != 0 || sends != 1 {
 		t.Fatal(count, sends, err)
 	}
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{{400, "failed"}, {503, "unknown"}, {200, "unknown"}} {
+		event = b.digest("event", fmt.Sprintf("response-%d", tc.status))
+		sends = 0
+		b.client.Transport = whatsappTransport(func(*http.Request) (*http.Response, error) {
+			sends++
+			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(`{"error":{"code":100}}`))}, nil
+		})
+		if b.sendReply(ctx, event, "123", "fixture") == nil {
+			t.Fatal("expected send error")
+		}
+		check(tc.want)
+		if err = b.sendReply(ctx, event, "123", "fixture"); err != nil || sends != 1 {
+			t.Fatal("repeated dispatch", sends, err)
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	summary, err := deliverySummary(ctx, tx, 1)
+	if err != nil || summary.Failed != 1 || summary.Unknown != 2 || summary.Read != 1 {
+		t.Fatal(summary, err)
+	}
 }

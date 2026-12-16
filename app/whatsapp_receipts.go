@@ -31,6 +31,11 @@ func (b *whatsappBot) sendReply(ctx context.Context, event []byte, to, text stri
 		return nil
 	}
 	id, err := b.sendMessage(ctx, to, text, hex.EncodeToString(event))
+	if err == errWhatsAppRejected {
+		if _, updateErr := b.db.ExecContext(ctx, "UPDATE whatsapp_receipts SET state='failed' WHERE attempt=$1 AND state='unknown'", event); updateErr != nil {
+			return updateErr
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ const menuFile = ref<File | null>(null)
 const menuInputKey = ref(0)
 const menuIntent = ref<'write' | 'remove' | null>(null)
 
-defineExpose({ pending: computed(() => busy.value || !!menuFile.value || !!menuIntent.value) })
+defineExpose({ available: computed(() => menu.value?.disponible), pending: computed(() => busy.value || !!menuFile.value || !!menuIntent.value) })
 const preview = ref('')
 watch(menuFile, (file, _, onCleanup) => {
   preview.value = file ? URL.createObjectURL(file.slice(0, file.size, 'application/pdf')) : ''

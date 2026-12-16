@@ -15,14 +15,14 @@ import (
 )
 
 type whatsappOptions struct {
-	number   connectionNumber
-	pricing  aiPrices
-	facts    ziggyFacts
-	ziggy    bool
-	Revision int64             `json:"revision"`
-	MenuURL  string            `json:"menu_url"`
-	SharePDF bool              `json:"share_pdf"`
-	Contacts []whatsappContact `json:"contacts"`
+	number    connectionNumber
+	pricing   aiPrices
+	facts     ziggyFacts
+	ai, ziggy bool
+	Revision  int64             `json:"revision"`
+	MenuURL   string            `json:"menu_url"`
+	SharePDF  bool              `json:"share_pdf"`
+	Contacts  []whatsappContact `json:"contacts"`
 }
 
 var menuDomain = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
@@ -84,10 +84,10 @@ func (a *app) whatsappOptionsFor(r *http.Request, tx *sql.Tx, outlet int64) (wha
 	}
 	defaults, configured := a.whatsappDefaults[scope]
 	o, err := loadWhatsAppOptions(r.Context(), tx, outlet, defaults)
-	o.ziggy = defaults.ziggy
 	o.pricing = defaults.pricing
 	o.number = defaults.number
 	o.facts = defaults.facts
+	o.ai, o.ziggy = defaults.ai, defaults.ziggy
 	return o, configured, err
 }
 
@@ -135,7 +135,11 @@ func (a *app) whatsappSettings(r *http.Request, tx *sql.Tx, outlet int64, body [
 	if err != nil {
 		return 0, nil, err
 	}
-	return 200, map[string]any{"delivery": delivery, "options": o, "configured": configured, "ziggy": o.ziggy}, nil
+	greeting, first := whatsappGreeting(o.ai, o.ziggy)
+	return 200, map[string]any{
+		"delivery": delivery, "options": o, "configured": configured, "ziggy": o.ziggy,
+		"greeting": greeting, "first_contact": first, "staff_hint": staffHint,
+	}, nil
 }
 
 func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error) {
@@ -154,6 +158,7 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
+	_, first := whatsappGreeting(o.ai, o.ziggy)
 	var waiting int
 	if err = tx.QueryRowContext(r.Context(), `SELECT count(*) FROM whatsapp_handoffs h JOIN outlets o ON o.record_id=h.outlet WHERE o.id=$1 AND h.closed IS NULL AND h.answered IS NULL AND requested>$2`, outlet, time.Now().Add(-24*time.Hour).Unix()).Scan(&waiting); err != nil {
 		return nil, err
@@ -170,5 +175,5 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
-	return mcpclient.WhatsAppSettings{Connection: conn.Connection, Budget: budget, AnswersRevision: review.Revision, DietaryReview: review.Changed, Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	return mcpclient.WhatsAppSettings{FirstContact: first, Connection: conn.Connection, Budget: budget, AnswersRevision: review.Revision, DietaryReview: review.Changed, Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }

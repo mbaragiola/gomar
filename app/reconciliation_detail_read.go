@@ -165,54 +165,66 @@ func readReconciliationCandidatePage(tx *sql.Tx, r *http.Request, id, size, offs
 	if result.Total <= offset {
 		return result, nil
 	}
-	rows, err := tx.Query("SELECT ordinal,payload FROM reconciliation_detail_groups WHERE run_id=$1 ORDER BY ordinal LIMIT $2 OFFSET $3", id, size, offset)
+	// Page the groups first. Rank members separately on each side so an
+	// empty member page still reports both totals. Keep decisions separate
+	// from members to avoid multiplying rows in ambiguous groups.
+	rows, err := tx.Query(`SELECT g.ordinal,g.payload,m.payment_count,m.cash_count,m.payments,m.cash,
+		(SELECT coalesce(json_agg(json_build_object(
+			'payment_row_id',d.payment_row_id,'cash_flow_row_id',d.cash_flow_row_id,
+			'decision',d.decision,'discrepancy_acknowledged',d.acknowledged)
+			ORDER BY d.payment_row_id,d.id),'[]')
+		 FROM reconciliation_review_decisions d WHERE d.run_id=$1 AND d.group_ordinal=g.ordinal)
+	FROM (SELECT ordinal,payload FROM reconciliation_detail_groups
+		WHERE run_id=$1 ORDER BY ordinal LIMIT $2 OFFSET $3) g
+	CROSS JOIN LATERAL (
+		SELECT count(*) FILTER (WHERE side='payments') AS payment_count,
+			count(*) FILTER (WHERE side='cash_flow') AS cash_count,
+			coalesce(json_agg(payload::json ORDER BY pos) FILTER (
+				WHERE side='payments' AND pos>$4 AND pos-$4<=$6),'[]') AS payments,
+			coalesce(json_agg(payload::json ORDER BY pos) FILTER (
+				WHERE side='cash_flow' AND pos>$5 AND pos-$5<=$6),'[]') AS cash
+		FROM (
+			SELECT s.side,p.payload,row_number() OVER (
+				PARTITION BY s.side ORDER BY r.ordinal,p.source_id,p.record_number) AS pos
+			FROM reconciliation_detail_members r
+			JOIN reconciliation_detail_rows p ON p.run_id=r.run_id AND p.id=r.row_id
+			JOIN reconciliation_read_sources s ON s.run_id=p.run_id AND s.id=p.source_id
+			WHERE r.run_id=$1 AND r.group_ordinal=g.ordinal
+		) ranked
+	) m ORDER BY g.ordinal`, id, size, offset,
+		reconciliationOffset(paymentPage, memberSize), reconciliationOffset(cashPage, memberSize), memberSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var candidate reconciliationCandidateRead
-		var ordinal int64
-		var payload []byte
-		if err := rows.Scan(&ordinal, &payload); err != nil {
+		var ordinal, paymentCount, cashCount int64
+		var payload, payments, cash, decisions []byte
+		if err := rows.Scan(&ordinal, &payload, &paymentCount, &cashCount,
+			&payments, &cash, &decisions); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(payload, &candidate); err != nil {
 			return nil, err
 		}
-		candidate.ID = ordinal
+		candidate.ID, candidate.PaymentCount, candidate.CashFlowCount = ordinal, paymentCount, cashCount
+		if err := json.Unmarshal(payments, &candidate.Payments); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(cash, &candidate.CashFlow); err != nil {
+			return nil, err
+		}
+		var reviewed []json.RawMessage
+		if err := json.Unmarshal(decisions, &reviewed); err != nil {
+			return nil, err
+		}
 		if candidate.Decisions == nil {
-			candidate.Decisions = []json.RawMessage{}
+			candidate.Decisions = reviewed
+		} else {
+			candidate.Decisions = append(candidate.Decisions, reviewed...)
 		}
 		result.Items = append(result.Items, candidate)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	const from = `FROM reconciliation_detail_members g
-		JOIN reconciliation_detail_rows p ON p.run_id=g.run_id AND p.id=g.row_id
-		JOIN reconciliation_read_sources s ON s.run_id=p.run_id AND s.id=p.source_id
-		WHERE g.run_id=$1 AND g.group_ordinal=$2 AND s.side=$3`
-	for i := range result.Items {
-		candidate := &result.Items[i]
-		payments, err := readReconciliationPage(tx, from, "g.ordinal,p.source_id,p.record_number", []any{id, candidate.ID, "payments"}, memberSize, reconciliationOffset(paymentPage, memberSize))
-		if err != nil {
-			return nil, err
-		}
-		cash, err := readReconciliationPage(tx, from, "g.ordinal,p.source_id,p.record_number", []any{id, candidate.ID, "cash_flow"}, memberSize, reconciliationOffset(cashPage, memberSize))
-		if err != nil {
-			return nil, err
-		}
-		candidate.Payments, candidate.PaymentCount = payments.Items, payments.Total
-		candidate.CashFlow, candidate.CashFlowCount = cash.Items, cash.Total
-		decisions, err := readReconciliationDecisions(tx, id, candidate.ID)
-		if err != nil {
-			return nil, err
-		}
-		candidate.Decisions = append(candidate.Decisions, decisions...)
-	}
-	return result, nil
+	return result, rows.Err()
 }

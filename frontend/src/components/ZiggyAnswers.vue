@@ -51,7 +51,7 @@ async function sync(publish = false) {
       <p v-if="current.revision">Versión {{ current.revision }} · Revisó {{ current.author }} el {{ new Date(current.reviewed * 1000).toLocaleString('es-AR') }}</p>
       <p v-else>Perfil inicial del servicio · Sin revisión del local</p>
       <p v-if="!current.configured">Ziggy está desactivado. Publicar no lo activa.</p>
-      <p v-if="current.changed" role="alert">Cambió la carta. Hasta que revises y publiques, el equipo responde las consultas sobre el menú.</p>
+      <p v-if="current.changed" role="alert">{{ current.revision ? "Cambió la carta." : "Falta revisar la carta." }} Hasta que revises y publiques, el equipo responde las consultas sobre el menú.</p>
       <p>Si cambiaste la carta, volvé a cargar. Revisá cada dato con la carta vigente. Solo Reservas confirma la disponibilidad.</p>
       <fieldset :disabled="busy">
         <legend>{{ review ? 'Confirmá cada respuesta antes de publicar' : 'Borrador privado en este dispositivo' }}</legend>

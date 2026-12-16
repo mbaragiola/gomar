@@ -229,6 +229,8 @@ func (b *whatsappBot) digest(kind, id string) []byte {
 	return h.Sum(nil)
 }
 
+var errWhatsAppRejected = errors.New("WhatsApp rejected reply")
+
 func (b *whatsappBot) sendMessage(ctx context.Context, to, text, callback string) (string, error) {
 	payload, err := json.Marshal(publicwhatsapp.Draft{Callback: callback, MessagingProduct: "whatsapp", To: to, Type: "text", Text: &publicwhatsapp.DraftText{Body: text}})
 	if err != nil {
@@ -245,6 +247,9 @@ func (b *whatsappBot) sendMessage(ctx context.Context, to, text, callback string
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout {
+		return "", errWhatsAppRejected
+	}
 	var result struct{ Messages []struct{ ID string } }
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&result) != nil || len(result.Messages) != 1 || result.Messages[0].ID == "" {
 		return "", errors.New("WhatsApp did not accept reply")
@@ -260,7 +265,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 	for _, bot := range h.numbers {
 		c := bot.cfg
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{ai: bot.openAIKey != "", number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		if bot.ziggy != nil {
 			opts := a.whatsappDefaults[scope]
 			opts.facts = bot.ziggy.facts
