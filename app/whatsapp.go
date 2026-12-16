@@ -49,6 +49,7 @@ type whatsappBot struct {
 	db          *sql.DB
 	key         [32]byte
 	now         func() time.Time
+	eventLease  time.Duration
 	client      *http.Client
 	chatLocksMu sync.Mutex
 	chatLocks   map[string]*chatLockEntry

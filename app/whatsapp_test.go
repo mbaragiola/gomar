@@ -801,3 +801,200 @@ func TestPostgresWhatsAppCrossInstanceStaffHandoffNotOverwritten(t *testing.T) {
 		t.Fatalf("stale automated reply overwrote staff handoff: human=%t selection=%q", human, selection)
 	}
 }
+
+func TestPostgresWhatsAppCrossInstanceSameSecondResumeDoesNotOverwriteStaffHandoff(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seedPublishedReservationScope(t, ctx, db)
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_public_businesses VALUES ('fixture-bakery',1,'Bakery');
+		INSERT INTO reservation_public_branches VALUES ('fixture-bakery','centro',1,1,'fiction-bakery-north',1,true)`); err != nil {
+		t.Fatal(err)
+	}
+	path := whatsappFixture(t, true)
+	instA, err := newWhatsApp(db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instB, err := newWhatsApp(db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameSecond := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
+
+	metaEntered := make(chan struct{}, 1)
+	metaRelease := make(chan struct{})
+	instA.numbers["202"].now = func() time.Time { return sameSecond }
+	instA.numbers["202"].client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		metaEntered <- struct{}{}
+		<-metaRelease
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.ok"}]}`))}, nil
+	})
+	instB.numbers["202"].now = func() time.Time { return sameSecond }
+	instB.numbers["202"].client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.ok"}]}`))}, nil
+	})
+
+	postTo := func(inst *whatsappWebhook, raw string) int {
+		mac := hmac.New(sha256.New, []byte(inst.appSecret))
+		mac.Write([]byte(raw))
+		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
+		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		inst.ServeHTTP(w, r)
+		return w.Code
+	}
+
+	// Guest sends "bot" (resume) and staff echoes in the exact same Unix second.
+	resumeRaw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":"111222666","timestamp":"%d","id":"wamid.resume-same-sec","type":"text","text":{"body":"bot"}}]}}]}]}`, sameSecond.Unix())
+	staffRaw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"smb_message_echoes","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"message_echoes":[{"to":"111222666","timestamp":"%d","id":"wamid.staff-same-sec","type":"text","text":{"body":"Te atiendo yo"}}]}}]}]}`, sameSecond.Unix())
+
+	var codeA int
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); codeA = postTo(instA, resumeRaw) }()
+
+	<-metaEntered
+	if inUse := db.Stats().InUse; inUse != 0 {
+		close(metaRelease)
+		wg.Wait()
+		t.Fatalf("expected 0 DB connections in use during Meta HTTP, got %d", inUse)
+	}
+	if codeB := postTo(instB, staffRaw); codeB != 200 {
+		close(metaRelease)
+		wg.Wait()
+		t.Fatalf("same-second staff echo on instB failed: %d", codeB)
+	}
+	close(metaRelease)
+	wg.Wait()
+	if codeA != 200 {
+		t.Fatalf("resume on instA failed: %d", codeA)
+	}
+
+	chatKey := instA.numbers["202"].digest("chat", "111222666")
+	var human bool
+	var selection string
+	if err := db.QueryRowContext(ctx, "SELECT human, selection FROM whatsapp_chats WHERE chat_key=$1", chatKey).Scan(&human, &selection); err != nil {
+		t.Fatal(err)
+	}
+	if !human || selection != "" {
+		t.Fatalf("same-second resume overwrote concurrent staff handoff: human=%t selection=%q", human, selection)
+	}
+	t.Logf("same-second resume vs staff handoff: human=%t selection=%q", human, selection)
+}
+
+func TestPostgresWhatsAppCrashRecoveryReclaimsExpiredProcessingEvent(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seedPublishedReservationScope(t, ctx, db)
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_public_businesses VALUES ('fixture-bakery',1,'Bakery');
+		INSERT INTO reservation_public_branches VALUES ('fixture-bakery','centro',1,1,'fiction-bakery-north',1,true)`); err != nil {
+		t.Fatal(err)
+	}
+	path := whatsappFixture(t, true)
+	instA, err := newWhatsApp(db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instB, err := newWhatsApp(db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	baseTime := time.Date(2030, 11, 19, 12, 0, 0, 0, time.UTC)
+	var clockB atomic.Int64
+	clockB.Store(baseTime.Unix())
+
+	var sendsA, sendsB atomic.Int32
+	instA.numbers["202"].now = func() time.Time { return baseTime }
+	instA.numbers["202"].eventLease = 5 * time.Second
+	instA.numbers["202"].client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		if inUse := db.Stats().InUse; inUse != 0 {
+			t.Errorf("expected 0 DB connections in use during instA Meta call, got %d", inUse)
+		}
+		// Simulate abrupt worker crash before Meta receives the request (no releaseEventClaim).
+		panic("simulated worker crash before Meta send")
+	})
+
+	instB.numbers["202"].now = func() time.Time { return time.Unix(clockB.Load(), 0).UTC() }
+	instB.numbers["202"].eventLease = 5 * time.Second
+	instB.numbers["202"].client.Transport = whatsappTransport(func(r *http.Request) (*http.Response, error) {
+		if inUse := db.Stats().InUse; inUse != 0 {
+			t.Errorf("expected 0 DB connections in use during instB retry Meta call, got %d", inUse)
+		}
+		sendsB.Add(1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[{"id":"wamid.recovered"}]}`))}, nil
+	})
+
+	postTo := func(inst *whatsappWebhook, raw string) int {
+		mac := hmac.New(sha256.New, []byte(inst.appSecret))
+		mac.Write([]byte(raw))
+		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw)).WithContext(ctx)
+		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		inst.ServeHTTP(w, r)
+		return w.Code
+	}
+
+	raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"202"},"messages":[{"from":"111222777","timestamp":"%d","id":"wamid.crash-1","type":"text","text":{"body":"hola"}}]}}]}]}`, baseTime.Unix())
+
+	// Worker A commits the 'processing' lease and crashes before sending.
+	crashed := false
+	func() {
+		defer func() {
+			if recover() != nil {
+				crashed = true
+			}
+		}()
+		_ = postTo(instA, raw)
+	}()
+	if !crashed || sendsA.Load() != 0 {
+		t.Fatalf("expected simulated crash without send: crashed=%t sendsA=%d", crashed, sendsA.Load())
+	}
+
+	eventKey := instA.numbers["202"].digest("event", "wamid.crash-1")
+	var state string
+	if err := db.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", eventKey).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "processing" {
+		t.Fatalf("expected interrupted event state='processing', got %q", state)
+	}
+
+	// Retry before lease expiry is suppressed to avoid racing a live worker.
+	clockB.Store(baseTime.Add(2 * time.Second).Unix())
+	if code := postTo(instB, raw); code != 200 {
+		t.Fatalf("in-lease retry returned %d", code)
+	}
+	if sendsB.Load() != 0 {
+		t.Fatalf("expected 0 sends before lease expiry, got %d", sendsB.Load())
+	}
+
+	// Retry after lease expiry reclaims the 'processing' event and delivers once.
+	clockB.Store(baseTime.Add(6 * time.Second).Unix())
+	if code := postTo(instB, raw); code != 200 {
+		t.Fatalf("post-lease retry returned %d", code)
+	}
+	if sendsB.Load() != 1 {
+		t.Fatalf("expected 1 send after lease recovery, got %d", sendsB.Load())
+	}
+	if err := db.QueryRowContext(ctx, "SELECT state FROM whatsapp_events WHERE event_key=$1", eventKey).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "completed" {
+		t.Fatalf("expected recovered event state='completed', got %q", state)
+	}
+
+	// Subsequent retry after completion does not re-send.
+	clockB.Store(baseTime.Add(20 * time.Second).Unix())
+	if code := postTo(instB, raw); code != 200 {
+		t.Fatalf("post-completion duplicate returned %d", code)
+	}
+	if sendsB.Load() != 1 {
+		t.Fatalf("expected completed event not to re-send, got %d", sendsB.Load())
+	}
+	t.Logf("crash recovery: pre_lease_sends=0 recovered_sends=1 final_state=%s post_complete_sends=1", state)
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -24,17 +25,45 @@ const welcome = "¡Hola! Soy el asistente de reservas. Respondé con un número.
 const dayPrompt = "¿Para cuándo?\n1 · Hoy\n2 · Mañana\n3 · Otra fecha"
 const sizePrompt = "¿Cuántas personas son? Escribí un número del 1 al 12."
 
-func (b *whatsappBot) releaseEventClaim(event []byte) {
+const defaultWhatsAppEventLease = 30 * time.Second
+
+func (b *whatsappBot) eventLeaseTTL() time.Duration {
+	if b.eventLease > 0 {
+		return b.eventLease
+	}
+	return defaultWhatsAppEventLease
+}
+
+func newWhatsAppClaimToken() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
+
+func (b *whatsappBot) releaseEventClaim(event []byte, claimToken string) {
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, _ = b.db.ExecContext(cleanupCtx, "DELETE FROM whatsapp_events WHERE event_key=$1", event)
+	_, _ = b.db.ExecContext(cleanupCtx, "DELETE FROM whatsapp_events WHERE event_key=$1 AND state='processing' AND claim_token=$2", event, claimToken)
+}
+
+func (b *whatsappBot) completeEventClaim(ctx context.Context, event []byte, claimToken string) error {
+	_, err := b.db.ExecContext(ctx, "UPDATE whatsapp_events SET state='completed', claim_token='', lease_until=0 WHERE event_key=$1 AND claim_token=$2", event, claimToken)
+	return err
 }
 
 func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) error {
 	now := b.now()
+	nowUnix := now.Unix()
 	cutoff := now.Add(-24 * time.Hour).Unix()
+	leaseUntil := now.Add(b.eventLeaseTTL()).Unix()
 	sent := m.Sent.Unix()
 	chat, event := b.digest("chat", m.Guest), b.digest("event", m.ID)
+	claimToken, err := newWhatsAppClaimToken()
+	if err != nil {
+		return err
+	}
 	unlock := b.lockChat(hex.EncodeToString(chat))
 	defer unlock()
 
@@ -42,8 +71,8 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	handoff := text == "0" || askPerson.MatchString(text) || askStaff.MatchString(text) || strings.EqualFold(text, "persona")
 	isResume := strings.EqualFold(text, "bot")
 
-	// Phase 1: Atomically claim event_key across all instances in PostgreSQL, prune expired rows,
-	// and read (or fast-path commit) whatsapp_chats before any external HTTP call.
+	// Phase 1: Atomically claim event_key across all instances with a recoverable processing lease,
+	// prune expired rows, and read (or fast-path commit) whatsapp_chats before any external HTTP call.
 	tx, err := b.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -55,7 +84,15 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	if _, err = tx.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE last_message<$1", cutoff); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO whatsapp_events(event_key,sent_at) VALUES($1,$2) ON CONFLICT DO NOTHING", event, sent)
+	result, err := tx.ExecContext(ctx, `INSERT INTO whatsapp_events(event_key,sent_at,state,claim_token,lease_until)
+		VALUES($1,$2,'processing',$3,$4)
+		ON CONFLICT (event_key) DO UPDATE
+			SET sent_at = EXCLUDED.sent_at,
+				state = 'processing',
+				claim_token = EXCLUDED.claim_token,
+				lease_until = EXCLUDED.lease_until
+		WHERE whatsapp_events.state = 'processing' AND whatsapp_events.lease_until <= $5`,
+		event, sent, claimToken, leaseUntil, nowUnix)
 	if err != nil {
 		return err
 	}
@@ -66,31 +103,47 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		return err
 	}
 	var human bool
-	var last, resumed int64
+	var last, resumed, initVersion int64
 	var selection string
-	if err = tx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).
-		Scan(&human, &last, &resumed, &selection); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection,state_version FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).
+		Scan(&human, &last, &resumed, &selection, &initVersion); err != nil {
+		return err
+	}
+	markCompletedInTx := func() error {
+		_, err := tx.ExecContext(ctx, "UPDATE whatsapp_events SET state='completed', claim_token='', lease_until=0 WHERE event_key=$1 AND claim_token=$2", event, claimToken)
 		return err
 	}
 
 	var reply string
 	switch {
 	case sent < resumed || (sent < last && !m.Staff && !handoff):
+		if err = markCompletedInTx(); err != nil {
+			return err
+		}
 		return tx.Commit()
 	case m.Staff:
-		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3,state_version=state_version+1 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
+			return err
+		}
+		if err = markCompletedInTx(); err != nil {
 			return err
 		}
 		return tx.Commit()
 	case human && !isResume:
 		// Staff already receive this thread. Never parse a booking in human mode.
-		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET last_message=$2 WHERE chat_key=$1", chat, max(last, sent)); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET last_message=$2,state_version=state_version+1 WHERE chat_key=$1", chat, max(last, sent)); err != nil {
+			return err
+		}
+		if err = markCompletedInTx(); err != nil {
 			return err
 		}
 		return tx.Commit()
 	case handoff:
 		// Persist the pause even if Meta times out receiving the acknowledgement.
-		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=true,last_message=$2,selection='',resumed_at=$3,state_version=state_version+1 WHERE chat_key=$1", chat, max(last, sent), resumed); err != nil {
+			return err
+		}
+		if err = markCompletedInTx(); err != nil {
 			return err
 		}
 		if err = tx.Commit(); err != nil {
@@ -98,7 +151,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		return b.send(ctx, m.Guest, "Dejo la conversación en manos del equipo. Escribí tu consulta acá mismo. Para volver al asistente, escribí bot.")
 	}
-	// Automated flow: commit the DB-level event claim now and release the DB connection
+	// Automated flow: commit the recoverable 'processing' event lease and release the DB connection
 	// before running OpenAI/Ziggy/reservation lookups and Meta delivery.
 	if err = tx.Commit(); err != nil {
 		return err
@@ -117,7 +170,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	}
 	reply, selection, err = b.reservationReply(ctx, text, selection, hex.EncodeToString(event), now)
 	if err != nil {
-		b.releaseEventClaim(event)
+		b.releaseEventClaim(event, claimToken)
 		return err
 	}
 	requestedMenu := selection == "menu"
@@ -139,7 +192,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		var link string
 		err = b.db.QueryRowContext(ctx, `SELECT coalesce(nullif(w.menu_url,''),CASE WHEN length(m.body) BETWEEN 16 AND 4194304 THEN $5::text ELSE '' END)`+whatsappMenuFrom, c.Business, c.Branch, c.Venue, c.ShareMenuPDF, b.menuURL).Scan(&link)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			b.releaseEventClaim(event)
+			b.releaseEventClaim(event, claimToken)
 			return err
 		}
 		if link != "" && requestedMenu {
@@ -156,13 +209,16 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		defer wtx.Rollback()
 		var curHuman bool
-		var curLast, curResumed int64
+		var curLast, curResumed, curVersion int64
 		var curSelection string
-		err = wtx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).
-			Scan(&curHuman, &curLast, &curResumed, &curSelection)
+		err = wtx.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,selection,state_version FROM whatsapp_chats WHERE chat_key=$1 FOR UPDATE", chat).
+			Scan(&curHuman, &curLast, &curResumed, &curSelection, &curVersion)
 		if errors.Is(err, sql.ErrNoRows) {
-			if _, err = wtx.ExecContext(ctx, `INSERT INTO whatsapp_chats(chat_key,human,last_message,selection,resumed_at) VALUES($1,$2,$3,$4,$5)`,
+			if _, err = wtx.ExecContext(ctx, `INSERT INTO whatsapp_chats(chat_key,human,last_message,selection,resumed_at,state_version) VALUES($1,$2,$3,$4,$5,1)`,
 				chat, human, max(last, sent), selection, resumed); err != nil {
+				return err
+			}
+			if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_events SET state='completed', claim_token='', lease_until=0 WHERE event_key=$1 AND claim_token=$2", event, claimToken); err != nil {
 				return err
 			}
 			return wtx.Commit()
@@ -170,13 +226,20 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		if err != nil {
 			return err
 		}
-		// Never let a stale automated reply overwrite a concurrent staff handoff or newer message.
-		if !human && ((curHuman && !isResume) || sent < curResumed || sent < curLast) {
+		// Never let a stale automated reply or resume overwrite any concurrent chat transition
+		// (including same-second staff handoffs).
+		if curVersion != initVersion || (!human && ((curHuman && !isResume) || sent < curResumed || sent < curLast)) {
+			if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_events SET state='completed', claim_token='', lease_until=0 WHERE event_key=$1 AND claim_token=$2", event, claimToken); err != nil {
+				return err
+			}
 			return wtx.Commit()
 		}
 		nextResumed := max(curResumed, resumed)
-		if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4,resumed_at=$5 WHERE chat_key=$1",
+		if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_chats SET human=$2,last_message=$3,selection=$4,resumed_at=$5,state_version=state_version+1 WHERE chat_key=$1",
 			chat, human, max(curLast, sent), selection, nextResumed); err != nil {
+			return err
+		}
+		if _, err = wtx.ExecContext(ctx, "UPDATE whatsapp_events SET state='completed', claim_token='', lease_until=0 WHERE event_key=$1 AND claim_token=$2", event, claimToken); err != nil {
 			return err
 		}
 		return wtx.Commit()
@@ -186,7 +249,7 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 	if human {
 		// Ziggy/model escalated to human: persist pause before calling Meta.
 		if err := commitChatState(); err != nil {
-			b.releaseEventClaim(event)
+			b.releaseEventClaim(event, claimToken)
 			return err
 		}
 		if reply != "" {
@@ -194,21 +257,21 @@ func (b *whatsappBot) process(ctx context.Context, m publicwhatsapp.Message) err
 		}
 		return nil
 	}
-	// Pre-send cross-instance guard: skip sending if another instance already paused or superseded this chat.
+	// Pre-send cross-instance guard: skip sending if another instance already transitioned this chat.
 	var curHuman bool
-	var curLast, curResumed int64
-	if err := b.db.QueryRowContext(ctx, "SELECT human,last_message,resumed_at FROM whatsapp_chats WHERE chat_key=$1", chat).
-		Scan(&curHuman, &curLast, &curResumed); err == nil {
-		if (curHuman && !isResume) || sent < curResumed || sent < curLast {
-			return nil
+	var curLast, curResumed, curVersion int64
+	if err := b.db.QueryRowContext(ctx, "SELECT human,last_message,resumed_at,state_version FROM whatsapp_chats WHERE chat_key=$1", chat).
+		Scan(&curHuman, &curLast, &curResumed, &curVersion); err == nil {
+		if curVersion != initVersion || (curHuman && !isResume) || sent < curResumed || sent < curLast {
+			return b.completeEventClaim(ctx, event, claimToken)
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		b.releaseEventClaim(event)
+		b.releaseEventClaim(event, claimToken)
 		return err
 	}
 	if reply != "" {
 		if err = b.send(ctx, m.Guest, reply); err != nil {
-			b.releaseEventClaim(event)
+			b.releaseEventClaim(event, claimToken)
 			return err
 		}
 	}
