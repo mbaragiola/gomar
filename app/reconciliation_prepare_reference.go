@@ -230,23 +230,35 @@ func readPrepareRows(tx *sql.Tx, run reconciliationReadRun) ([]reconciliationRef
 	return data, categories, nil
 }
 
+type reconciliationPrepareGroupBatch struct {
+	ordinals []int64
+	payloads []string
+}
+
+type reconciliationPrepareMemberBatch struct {
+	groupOrdinals []int64
+	rowIDs        []int64
+	ordinals      []int64
+}
+
 type reconciliationPrepareMemberRow struct {
 	groupOrdinal int64
 	rowID        int64
 	ordinal      int64
 }
 
-func writePrepareGroups(tx *sql.Tx, id int64, groups []reconciliationReferenceGroup, categories map[int64]reconciliationComparables) error {
+func buildPrepareGroupBatches(groups []reconciliationReferenceGroup, categories map[int64]reconciliationComparables, batchSize int) ([]reconciliationPrepareGroupBatch, []reconciliationPrepareMemberBatch, error) {
 	if len(groups) == 0 {
-		return nil
+		return nil, nil, nil
 	}
 	totalMembers := 0
 	for _, group := range groups {
 		totalMembers += len(group.Payments) + len(group.CashFlow)
 	}
+	groupBatches := make([]reconciliationPrepareGroupBatch, 0, (len(groups)+batchSize-1)/batchSize)
 	members := make([]reconciliationPrepareMemberRow, 0, totalMembers)
-	for start := 0; start < len(groups); start += reconciliationInsertBatchSize {
-		end := min(start+reconciliationInsertBatchSize, len(groups))
+	for start := 0; start < len(groups); start += batchSize {
+		end := min(start+batchSize, len(groups))
 		batchLen := end - start
 		ordinals := make([]int64, batchLen)
 		payloads := make([]string, batchLen)
@@ -254,7 +266,7 @@ func writePrepareGroups(tx *sql.Tx, id int64, groups []reconciliationReferenceGr
 			groupOrdinal := int64(start + idx + 1)
 			raw, err := prepareGroupPayload(group, categories)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			ordinals[idx] = groupOrdinal
 			payloads[idx] = string(raw)
@@ -268,15 +280,14 @@ func writePrepareGroups(tx *sql.Tx, id int64, groups []reconciliationReferenceGr
 				}
 			}
 		}
-		if _, err := tx.Exec(`INSERT INTO reconciliation_detail_groups(run_id,ordinal,payload)
-			SELECT $1,u.ordinal,u.payload
-			FROM unnest($2::bigint[],$3::text[]) AS u(ordinal,payload)`,
-			id, ordinals, payloads); err != nil {
-			return err
-		}
+		groupBatches = append(groupBatches, reconciliationPrepareGroupBatch{
+			ordinals: ordinals,
+			payloads: payloads,
+		})
 	}
-	for start := 0; start < len(members); start += reconciliationInsertBatchSize {
-		end := min(start+reconciliationInsertBatchSize, len(members))
+	memberBatches := make([]reconciliationPrepareMemberBatch, 0, (len(members)+batchSize-1)/batchSize)
+	for start := 0; start < len(members); start += batchSize {
+		end := min(start+batchSize, len(members))
 		batchLen := end - start
 		groupOrdinals := make([]int64, batchLen)
 		rowIDs := make([]int64, batchLen)
@@ -286,10 +297,33 @@ func writePrepareGroups(tx *sql.Tx, id int64, groups []reconciliationReferenceGr
 			rowIDs[idx] = member.rowID
 			ordinals[idx] = member.ordinal
 		}
+		memberBatches = append(memberBatches, reconciliationPrepareMemberBatch{
+			groupOrdinals: groupOrdinals,
+			rowIDs:        rowIDs,
+			ordinals:      ordinals,
+		})
+	}
+	return groupBatches, memberBatches, nil
+}
+
+func writePrepareGroups(tx *sql.Tx, id int64, groups []reconciliationReferenceGroup, categories map[int64]reconciliationComparables) error {
+	groupBatches, memberBatches, err := buildPrepareGroupBatches(groups, categories, reconciliationInsertBatchSize)
+	if err != nil {
+		return err
+	}
+	for _, batch := range groupBatches {
+		if _, err := tx.Exec(`INSERT INTO reconciliation_detail_groups(run_id,ordinal,payload)
+			SELECT $1,u.ordinal,u.payload
+			FROM unnest($2::bigint[],$3::text[]) AS u(ordinal,payload)`,
+			id, batch.ordinals, batch.payloads); err != nil {
+			return err
+		}
+	}
+	for _, batch := range memberBatches {
 		if _, err := tx.Exec(`INSERT INTO reconciliation_detail_members(run_id,group_ordinal,row_id,ordinal)
 			SELECT $1,u.group_ordinal,u.row_id,u.ordinal
 			FROM unnest($2::bigint[],$3::bigint[],$4::bigint[]) AS u(group_ordinal,row_id,ordinal)`,
-			id, groupOrdinals, rowIDs, ordinals); err != nil {
+			id, batch.groupOrdinals, batch.rowIDs, batch.ordinals); err != nil {
 			return err
 		}
 	}

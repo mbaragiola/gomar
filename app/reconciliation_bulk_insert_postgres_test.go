@@ -218,16 +218,17 @@ func TestPostgresReconciliationBulkImportAndPrepare(t *testing.T) {
 	}
 
 	// Confirm highwater table was updated once per batch statement, not once per row.
-	_, _ = db.ExecContext(ctx, `SELECT pg_stat_force_next_flush()`)
+	if _, err := db.ExecContext(ctx, `SELECT pg_stat_force_next_flush()`); err != nil {
+		t.Fatalf("flush pg_stat stats: %v", err)
+	}
 	var hwUpdates int64
 	if err := db.QueryRowContext(ctx, `SELECT COALESCE(n_tup_upd, 0) FROM pg_stat_user_tables
-		WHERE schemaname='gomar' AND relname='reconciliation_source_highwater'`).Scan(&hwUpdates); err == nil {
-		// 2 source inserts + 6 row chunks (3 per 2500-row side) = 8 updates, far below 5000 per-row updates.
-		if hwUpdates == 0 || hwUpdates > 20 {
-			t.Fatalf("expected batched highwater updates (around 8), got %d updates for %d rows", hwUpdates, rowsPerSide*2)
-		}
-		t.Logf("bulk 5000-row import=%s prepare=%s highwater_updates=%d", importElapsed, prepareElapsed, hwUpdates)
-	} else {
-		t.Logf("bulk 5000-row import=%s prepare=%s", importElapsed, prepareElapsed)
+		WHERE schemaname='gomar' AND relname='reconciliation_source_highwater'`).Scan(&hwUpdates); err != nil {
+		t.Fatalf("query highwater update count: %v", err)
 	}
+	// 2 source inserts + 6 row chunks (3 per 2500-row side) = 8 updates, far below 5000 per-row updates.
+	if hwUpdates == 0 || hwUpdates > 20 {
+		t.Fatalf("expected batched highwater updates (around 8), got %d updates for %d rows", hwUpdates, rowsPerSide*2)
+	}
+	t.Logf("bulk 5000-row import=%s prepare=%s highwater_updates=%d", importElapsed, prepareElapsed, hwUpdates)
 }
