@@ -1,0 +1,5 @@
+/ App 373394 JS bytes
+/alta NativeSignup 86792 JS bytes
+/reservas/centro PublicReservations 85971 JS bytes
+/pos PosRoute 147962 JS bytes
+Offline POS reload passed
