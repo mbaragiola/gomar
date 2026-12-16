@@ -39,6 +39,11 @@ type DraftDocument struct {
 	Filename string `json:"filename"`
 	Caption  string `json:"caption"`
 }
+type media struct {
+	ID      string `json:"id"`
+	Caption string `json:"caption"`
+	MIME    string `json:"mime_type"`
+}
 type previewEnvelope struct {
 	Object string `json:"object"`
 	Entry  []struct {
@@ -56,6 +61,8 @@ type previewEnvelope struct {
 					Timestamp string `json:"timestamp"`
 				} `json:"message_echoes"`
 				Messages []struct {
+					Document  media  `json:"document"`
+					Image     media  `json:"image"`
 					Timestamp string `json:"timestamp"`
 					ID        string `json:"id"`
 					From      string `json:"from"`
@@ -184,6 +191,7 @@ func (d Draft) JSON() ([]byte, error) {
 
 type Message struct {
 	BusinessID, PhoneNumberID, Guest, ID, Text string
+	MediaID, MIME                              string
 	Sent                                       time.Time
 	Staff                                      bool
 }
@@ -202,23 +210,31 @@ func Messages(raw []byte) []Message {
 			if v.MessagingProduct != "whatsapp" {
 				continue
 			}
-			add := func(guest, id, ts, text string, staff bool) {
+			add := func(guest, id, ts, text string, staff bool, file media) {
 				stamp, err := strconv.ParseInt(ts, 10, 64)
 				if err != nil || !accountID.MatchString(guest) || !wamid.MatchString(id) {
 					return
 				}
-				out = append(out, Message{entry.ID, v.Metadata.PhoneNumberID, guest, id, text, time.Unix(stamp, 0), staff})
+				out = append(out, Message{BusinessID: entry.ID, PhoneNumberID: v.Metadata.PhoneNumberID, Guest: guest, ID: id, Text: text, Sent: time.Unix(stamp, 0), Staff: staff, MediaID: file.ID, MIME: file.MIME})
 			}
 			switch ch.Field {
 			case "messages":
 				for _, m := range v.Messages {
 					if m.Type == "text" && strings.TrimSpace(m.Text.Body) != "" {
-						add(m.From, m.ID, m.Timestamp, m.Text.Body, false)
+						add(m.From, m.ID, m.Timestamp, m.Text.Body, false, media{})
+					} else if m.Type == "document" || m.Type == "image" {
+						f := m.Document
+						if m.Type == "image" {
+							f = m.Image
+						}
+						if accountID.MatchString(f.ID) {
+							add(m.From, m.ID, m.Timestamp, f.Caption, false, f)
+						}
 					}
 				}
 			case "smb_message_echoes":
 				for _, e := range v.Echoes {
-					add(e.To, e.ID, e.Timestamp, "", true)
+					add(e.To, e.ID, e.Timestamp, "", true, media{})
 				}
 			}
 		}
