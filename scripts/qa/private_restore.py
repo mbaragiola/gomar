@@ -36,18 +36,15 @@ NEGATIVE_DB = "gomar_qa_negative"
 RESTORED_DB = "gomar_qa_restored"
 READER = "qa_restore_reader"
 BASE = "/api/v1/entities/1"
-OWNER = "qa-restore-owner"
+OWNER = "qa-restore-owner@example.test"
 OUTSIDER = "qa-restore-other-outlet"
 
 SEED = """
-INSERT INTO gomar.entities(id,name,cuit,active) VALUES (1,'Synthetic business','00000000000',true);
-INSERT INTO gomar.outlets(id,entity_id,name,active)
-  VALUES (1,1,'Synthetic outlet A',true),(2,1,'Synthetic outlet B',true);
-UPDATE gomar.users SET staff=false,superuser=false;
+INSERT INTO gomar.outlets(id,entity_id,name,active) VALUES (2,1,'Synthetic outlet B',true);
+UPDATE gomar.users SET staff=false,superuser=false WHERE username='qa-restore-other-outlet';
 INSERT INTO gomar.memberships(id,user_id,entity_id,role,active)
-  SELECT CASE WHEN username='qa-restore-owner' THEN 1 ELSE 2 END,id,1,'administration',true
-  FROM gomar.users;
-INSERT INTO gomar.outlet_grants VALUES (1,1),(2,2);
+  SELECT 2,id,1,'administration',true FROM gomar.users WHERE username='qa-restore-other-outlet';
+INSERT INTO gomar.outlet_grants VALUES (2,2);
 INSERT INTO gomar.suppliers(id,entity_id,name,cuit,active)
   VALUES (1,1,'Synthetic supplier','30711111111',true);
 """
@@ -379,6 +376,40 @@ def protected_recovery(fixture, db, state, user, password):
         require(upstream.connect_ex(str(path)) in (errno.ENOENT, errno.ECONNREFUSED), "listener still accepts connections")
 
 
+def admit_owner(fixture, password):
+    # Only the isolated child sees this local mail sink.
+    mailer = ROOT / "sendmail"
+    mailer.write_text("#!/bin/sh\ncat > /fixture/verification.mail\n")
+    mailer.chmod(0o700)
+    env = fixture.app_env(SOURCE_DB)
+    env["PATH"] = f"{ROOT}:/usr/bin"
+    details = {"operator": "qa-operator", "operatorPassword": password, "email": OWNER,
+               "password": password, "tenant": "Synthetic business", "cuit": "00000000000",
+               "outlet": "Synthetic outlet A"}
+    for approve in (False, True):
+        with subprocess.Popen([BINARY, "-state", SOURCE_STATE, "-admit-owner"], env=env,
+                              text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as command:
+            command.stdin.write(json.dumps(details) + "\n")
+            command.stdin.flush()
+            require(command.stdout.readline().strip() == "Email submitted", "mail submission failed")
+            mail = private_bytes(ROOT / "verification.mail").decode().splitlines()
+            require(mail[0] == "To: " + OWNER and re.fullmatch(r"[0-9]{8}", mail[-1]), "wrong recipient or code")
+            command.stdin.write((mail[-1] if approve else "incorrect") + "\n")
+            command.stdin.close()
+            require((command.wait(timeout=10) == 0) == approve, "email approval result differed")
+        if not approve:
+            require(fixture.psql(SOURCE_DB, "SELECT count(*) FROM gomar.entities") == "0", "early admission")
+    require(fixture.psql(SOURCE_DB, """
+        SELECT count(*) FROM gomar.access_events a JOIN gomar.users u ON u.id=a.actor_id
+        JOIN gomar.outlet_grants g ON g.membership_id=a.membership_id
+        WHERE a.entity_id=1 AND g.outlet_id=1 AND u.username='qa-operator'
+        AND a.action='create_membership' AND a.occurred_at IS NOT NULL
+        AND a.after::json->>'verified_owner_email'='qa-restore-owner@example.test'
+        AND a.after::json->>'tenant'='Synthetic business'
+    """) == "1", "missing verified owner grant audit")
+
+
 def stage_source(fixture, commit, tree):
     PAIR.mkdir(mode=0o700)
     password = secrets.token_urlsafe(24)
@@ -387,9 +418,10 @@ def stage_source(fixture, commit, tree):
     started = time.monotonic()
     fixture.run(BINARY, "-state", SOURCE_STATE, "-init", env=env)
     init_seconds = round(time.monotonic() - started, 3)
-    for account in (OWNER, OUTSIDER):
+    for account in ("qa-operator", OUTSIDER):
         fixture.run(BINARY, "-state", SOURCE_STATE, "-create-admin", account, env=env, input=password + "\n")
-    protected_recovery(fixture, SOURCE_DB, SOURCE_STATE, OWNER, password)
+    protected_recovery(fixture, SOURCE_DB, SOURCE_STATE, "qa-operator", password)
+    admit_owner(fixture, password)
     fixture.psql(SOURCE_DB, SEED)
 
     with fixture.app(SOURCE_DB, SOURCE_STATE) as port:
@@ -551,6 +583,7 @@ def prove(fixture, commit, tree):
             "both_verified_downloads_seconds": round(both, 3),
         },
         "checks": [
+            "operator_verified_owner_email_and_initial_grant_without_sql_writes",
             "protected_readiness_recovery_isolation_signup_absence_and_drain_before_and_after_restore",
             "exact_document_and_payment_receipt_bytes_and_headers",
             "unauthenticated_and_other_outlet_denied_without_file",

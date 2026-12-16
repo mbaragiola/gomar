@@ -22,6 +22,7 @@ func main() {
 	initOnly := flag.Bool("init", false, "apply migrations and exit")
 	checkOnly := flag.Bool("check", false, "verify the PostgreSQL schema and existing state without changing them")
 	admin := flag.String("create-admin", "", "create a local platform administrator (password on stdin)")
+	admitOwner := flag.Bool("admit-owner", false, "verify a new owner by email and create one organization and outlet from private stdin")
 	enableDelivery := flag.Bool("enable-delivery", false, "enable the prototype delivery inbox for permitted staff")
 	enablePOS := flag.Bool("enable-pos", false, "enable the prototype POS for permitted staff")
 	enablePOSTableFinalization := flag.Bool("enable-pos-table-finalization", false, "allow authorized staff to finalize covered saved checks as POS sales")
@@ -126,13 +127,13 @@ func main() {
 		log.Fatal("-enable-stock requires -enable-pos")
 	}
 	modes := 0
-	for _, enabled := range []bool{*initOnly, *checkOnly, createAdmin} {
+	for _, enabled := range []bool{*initOnly, *checkOnly, createAdmin, *admitOwner} {
 		if enabled {
 			modes++
 		}
 	}
 	if *state == "" || flag.NArg() != 0 || modes > 1 || modes != 0 && (explicitTCP || unixMode || *publicReservations || *reservationContacts || *enableReservationConfirmProposals || *enableReservationTableAddProposals || *enableReservationSlotAddProposals || *enableReservationPolicyNoticeProposals || *enableOutletDisplayLabelProposals || *enableReservationCancelProposals || *enablePOSCreateProposals || *enableStockMinimumProposals || *enableStockTrackingProposals || *enableStockProductSetupProposals || *enableSupplierNameProposals || *enablePOS || *enableDelivery || *enableMCP || *enableWikiProposals || *enableDocumentProposals || *enableWikiEditProposals || *enableStockReceiptProposals || *enableProposalSessions || *enableDocumentReviewProposals || *enableDocumentEditProposals || *enableDocumentNumberProposals || *enableDocumentPointOfSaleProposals || *enableStockAdjustmentProposals || *enablePOSCatalogProposals || *enableReconciliationDraftProposals || *enableProviderAuth || *enableAdminRecovery || *providerOnly || *googleOnly || *providerEmployee || *employeeOnboarding) {
-		log.Fatal("provide -state; choose at most one of -init, -check and -create-admin without server flags")
+		log.Fatal("provide -state; choose at most one of -init, -check, -create-admin and -admit-owner without server flags")
 	}
 	if len(whatsappFiles) > 0 && (modes != 0 || !unixMode || *publicReservations) {
 		log.Fatal("WhatsApp requires protected Unix serving without direct public reservation routes")
@@ -220,6 +221,12 @@ func main() {
 	}
 	defer db.Close()
 	if *initOnly || *checkOnly {
+		return
+	}
+	if *admitOwner {
+		if err := admitFirstOwner(db, os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	if createAdmin {

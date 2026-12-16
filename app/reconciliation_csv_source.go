@@ -119,7 +119,7 @@ func (a *app) importReconciliationSource(w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		return err
 	}
-	if err := validateReconciliationCSVOutlets(tx, id, config); err != nil {
+	if err := validateReconciliationCSVOutlets(run.Outlets, config); err != nil {
 		return err
 	}
 	replayed, err := readReconciliationSourceReplay(tx, id, key, side, config, string(mapping), string(formats), parsed)

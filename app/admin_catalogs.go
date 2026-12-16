@@ -47,14 +47,18 @@ func (a *app) serveAdminCatalogList(w http.ResponseWriter, r *http.Request, page
 	page.Title = list.Label
 	page.Rows = rows
 	switch list.Path {
+	case adminMembershipPath:
+		page.FirstHeader, page.SecondHeader = "Membresía", "Usuario, entidad y rol"
 	case adminLegalEntityPath:
+		page.FirstHeader, page.SecondHeader = "Entidad legal", "CUIT"
 		page.AddCatalogPath, page.AddCatalogLabel = adminLegalEntityAddPath, "Agregar entidad legal"
 	case adminOutletPath:
+		page.FirstHeader, page.SecondHeader = "Local", "Entidad legal"
 		page.AddCatalogPath, page.AddCatalogLabel = adminOutletAddPath, "Añadir local"
 	case adminSupplierPath:
+		page.FirstHeader, page.SecondHeader = "Proveedor", ""
 		page.AddCatalogPath, page.AddCatalogLabel = adminSupplierAddPath, "Agregar proveedor"
 	}
 	page.CatalogPager = &pager
-	page.SingleColumn = list.Path == adminSupplierPath
 	renderAdmin(w, page)
 }
