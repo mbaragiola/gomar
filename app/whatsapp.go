@@ -32,12 +32,13 @@ type whatsappConfig struct {
 	AppSecret, VerifyToken, AccessToken, ChatKey       string
 	ShareMenuPDF                                       bool
 	SharedInboxVerified                                bool
-	OpenAIKeyFile                                      string
+	OpenAIKeyFile, ZiggyFile                           string
 }
 
 type whatsappBot struct {
 	menuURL   string
 	openAIKey string
+	ziggy     *ziggyAgent
 	cfg       whatsappConfig
 	db        *sql.DB
 	key       [32]byte
@@ -106,6 +107,12 @@ func loadWhatsAppNumber(db *sql.DB, path string) (*whatsappBot, error) {
 		bot.openAIKey, err = readProviderSecretFile(c.OpenAIKeyFile)
 		if err != nil || !strings.HasPrefix(bot.openAIKey, "sk-") {
 			return nil, errors.New("invalid optional OpenAI key file")
+		}
+	}
+	if c.ZiggyFile != "" {
+		bot.ziggy, err = loadZiggy(c)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return bot, nil
@@ -202,7 +209,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 	for _, bot := range h.numbers {
 		c := bot.cfg
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		query := "business=" + c.Business + "&branch=" + c.Branch
 		path := reservationMenuPath(c.Venue) + "?" + query
 		a.whatsappMenus[path] = whatsappMenu{c.Business, c.Branch, c.Venue}

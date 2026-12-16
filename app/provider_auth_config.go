@@ -99,6 +99,14 @@ func readProviderRuntimeSettings(env func(string) string, readSecret func(string
 }
 
 func readProviderSecretFile(path string) (string, error) {
+	secret, err := readPrivateConfig(path)
+	if err != nil || !validProviderSetting(secret, 4096) {
+		return "", errProviderSecretFile
+	}
+	return secret, nil
+}
+
+func readPrivateConfig(path string) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", errProviderSecretFile
 	}
@@ -121,7 +129,7 @@ func readProviderSecretFile(path string) (string, error) {
 		return "", errProviderSecretFile
 	}
 	secret := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
-	if !validProviderSetting(secret, 4096) {
+	if len(secret) > 4096 {
 		return "", errProviderSecretFile
 	}
 	return secret, nil

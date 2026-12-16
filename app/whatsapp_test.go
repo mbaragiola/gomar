@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -270,10 +271,10 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 			t.Fatal("unexpected model request")
 		}
 		status := 200
-		if calls > 1 {
+		if calls == 2 {
 			status = 503
 		}
-		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"intent\":\"availability\",\"date\":\"2030-11-20\",\"people\":4}"}}]}`))}, nil
 	})
 	post("ai0", "menú", "202", "con IA")
 	post("events-ai", "4", "202", "https://wa.me/12025550100")
@@ -287,6 +288,70 @@ func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	post("ai8", "IA mañana para cuatro", "202", "Mañana")
 	if calls != 2 {
 		t.Fatal(calls)
+	}
+	bot.ziggy = &ziggyAgent{run: func(ctx context.Context, turn ziggyTurn) ziggyResult {
+		switch turn.Query {
+		case "carta":
+			return ziggyResult{Action: "menu"}
+		case "hay patio":
+			return ziggyResult{Action: "answer", Text: "Patio disponible si no llueve."}
+		case "alergia":
+			return ziggyResult{Action: "human"}
+		case "mañana para cuatro":
+			return ziggyResult{Action: "availability", Text: "2030-11-20", People: 4}
+		}
+		return ziggyResult{}
+	}}
+	expectedCalls := 2
+	if os.Getenv("GOMAR_ZIGGY_TEST") == "1" {
+		expectedCalls++
+		bot.cfg.ZiggyFile = t.TempDir() + "/profile"
+		bot.cfg.OpenAIKeyFile = "test"
+		if err := os.WriteFile(bot.cfg.ZiggyFile, []byte(`{"business":"fixture-bakery","branch":"centro","venue":"fiction-bakery-north","facts":{"seating":"Patio disponible si no llueve."}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		bot.ziggy, err = loadZiggy(bot.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.configureMenus(a)
+	if !a.whatsappDefaults[whatsappMenu{"fixture-bakery", "centro", "fiction-bakery-north"}].ziggy || a.whatsappDefaults[whatsappMenu{"fixture-cafe", "centro", "fiction-cafe-east"}].ziggy {
+		t.Fatal("branch status")
+	}
+	now = now.Add(31 * time.Minute)
+	post("ziggy1", "mañana 4", "202", "3 · Hablar con Ziggy")
+	for _, option := range []string{welcome, "1 · Reservar", "2 · Ver", "4 · Eventos", staffHint} {
+		if !strings.Contains(replies[len(replies)-1], option) {
+			t.Fatal("missing menu option", option)
+		}
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM whatsapp_chats WHERE chat_key=$1", bot.digest("chat", "111222333")); err != nil {
+		t.Fatal(err)
+	}
+	post("ziggy-new", "3", "202", welcome)
+	post("ziggy2", "3", "202", "OpenAI")
+	post("ziggy3", "hay patio", "202", "Patio disponible")
+	post("ziggy-person", "quiero que me atienda una persona real", "202", "equipo")
+	post("ziggy-paused", "3", "202", "")
+	post("ziggy-insist", "quiero un humano", "202", "")
+	post("ziggy-resume", "bot", "202", "3 · Hablar con Ziggy")
+	post("ziggy-rejoin", "3", "202", "OpenAI")
+	post("ziggy4", "IA alergia", "202", "equipo")
+	post("ziggy5", "mañana 4", "202", "")
+	post("ziggy6", "bot", "202", "Ziggy")
+	post("ziggy-menu1", "3", "202", "OpenAI")
+	post("ziggy-menu2", "IA carta", "202", "La carta no está disponible")
+	if _, err := db.ExecContext(ctx, `INSERT INTO reservation_menus(outlet_id,body,updated_at,updated_by) VALUES(1,$1,$2,1)`, []byte(pdf), now.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	post("ziggy-menu3", "3", "202", "OpenAI")
+	post("ziggy-menu4", "IA carta", "202", link)
+	post("ziggy7", "3", "202", "OpenAI")
+	post("ziggy8", "mañana para cuatro", "202", "12:00")
+	post("ziggy9", "menú", "202", "Ziggy")
+	if calls != expectedCalls {
+		t.Fatal("unexpected extra model call")
 	}
 	if _, err := db.ExecContext(ctx, "UPDATE reservation_public_branches SET enabled=false,revision=2"); err != nil {
 		t.Fatal(err)
