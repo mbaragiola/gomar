@@ -249,3 +249,18 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     expect(budget).to_contain_text("de USD 3.25.")
     approved = call("gomar_open_whatsapp_settings", scope)["budget"]
     assert approved["cents"] == 325 and not approved["enabled"] and approved["revision"] == 1
+
+    connection = owner.get_by_role("region", name="Conexión de WhatsApp")
+    expect(connection).to_contain_text("Falta configurar reservas")
+    sql("""
+    INSERT INTO gomar.reservation_public_businesses VALUES ('qa',1,'QA');
+    INSERT INTO gomar.reservation_public_branches VALUES ('qa','centro',1,1,'qa-centro',1,true);
+    """)
+    connection.get_by_role("button", name="Revisar conexión").click()
+    expect(connection).to_contain_text("Conectá el teléfono")
+    connection.get_by_role("button", name="Ya vinculé el teléfono").click()
+    expect(connection).to_contain_text("En revisión")
+    status = call("gomar_open_whatsapp_settings", scope)["connection"]
+    assert status["state"] == "En revisión" and "code" not in status
+    connection.get_by_role("button", name="Cancelar este paso").click()
+    expect(connection).to_contain_text("Conectá el teléfono")

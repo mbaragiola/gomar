@@ -28,14 +28,15 @@ type whatsappContact struct {
 }
 
 type whatsappConfig struct {
-	Contacts                                           []whatsappContact
-	BusinessID, PhoneNumberID, Business, Branch, Venue string
-	AppSecret, VerifyToken, AccessToken, ChatKey       string
-	ShareMenuPDF                                       bool
-	SharedInboxVerified                                bool
-	OpenAIKeyFile, ZiggyFile                           string
-	AIInputNanos, AIOutputNanos                        int64
-	AIRatesUntil                                       string
+	Contacts                                            []whatsappContact
+	BusinessID, PhoneNumberID, Business, Branch, Venue  string
+	AppSecret, VerifyToken, AccessToken, ChatKey        string
+	ShareMenuPDF                                        bool
+	SharedInboxVerified                                 bool
+	TestNumber, ConnectionOffline, PrivacyNoticeChecked bool
+	OpenAIKeyFile, ZiggyFile                            string
+	AIInputNanos, AIOutputNanos                         int64
+	AIRatesUntil                                        string
 }
 
 type chatLockEntry struct {
@@ -259,7 +260,7 @@ func (h *whatsappWebhook) configureMenus(a *app) {
 	for _, bot := range h.numbers {
 		c := bot.cfg
 		scope := whatsappMenu{c.Business, c.Branch, c.Venue}
-		a.whatsappDefaults[scope] = whatsappOptions{pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
+		a.whatsappDefaults[scope] = whatsappOptions{number: bot.number(), pricing: bot.pricing(), ziggy: bot.ziggy != nil, SharePDF: c.ShareMenuPDF, Contacts: c.Contacts}
 		if bot.ziggy != nil {
 			opts := a.whatsappDefaults[scope]
 			opts.facts = bot.ziggy.facts

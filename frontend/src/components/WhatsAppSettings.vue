@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WhatsAppConnection from './WhatsAppConnection.vue'
 import WhatsAppBudget from './WhatsAppBudget.vue'
 import ZiggyAnswers from './ZiggyAnswers.vue'
 import ReservationMenu from './ReservationMenu.vue'
@@ -72,6 +73,7 @@ onMounted(() => sync())
 </script>
 
 <template>
+  <WhatsAppConnection :key="path + '-connection'" :path="path" />
   <section class="wa" aria-label="WhatsApp del local">
     <h3>WhatsApp del local</h3>
     <p v-if="error" role="alert">{{ error }}</p>

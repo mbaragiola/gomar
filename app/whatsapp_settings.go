@@ -15,6 +15,7 @@ import (
 )
 
 type whatsappOptions struct {
+	number   connectionNumber
 	pricing  aiPrices
 	facts    ziggyFacts
 	ziggy    bool
@@ -85,6 +86,7 @@ func (a *app) whatsappOptionsFor(r *http.Request, tx *sql.Tx, outlet int64) (wha
 	o, err := loadWhatsAppOptions(r.Context(), tx, outlet, defaults)
 	o.ziggy = defaults.ziggy
 	o.pricing = defaults.pricing
+	o.number = defaults.number
 	o.facts = defaults.facts
 	return o, configured, err
 }
@@ -164,5 +166,9 @@ func (a *app) mcpWhatsAppSettings(r *http.Request, tx *sql.Tx, s mcpTokenScope) 
 	if err != nil {
 		return nil, err
 	}
-	return mcpclient.WhatsAppSettings{Budget: budget, AnswersRevision: review.Revision, DietaryReview: review.Changed, Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
+	conn, err := readConnection(r.Context(), tx, outlet, o.number, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return mcpclient.WhatsAppSettings{Connection: conn.Connection, Budget: budget, AnswersRevision: review.Revision, DietaryReview: review.Changed, Waiting: waiting, Delivery: delivery, Ziggy: o.ziggy, Configured: configured, SharePDF: o.SharePDF, ExternalMenu: o.MenuURL != "", ContactCount: len(o.Contacts), HandoffURL: mcpclient.WhatsAppURL(s.ID, outlet)}, nil
 }

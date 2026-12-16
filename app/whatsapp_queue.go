@@ -18,7 +18,7 @@ import (
 // and inserting, so callbacks for the same chat get a stable order.
 func (b *whatsappBot) enqueue(ctx context.Context, m publicwhatsapp.Message) error {
 	if m.Staff {
-		return b.process(ctx, m)
+		return b.connectedMessage(ctx, m)
 	}
 	now := b.now().Unix()
 	number := b.digest("queue", b.cfg.Venue)
@@ -99,7 +99,7 @@ func (b *whatsappBot) runQueued(ctx context.Context) (bool, error) {
 	}
 	job, cancel := context.WithTimeout(ctx, min(25*time.Second, time.Duration(expires-now)*time.Second))
 	defer cancel()
-	if err = b.process(job, m); err != nil {
+	if err = b.connectedMessage(job, m); err != nil {
 		return false, err
 	}
 	_, err = b.db.ExecContext(ctx, "DELETE FROM whatsapp_queue WHERE event_key=$1 AND attempts=$2", event, attempts)
