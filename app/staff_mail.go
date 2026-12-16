@@ -167,7 +167,7 @@ func storeStaffFiles(ctx context.Context, db *sql.DB, s staffSender, source, kin
 // authorized reviewer and cannot create a record.
 func quarantineStaff(ctx context.Context, db *sql.DB, source, destination string) error {
 	_, err := db.ExecContext(ctx, `INSERT INTO staff_quarantine(outlet,source,received)
- SELECT DISTINCT outlet,$1,$3 FROM staff_channels
+ SELECT DISTINCT outlet,$1::text,$3::bigint FROM staff_channels
  WHERE ($1='email' AND alias=$2) OR ($1='whatsapp' AND outlet::text=$2)
  ON CONFLICT(outlet,source) DO UPDATE SET received=excluded.received`, source, destination, time.Now().Unix())
 	return err
