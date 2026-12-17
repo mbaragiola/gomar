@@ -20,7 +20,15 @@ var (
 	posTableCheckOccupied = problem{409, "Esta mesa ya tiene una cuenta guardada. Consultala antes de seguir."}
 )
 
+// Both staff projections use the same immutable evidence, independent of
+// the current tender balance, table occupancy and POS finalization.
+const fiscalStatusSQL = `CASE
+ WHEN EXISTS (SELECT 1 FROM pos_fiscal_authorizations WHERE check_record_id=c.record_id) THEN 'issued'
+ WHEN EXISTS (SELECT 1 FROM pos_fiscal_attempts WHERE check_record_id=c.record_id) THEN 'needs_reconciliation'
+ ELSE 'pending' END`
+
 type posTableCheck struct {
+	Fiscal    string        `json:"estado_fiscal"`
 	ID        string        `json:"id_cuenta"`
 	RequestID string        `json:"id_solicitud,omitempty"`
 	State     string        `json:"estado"`
@@ -100,9 +108,9 @@ func (a *app) readPOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembership,
 func loadPOSTableCheck(ctx context.Context, tx *sql.Tx, outlet, number, id int64) (posTableCheck, error) {
 	row := posTableCheck{ID: strconv.FormatInt(id, 10), State: "sin_cobro", Table: number, Items: []posSaleItem{}}
 	var retired, finalized, hasActiveTender bool
-	err := tx.QueryRowContext(ctx, `SELECT c.total_minor,r.check_id IS NOT NULL, EXISTS(SELECT 1 FROM pos_table_finalizations f WHERE f.check_id=c.id), `+posActiveTender+`
+	err := tx.QueryRowContext(ctx, `SELECT `+fiscalStatusSQL+`,c.total_minor,r.check_id IS NOT NULL, EXISTS(SELECT 1 FROM pos_table_finalizations f WHERE f.check_id=c.id), `+posActiveTender+`
  FROM pos_table_checks c LEFT JOIN pos_table_check_retirements r ON r.check_id=c.id
- WHERE c.outlet_id=$1 AND c.table_number=$2 AND c.id=$3`, outlet, number, id).Scan(&row.Total, &retired, &finalized, &hasActiveTender)
+ WHERE c.outlet_id=$1 AND c.table_number=$2 AND c.id=$3`, outlet, number, id).Scan(&row.Fiscal, &row.Total, &retired, &finalized, &hasActiveTender)
 	if err != nil {
 		return posTableCheck{}, err
 	}
@@ -250,7 +258,7 @@ func (a *app) savePOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembership,
  VALUES($1,$2,$3)`, id, outlet, i.Table()); err != nil {
 		return 0, nil, err
 	}
-	result := posTableCheck{ID: strconv.FormatInt(id, 10), RequestID: i.ID(), State: "sin_cobro", Table: i.Table(), Total: total, Items: make([]posSaleItem, 0, len(lines))}
+	result := posTableCheck{Fiscal: "pending", ID: strconv.FormatInt(id, 10), RequestID: i.ID(), State: "sin_cobro", Table: i.Table(), Total: total, Items: make([]posSaleItem, 0, len(lines))}
 	for _, line := range lines {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantity)
  VALUES($1,$2,$3,$4,$5)`, id, outlet, line.ProductID, line.Revision, line.Quantity); err != nil {
@@ -297,10 +305,10 @@ func (a *app) mcpPOSTableCheck(r *http.Request, tx *sql.Tx, s mcpTokenScope) (an
 		return nil, badInput
 	}
 	var total, check int64
-	var checkRef string
+	var checkRef, fiscal string
 	var hasTender bool
-	err = tx.QueryRowContext(r.Context(), `SELECT c.total_minor,c.id,c.record_id::text, EXISTS (SELECT 1 FROM pos_table_tender_events e WHERE e.outlet_id=s.outlet_id AND e.check_record_id=s.check_record_id) FROM pos_table_check_slots s JOIN pos_table_checks c ON c.record_id=s.check_record_id WHERE s.outlet_id=$1 AND s.table_number=$2`,
-		outlet, number).Scan(&total, &check, &checkRef, &hasTender)
+	err = tx.QueryRowContext(r.Context(), `SELECT `+fiscalStatusSQL+`,c.total_minor,c.id,c.record_id::text, EXISTS (SELECT 1 FROM pos_table_tender_events e WHERE e.outlet_id=s.outlet_id AND e.check_record_id=s.check_record_id) FROM pos_table_check_slots s JOIN pos_table_checks c ON c.record_id=s.check_record_id WHERE s.outlet_id=$1 AND s.table_number=$2`,
+		outlet, number).Scan(&fiscal, &total, &check, &checkRef, &hasTender)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, posTableCheckMissing
 	}
@@ -326,5 +334,6 @@ func (a *app) mcpPOSTableCheck(r *http.Request, tx *sql.Tx, s mcpTokenScope) (an
 		State    string `json:"state"`
 		URL      string `json:"handoff_url"`
 		CheckRef string `json:"check_ref"`
-	}{number, total, state, tablecheck.TableLink(s.ID, outlet, number), checkRef}, nil
+		Fiscal   string `json:"fiscal_status"`
+	}{number, total, state, tablecheck.TableLink(s.ID, outlet, number), checkRef, fiscal}, nil
 }

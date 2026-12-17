@@ -149,7 +149,7 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 	for _, route := range []string{"retire", "retire-enabled"} {
 		fail(call(route, m, 85, 1, retirement), posTableTenderBlocksRetirement)
 	}
-	if check := call("check", m, 85, 1, ""); check.err != nil || check.body.(posTableCheck).State != "con_registros" {
+	if check := call("check", m, 85, 1, ""); check.err != nil || check.body.(posTableCheck).Fiscal != "pending" || check.body.(posTableCheck).State != "con_registros" {
 		t.Fatalf("active tender check not marked: %+v", check)
 	}
 	correction := void(id1, 2, view.Events[0].ID, "importe_incorrecto")
@@ -178,7 +178,7 @@ INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantit
 		t.Fatal(err)
 	}
 	projected, err := json.Marshal(mcp.body)
-	want := fmt.Sprintf(`{"table_number":1,"total_minor":1250,"state":"manual_records","handoff_url":"/pos#entity=85\u0026outlet=85\u0026table=1","check_ref":%q}`, ref)
+	want := fmt.Sprintf(`{"table_number":1,"total_minor":1250,"state":"manual_records","handoff_url":"/pos#entity=85\u0026outlet=85\u0026table=1","check_ref":%q,"fiscal_status":"pending"}`, ref)
 	if mcp.err != nil || err != nil || string(projected) != want {
 		t.Fatalf("unexpected MCP handoff: %s (%v, %v)", projected, mcp.err, err)
 	}

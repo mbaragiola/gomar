@@ -24,6 +24,7 @@ func main() {
 	admin := flag.String("create-admin", "", "create a local platform administrator (password on stdin)")
 	admitOwner := flag.Bool("admit-owner", false, "verify a new owner by email and create one organization and outlet from private stdin")
 	enableDelivery := flag.Bool("enable-delivery", false, "enable the prototype delivery inbox for permitted staff")
+	liveFiscal := flag.Bool("enable-live-fiscal", false, "reserved for approved ARCA issuance (unavailable)")
 	enablePOS := flag.Bool("enable-pos", false, "enable the prototype POS for permitted staff")
 	enablePOSTableFinalization := flag.Bool("enable-pos-table-finalization", false, "allow authorized staff to finalize covered saved checks as POS sales")
 	enablePOSManualTender := flag.Bool("enable-pos-manual-tender", false, "allow staff to note and correct outside payments in the POS preview")
@@ -71,6 +72,9 @@ func main() {
 	enableDocumentEditProposals := flag.Bool("enable-mcp-document-edit-proposals", false, "allow proposing draft document date and amount edits for browser approval")
 	enableDocumentReviewProposals := flag.Bool("enable-mcp-document-review-proposals", false, "allow staff to propose draft document review for browser approval")
 	flag.Parse()
+	if err := validateFiscalConfig(*liveFiscal, os.Getenv); err != nil {
+		log.Fatal(err)
+	}
 	explicitTCP, unixMode, createAdmin := false, false, false
 	flag.Visit(func(f *flag.Flag) {
 		if !*enableMCP && strings.HasPrefix(f.Name, "enable-mcp-") && f.Value.String() == "true" {
