@@ -173,7 +173,7 @@ def check_saved_table(browser, login, origin, psql, issue, connection):
     expect(linked.get_by_label("Medio de pago")).to_have_value("efectivo")
     expect(linked.get_by_role("button", name="Registrar venta", exact=True)).to_be_enabled()
     assert short_snapshot(psql) == unchanged
-    linked.get_by_role("button", name="Quitar QA Pan de campo").click()
+    linked.get_by_role("button", name="Quitar uno — QA Pan de campo").click()
     panel.get_by_role("button", name="Consultar mesa").click()
     expect(panel.get_by_role("heading", name="Cuenta guardada: mesa 7")).to_be_visible()
     assert accesses == [pinned_read, ("POST", ""), pinned_read], accesses
@@ -307,6 +307,28 @@ def check_saved_table(browser, login, origin, psql, issue, connection):
     expect(outsider.get_by_role("link", name="Ingresá al espacio de trabajo")).to_be_visible()
     expect(outsider.get_by_role("region", name="Cuentas guardadas de mesa")).to_have_count(0)
     outsider.close()
+    # Synthetic evidence only. Neither client can dispatch or write a CAE.
+    fiscal_page = open_pos("qa-pos-limited", dest=replacement["handoff_url"])
+    fiscal_page.get_by_role("button", name="Habilitar caja en esta pestaña").click()
+    with connection(owner_key) as call:
+        for state, label, sql in [
+            ("needs_reconciliation", "requiere conciliación", f"""
+                INSERT INTO gomar.pos_fiscal_attempts VALUES
+                ('{replacement_ref}', 'fixture-only', 99999, 11, 1, '2026-01-01')"""),
+            ("issued", "emitido", f"""
+                INSERT INTO gomar.pos_fiscal_authorizations VALUES
+                ('{replacement_ref}', '11111111111111', '2026-01-11')"""),
+        ]:
+            psql(sql)
+            fiscal_page.get_by_role("button", name="Consultar mesa").click()
+            expect(fiscal_page.get_by_text("comprobante fiscal: " + label)).to_be_visible()
+            assert call(tool, target) == {**replacement, "fiscal_status": state}
+            call(tool, {**target, "outlet_id": 2}, denied=True)
+            call(tool, {**target, "entity_id": 2}, denied=True)
+            with connection(reader_key) as restricted:
+                restricted(tool, target, denied=True)
+            assert call(tool, target) == {**replacement, "fiscal_status": state}
+    fiscal_page.context.close()
     keeper.context.close()
     reader.context.close()
     assert short_snapshot(psql) == after_reuse
