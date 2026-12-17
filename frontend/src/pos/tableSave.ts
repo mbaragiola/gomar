@@ -18,7 +18,14 @@ export interface TableSave extends Context {
   total: number
 }
 
+export const fiscalLabels = {
+  pending: 'pendiente',
+  issued: 'emitido',
+  needs_reconciliation: 'requiere conciliación',
+} as const
+
 export interface TableCheck {
+  estado_fiscal: keyof typeof fiscalLabels
   id_cuenta: string
   id_solicitud?: string
   estado: 'sin_cobro' | 'retirada' | 'con_registros' | 'finalizada'
@@ -36,6 +43,7 @@ export function isTableCheck(check: TableCheck | null | undefined, table: number
   return !!check && check.mesa === table && positive(check.total_centavos) && check.total_centavos <= maxTotal
     && typeof check.id_cuenta === 'string' && /^[1-9][0-9]{0,18}$/.test(check.id_cuenta)
     && ['sin_cobro', 'retirada', 'con_registros', 'finalizada'].includes(check.estado)
+    && typeof check.estado_fiscal === 'string' && Object.hasOwn(fiscalLabels, check.estado_fiscal)
     && Array.isArray(check.items) && check.items.length > 0
 }
 

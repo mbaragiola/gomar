@@ -28,7 +28,7 @@ func TestPackagedPOSTableCheckHandoff(t *testing.T) {
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"table_number": 7, "total_minor": 750, "state": "untendered",
+				"table_number": 7, "total_minor": 750, "state": "untendered", "fiscal_status": "needs_reconciliation",
 				"handoff_url": native, "check_ref": ref, "items": []string{items},
 			})
 		}
@@ -72,13 +72,13 @@ func TestPackagedPOSTableCheckHandoff(t *testing.T) {
 				t.Fatalf("unexpected tool payload: %s, %v", wire, err)
 			}
 			if tt.denied {
-				if result.StructuredContent != nil || strings.Contains(string(wire), ref) {
+				if result.StructuredContent != nil || strings.Contains(string(wire), ref) || strings.Contains(string(wire), "needs_reconciliation") {
 					t.Fatalf("denied call returned check data: %s", wire)
 				}
 				return
 			}
 			got, ok := result.StructuredContent.(map[string]any)
-			if !ok || len(got) != 4 || got["table_number"] != float64(7) || got["total_minor"] != float64(750) ||
+			if !ok || len(got) != 5 || got["fiscal_status"] != "needs_reconciliation" || got["table_number"] != float64(7) || got["total_minor"] != float64(750) ||
 				got["state"] != "untendered" || got["handoff_url"] != native+"&check="+ref {
 				t.Fatalf("unexpected check data: %+v", got)
 			}

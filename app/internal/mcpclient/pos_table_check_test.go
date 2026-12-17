@@ -37,7 +37,7 @@ func TestPOSTableCheckRequiresExactSameOriginHandoff(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				body := map[string]any{
 					"table_number": 7, "total_minor": 1234, "handoff_url": tt.link, "state": tt.state,
-					"items": []string{"must-not-escape"},
+					"fiscal_status": "pending", "items": []string{"must-not-escape"},
 				}
 				if tt.ref != "" {
 					body["check_ref"] = tt.ref
@@ -54,7 +54,7 @@ func TestPOSTableCheckRequiresExactSameOriginHandoff(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got != (POSTableCheck{7, 1234, tt.state, native + "&check=" + check}) {
+			if err != nil || got != (POSTableCheck{7, 1234, tt.state, native + "&check=" + check, "pending"}) {
 				t.Fatalf("wrong result: %+v %v", got, err)
 			}
 		})

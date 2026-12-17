@@ -17,7 +17,7 @@ def assert_table_handoff(result, table, total, state):
     link = result["handoff_url"]
     ref = link.removeprefix(base)
     assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", ref), result
-    assert result == {"table_number": table, "total_minor": total, "state": state, "handoff_url": base + ref}
+    assert result == {"table_number": table, "total_minor": total, "state": state, "fiscal_status": "pending", "handoff_url": base + ref}
     return ref
 
 
@@ -133,6 +133,7 @@ def check_saved_table(browser, login, origin, psql, issue, connection):
     panel.get_by_role("button", name="Guardar cuenta sin cobro").click()
     expect(panel.get_by_role("heading", name="Cuenta guardada: mesa 7")).to_be_visible()
     expect(panel.get_by_text("1 × QA Pan de campo", exact=False)).to_be_visible()
+    expect(panel.get_by_text("comprobante fiscal: pendiente")).to_be_visible()
     expect(desktop.get_by_text("Agregá productos para empezar.")).to_be_visible()
     expect(desktop.get_by_label("Medio de pago")).to_have_value("")
     expect(desktop.get_by_role("button", name="Registrar venta", exact=True)).to_be_disabled()
@@ -159,6 +160,7 @@ def check_saved_table(browser, login, origin, psql, issue, connection):
     panel.get_by_role("button", name="Consultar mesa").click()
     expect(panel.get_by_role("heading", name="Cuenta guardada: mesa 7")).to_be_visible()
     expect(panel.get_by_text("1 × QA Pan de campo", exact=False)).to_be_visible()
+    expect(panel.get_by_text("comprobante fiscal: pendiente")).to_be_visible()
     pinned_read = ("GET", f"check={original_ref}")
     assert accesses == [pinned_read], accesses
 
