@@ -78,11 +78,12 @@ the rendered PDF and verifies zero sale writes. The controller test rejects
 [Controller validation](../../../internal/fiscalcontroller/controller_test.go#L21)
 
 `gomar_read_pos_table_check` exposes scoped POS check and tender-review
-status. Its `ready_for_review` value concerns POS finalization only. This
-fixture adds no app or MCP surface.
+status. Its `ready_for_review` value concerns POS finalization only.
+The offline `IssueCheck` integration test uses a confirmed preview and
+migration 088 to exercise recovery without installing the fixture outbox.
 [Current MCP coverage](../../MCP-COVERAGE.md#finalize-a-covered-saved-table-check)
 
-A future fiscal status view must expose the same evidence-backed pending,
+The [saved-check status](../../FISCAL.md) exposes the same evidence-backed pending,
 issued, or needs-reconciliation status through MCP under the same grants,
 flags, business and outlet scope. Approval, issuance and any retry that can
 issue require an authorized native handoff that rechecks permissions.

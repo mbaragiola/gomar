@@ -35,7 +35,7 @@ const add = (product: string) => app!.get(`[aria-label="Agregar ${product}"]`)
 const pay = () => app!.get('select')
 const table = () => app!.get('input[inputmode=numeric]')
 const receipt = (estado = 'sin_cobro') => ({
-  id_cuenta: '42', id_solicitud: transfer()?.id, estado, mesa: 17, total_centavos: 750,
+  estado_fiscal: 'pending', id_cuenta: '42', id_solicitud: transfer()?.id, estado, mesa: 17, total_centavos: 750,
   items: [{ producto_id: 7, revision: 4, cantidad: 1, nombre: 'Pan', precio_centavos: 750 }],
 })
 const refusal = (detail: string, rejection = 'mesa_ocupada') =>
@@ -683,4 +683,19 @@ it('offers retirement only after refreshing a successful tender correction', asy
   await button('Confirmar retiro').trigger('click')
   await flushPromises()
   expect(app.text()).toContain('Cuenta retirada: mesa 17')
+})
+
+it.each([
+  ['pending', 'pendiente'],
+  ['issued', 'emitido'],
+  ['needs_reconciliation', 'requiere conciliación'],
+])('shows fiscal status %s independently of payment records', async (status, label) => {
+  await openSavedTable(tableLink + '&check=' + checkRef)
+  vi.mocked(fetch).mockImplementationOnce(() => answer({ ...receipt('con_registros'), estado_fiscal: status }))
+  await button('Consultar mesa').trigger('click')
+  await flushPromises()
+  expect(app!.text()).toContain('comprobante fiscal: ' + label)
+  expect(app!.text()).toContain('No es una factura ni acredita un pago.')
+  await table().setValue('18')
+  expect(app!.text()).not.toContain('comprobante fiscal')
 })

@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError, request } from '../api'
 import ManualTender from './ManualTender.vue'
-import { hasTableHandoffMarker, isTableCheck, tableHandoff, type TableCheck } from './tableSave'
+import { fiscalLabels, hasTableHandoffMarker, isTableCheck, tableHandoff, type TableCheck } from './tableSave'
 import type { Context } from './model'
 
 const props = defineProps<{
@@ -186,6 +186,10 @@ onUnmounted(() => {
       </ul>
       <strong>Total de la cuenta: {{ formatMoney(receipt.total_centavos) }}</strong>
       <p>No es una factura ni acredita un pago.</p>
+      <p v-if="receipt.estado !== 'retirada'">
+        comprobante fiscal: <strong>{{ fiscalLabels[receipt.estado_fiscal] }}</strong>
+        <span v-if="receipt.estado_fiscal === 'needs_reconciliation'"> · verificá la autorización antes de volver a emitir.</span>
+      </p>
       <ManualTender
         v-if="allowTender && loaded && (loaded.estado === 'sin_cobro' || loaded.estado === 'con_registros')"
         :key="loaded.id_cuenta" :scope="scope" :table="loaded.mesa" :check="loaded.id_cuenta"

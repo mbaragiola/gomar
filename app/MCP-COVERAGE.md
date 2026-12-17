@@ -340,10 +340,16 @@ staff in the same branch. The transfer doesn't register a sale, payment,
 stock change, reservation, or fiscal document. An operator can retire a saved check and free the table for another check; this doesn't edit or settle it. Retirement preserves the original check and reason.
 
 `gomar_read_pos_table_check` returns the saved table number, total in ARS
-cents, status, and a same-origin **Caja** handoff pinned to that saved
+cents, POS status, `fiscal_status`, and a same-origin **Caja** handoff pinned to that saved
 check. It uses a key pinned to the exact branch and the same POS roles as
 the native view. It returns no item details, payment data, or write
 credential.
+
+The [fiscal status](FISCAL.md) is read-only. Caja shows `estado_fiscal`
+with the same value as MCP (`pending`, `issued` or `needs_reconciliation`).
+The packaged table journey checks all three values, denied roles and scope,
+and the pinned handoff. No CAE, issuer data or issuance capability is shared.
+Approval, issuance and reconciliation are unavailable in both clients.
 
 An authorized register in the matching business and branch prefills the
 table. Opening the link makes no table-check request or write. Caja leaves any
