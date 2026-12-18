@@ -127,8 +127,8 @@ onMounted(() => sync())
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
           <label>Opción {{ state.first_contact + i }} · Nombre en el menú<input v-model.trim="row.Label" :data-focus-next="i === state.options.contacts.length - 1 ? true : undefined" required maxlength="32" placeholder="Eventos"></label>
           <label>WhatsApp con código de país<input v-model.trim="row.Phone" required type="tel" autocomplete="off" placeholder="+54 9 …"></label>
-          <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir en el menú</button>
-          <button type="button" class="secondary" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
+          <button v-if="i" type="button" class="secondary" :aria-label="`Subir en el menú · opción ${state.first_contact + i} · ${row.Label || 'Sin nombre'}`" @click="move(state.options.contacts, i)">Subir en el menú</button>
+          <button type="button" class="secondary" :aria-label="`Quitar · opción ${state.first_contact + i} · ${row.Label || 'Sin nombre'}`" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
         </div>
         <button v-if="state.options.contacts.length < 8" data-focus-next class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar opción al menú</button>
       </fieldset>

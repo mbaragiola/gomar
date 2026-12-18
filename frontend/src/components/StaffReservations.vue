@@ -43,6 +43,10 @@ const cancellation = ref<Booking | null>(null)
 const settings = reactive<Settings>({ venue: '', display_name: '', cancellation_policy: '', enabled: false })
 const statuses: Record<Status, string> = { pending: 'Pendiente', confirmed: 'Confirmada', cancelled: 'Cancelada', expired: 'Vencida' }
 
+function bookingLabel(row: Booking, index: number) {
+  return `${row.guest_name} · ${localDateTime(row.start_at)} · reserva ${index + 1}`
+}
+
 function showError(err: unknown, fallback: string) {
   problem.value = err instanceof ApiError ? err.message : fallback
 }
@@ -228,16 +232,16 @@ onMounted(load)
     <p v-if="truncated" role="status">Hay más reservas de las que se pueden mostrar para esta fecha.</p>
     <p v-if="!rows.length && !problem && !busy">No hay reservas para esa fecha.</p>
     <ul v-else-if="rows.length" class="gomar-feature-list">
-      <li v-for="row in rows" :key="row.id" class="gomar-feature-article">
+      <li v-for="(row, index) in rows" :key="row.id" class="gomar-feature-article">
         <strong>{{ row.guest_name }}</strong>
         <p>{{ localDateTime(row.start_at) }} · {{ row.party_size }} personas · {{ statuses[row.status] }}</p>
         <p v-if="row.table_label">Mesa: {{ row.table_label }}</p>
         <p v-if="row.cancellation_policy" class="gomar-feature-text">Política al solicitar: {{ row.cancellation_policy }}</p>
         <div v-if="canEdit && (row.status === 'pending' || row.status === 'confirmed')" class="gomar-feature-actions">
-          <button v-if="row.status === 'pending'" type="button" :disabled="busy" @click="action(row, 'confirm')">Confirmar reserva</button>
-          <button type="button" :disabled="busy" @click="cancellation = row">Cancelar reserva</button>
+          <button v-if="row.status === 'pending'" type="button" :disabled="busy" :aria-label="`Confirmar reserva · ${bookingLabel(row, index)}`" @click="action(row, 'confirm')">Confirmar reserva</button>
+          <button type="button" :disabled="busy" :aria-label="`Cancelar reserva · ${bookingLabel(row, index)}`" @click="cancellation = row">Cancelar reserva</button>
         </div>
-        <BookingNotice v-if="canEdit && (row.status === 'confirmed' || row.status === 'cancelled')" :key="path + row.id + row.status" :path="`${path}/${row.id}/notice`" />
+        <BookingNotice v-if="canEdit && (row.status === 'confirmed' || row.status === 'cancelled')" :key="path + row.id + row.status" :path="`${path}/${row.id}/notice`" :booking="bookingLabel(row, index)" />
       </li>
     </ul>
     <div v-if="cancellation" class="gomar-feature-article" role="group" aria-label="Confirmar cancelación">

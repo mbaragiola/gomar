@@ -19,6 +19,12 @@ const busy = ref(false)
 const status = ref('')
 const selected = computed(() => data.value?.members.find(m => m.id === member.value))
 const reading = ref<{ id: string, fields: Record<string, string> }>()
+function description(item: Item) {
+  const kind = item.kind === 'invoice' ? 'Factura' : 'Comprobante de pago'
+  const source = item.source === 'email' ? 'Correo sin verificar' : 'WhatsApp'
+  return `${kind} · ${source} · ${new Date(item.received * 1000).toLocaleString('es-AR')}`
+}
+
 async function read(item: Item) {
   busy.value = true
   error.value = ''
@@ -131,20 +137,22 @@ async function getFile(item: Item) {
         <h2 data-focus-next tabindex="-1">Pendientes de revisión · {{ data.total }}</h2>
         <p v-if="data.total > data.items.length">Se muestran los 100 más antiguos. Al retirar archivos aparecen los siguientes.</p>
         <p>Verificá el origen y los importes. Los archivos se retiran a los 7 días. La revisión no registra compras ni pagos.</p>
-        <div v-for="item in data.items" :key="item.id" class="entry">
-          <span>{{ item.kind === 'invoice' ? 'Factura' : 'Comprobante de pago' }} · {{ item.source === 'email' ? 'Correo sin verificar' : 'WhatsApp' }} · {{ new Date(item.received * 1000).toLocaleString('es-AR') }}</span>
-          <strong v-if="item.conflict">Duplicado con conflicto entre factura y pago. Verificá el tipo.</strong>
-          <span v-else-if="item.duplicate">Archivo duplicado</span>
-          <button class="secondary" :disabled="busy" @click="read(item)">Leer datos</button>
-          <div v-if="reading?.id === item.id">
-            <p>Primera página · {{ Object.keys(reading.fields).length ? 'Confianza baja. Compará los datos con el original.' : 'Sin datos reconocidos. Revisá el original.' }}</p>
-            <p>Proveedor sugerido · {{ reading.fields.proveedor || 'Sin identificar' }}</p>
-            <p>Fecha · {{ reading.fields.fecha || 'Sin identificar' }} · Vencimiento · {{ reading.fields.vencimiento || 'Sin identificar' }}</p>
-            <p>Total · {{ reading.fields.total || 'Sin identificar' }} · Impuestos · {{ reading.fields.impuestos || 'Sin identificar' }}</p>
-          </div>
-          <button class="secondary" @click="getFile(item)">Descargar</button>
-          <button v-if="data.review" class="secondary" :disabled="busy" @click="review(item.id)">Marcar revisado y retirar</button>
-        </div>
+        <ul v-if="data.items.length" aria-label="Archivos pendientes de revisión">
+          <li v-for="(item, index) in data.items" :key="item.id" class="entry">
+            <span>{{ description(item) }}</span>
+            <strong v-if="item.conflict">Duplicado con conflicto entre factura y pago. Verificá el tipo.</strong>
+            <span v-else-if="item.duplicate">Archivo duplicado</span>
+            <button class="secondary" :disabled="busy" :aria-label="`Leer datos · archivo ${index + 1} · ${description(item)}`" @click="read(item)">Leer datos</button>
+            <div v-if="reading?.id === item.id">
+              <p>Primera página · {{ Object.keys(reading.fields).length ? 'Confianza baja. Compará los datos con el original.' : 'Sin datos reconocidos. Revisá el original.' }}</p>
+              <p>Proveedor sugerido · {{ reading.fields.proveedor || 'Sin identificar' }}</p>
+              <p>Fecha · {{ reading.fields.fecha || 'Sin identificar' }} · Vencimiento · {{ reading.fields.vencimiento || 'Sin identificar' }}</p>
+              <p>Total · {{ reading.fields.total || 'Sin identificar' }} · Impuestos · {{ reading.fields.impuestos || 'Sin identificar' }}</p>
+            </div>
+            <button class="secondary" :aria-label="`Descargar · archivo ${index + 1} · ${description(item)}`" @click="getFile(item)">Descargar</button>
+            <button v-if="data.review" class="secondary" :disabled="busy" :aria-label="`Marcar revisado y retirar · archivo ${index + 1} · ${description(item)}`" @click="review(item.id)">Marcar revisado y retirar</button>
+          </li>
+        </ul>
       </section>
     </template>
   </details>
@@ -153,6 +161,7 @@ async function getFile(item: Item) {
 <style scoped>
 .inbox { padding: 1rem; overflow-wrap: anywhere; }
 summary { font-weight: 700; cursor: pointer; margin-bottom: 1rem; }
+ul { padding: 0; }
 form, .entry { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-block: 1rem; }
 label { display: grid; min-width: 0; flex: 1 1 13rem; gap: .35rem; }
 select, input { width: 100%; min-width: 0; }

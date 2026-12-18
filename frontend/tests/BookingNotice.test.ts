@@ -11,7 +11,7 @@ it('requires a separate click on the reviewed decision and reads its receipt', a
     .mockResolvedValueOnce(new Response('{}'))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ...preview, review: '', status: 'Aviso entregado.' })))
   vi.stubGlobal('fetch', fetch)
-  const panel = mount(BookingNotice, { props: { path: '/reservations/1/notice' } })
+  const panel = mount(BookingNotice, { props: { path: '/reservations/1/notice', booking: 'Reserva de prueba' } })
   expect(fetch).not.toHaveBeenCalled()
   await panel.get('button').trigger('click')
   await flushPromises()
