@@ -892,6 +892,12 @@ The dashboard pages through 100 requests at a time. Alerts and the MCP
 waiting count include the entire branch's unanswered requests in the last
 24 hours. The packaged journey checks the 101st guest and a claim on page two.
 
+Pausing and resuming the 30-second timer stays in the current browser
+view because only that view schedules refreshes. Manual reads remain
+available. Each `gomar_open_whatsapp_settings` call reads the current
+scoped count on demand, even while that browser is paused. The packaged
+journey checks the count during pause and the keyboard controls in Reservas.
+
 ### Ziggy answers
 
 Branch administrators use `gomar_open_whatsapp_settings` to see the published
