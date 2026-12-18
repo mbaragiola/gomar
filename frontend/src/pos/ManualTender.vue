@@ -183,11 +183,11 @@ onUnmounted(() => controller.abort())
     </p>
     <template v-if="status">
       <ul aria-label="Historial de registros de pago">
-        <li v-for="entry in status.registros" :key="entry.id_registro">
+        <li v-for="(entry, index) in status.registros" :key="entry.id_registro">
           <template v-if="entry.tipo === 'record' && entry.medio && entry.importe_centavos">
             {{ paymentLabels[entry.medio] }} · {{ formatMoney(entry.importe_centavos) }}
             <span v-if="corrected.has(entry.id_registro)"> · Corregido</span>
-            <button v-else type="button" :disabled="busy || uncertain || confirming" @click="correcting = entry.id_registro; reason = ''">Corregir registro</button>
+            <button v-else type="button" :disabled="busy || uncertain || confirming" :aria-label="`Corregir registro · pago ${index + 1} de mesa ${table} · ${paymentLabels[entry.medio]} · ${formatMoney(entry.importe_centavos)}`" @click="correcting = entry.id_registro; reason = ''">Corregir registro</button>
           </template>
           <span v-else-if="entry.motivo">Corrección: {{ reasons[entry.motivo] }}</span>
         </li>

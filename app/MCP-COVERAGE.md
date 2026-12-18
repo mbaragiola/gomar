@@ -833,6 +833,13 @@ removal, cancelled table retirement and completed table sale. The native
 steps below still require the signed-in operator. No extracted fields,
 private channels or new write permissions are included in MCP responses.
 
+The browser names repeated actions with the visible verb and row context
+after the handoff. Chrome selects specific inbox, WhatsApp, reservation
+and payment actions by those names. Labels use the authorized view's
+existing data. The MCP tools retain their scoped responses and never
+receive the browser labels, guest names, file descriptions or chat suffixes
+from this change.
+
 ### Staff inbox
 
 `gomar_open_staff_inbox` returns the caller's pending count and opens
