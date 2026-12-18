@@ -27,19 +27,54 @@ async function open(fetch: unknown, canRename = true) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Sesiones de propuestas', () => {
+  it('uses one scoped GET on open and refresh, then DELETE and one GET on revoke', async () => {
+    const groups = { pos_product_rename: [pending()], stock_minimum_change: [pending()] }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
+      .mockResolvedValueOnce(result({ sessions: [session()], proposals: groups }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_rename: [{ ...pending(), status: 'revoked' }] } }))
+    vi.stubGlobal('fetch', fetch)
+    const panel = mount(McpProposalSessions, { props: {
+      entity: 2, outlet: 7, outletName: 'Centro', businessName: 'Empresa', canRename: true,
+      canReviewDocuments: true, canCreateReconciliationDraft: true, canEditDocuments: true,
+      canCorrectDocumentNumber: true, canCorrectDocumentPointOfSale: true, canAdjustStock: true,
+      canChangeCatalog: true, canConfirmReservations: true, canAddReservationTable: true,
+      canAddReservationSlot: true, canChangeReservationPolicy: true, canChangeOutletDisplayLabel: true,
+      canCancelReservations: true, canCreateProducts: true, canSetStockMinimum: true,
+      canChangeStockTracking: true, canSetupStockProduct: true, canChangeSupplierName: true,
+    } })
+    const click = async (label: string) => {
+      await button(panel, label).trigger('click')
+      await flushPromises()
+    }
+    const get = [base + '/proposal-sessions', expect.objectContaining({ cache: 'no-store' })]
+    await click('Sesiones de propuestas')
+    expect(fetch.mock.calls).toEqual([get])
+    expect(panel.text()).toContain('No hay sesiones activas')
+    await click('Actualizar sesiones y propuestas')
+    expect(fetch.mock.calls).toEqual([get, get])
+    expect(button(panel, 'Ver propuesta 8')).toBeTruthy()
+    expect(button(panel, 'Ver propuesta 8 de mínimo de stock')).toBeTruthy()
+    await click('Revocar sesión 3')
+    expect(fetch.mock.calls).toEqual([get, get, [keyPath + '/3', expect.objectContaining({ method: 'DELETE' })], get])
+    expect(panel.text()).toContain('No hay sesiones activas')
+    expect(button(panel, 'Ver propuesta 8')).toBeTruthy()
+    expect(button(panel, 'Ver propuesta 8 de mínimo de stock')).toBeUndefined()
+    panel.unmount()
+  })
+
   it('requires an initially unchecked named action and never recovers the key after hiding it', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
       .mockResolvedValueOnce(result({ ...session(), token }, 201))
-      .mockResolvedValueOnce(result({ sessions: [session()] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [session()], proposals: {} }))
     const panel = await open(fetch)
     const checkbox = panel.get('input[type=checkbox]')
     expect((checkbox.element as HTMLInputElement).checked).toBe(false)
     expect(button(panel, 'Crear sesión de propuestas').attributes()).toHaveProperty('disabled')
     await button(panel, 'Crear sesión de propuestas').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(1)
     await checkbox.setValue(true)
     await button(panel, 'Crear sesión de propuestas').trigger('click')
     await flushPromises()
@@ -61,9 +96,9 @@ describe('Sesiones de propuestas', () => {
 
   it('allows the same actor to revoke through management even with no rename capability', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [session()] }))
+      .mockResolvedValueOnce(result({ sessions: [session()], proposals: {} }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
     const panel = await open(fetch, false)
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(panel.find('input[type=checkbox]').exists()).toBe(false)
@@ -77,14 +112,12 @@ describe('Sesiones de propuestas', () => {
   it.each(['approve', 'reject', 'stale'] as const)('checks exact rename and requires an explicit %s', async outcome => {
     const success = outcome === 'approve'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_rename: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), rename, digest }))
       .mockResolvedValueOnce(outcome === 'stale'
         ? result({ detail: token }, 409)
         : result({ ...pending(), status: success ? 'approved' : 'rejected', ...(success ? { product_id: 4, product_revision: 6 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
     const panel = await open(fetch)
     await button(panel, 'Ver propuesta 8').trigger('click')
     await flushPromises()
@@ -98,11 +131,11 @@ describe('Sesiones de propuestas', () => {
     const begin = reject ? 'Rechazar propuesta' : 'Continuar con este cambio'
     await button(panel, begin).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, begin).trigger('click')
     await button(panel, reject ? 'Sí, rechazar' : 'Confirmar cambio de nombre').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls[3]).toEqual([proposals + '/8/decision', expect.objectContaining({
+    expect(fetch.mock.calls[2]).toEqual([proposals + '/8/decision', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ decision: reject ? 'reject' : 'approve', digest, confirm: true }),
     })])
     expect(fetch.mock.calls.filter(call => call[1].method === 'POST')).toHaveLength(1)
@@ -128,9 +161,7 @@ describe('Propuestas para revisar comprobantes', () => {
 
   it('offers two independent unchecked actions, but issues only the one selected', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
       .mockResolvedValueOnce(result({ ...session(), actions: ['document_draft_review'], token }, 201))
     const panel = await openReview(fetch, true)
     const [pos, doc] = panel.findAll<HTMLInputElement>('input[type=checkbox]')
@@ -154,8 +185,7 @@ describe('Propuestas para revisar comprobantes', () => {
 
   it('can approve a legacy revision zero and checks the new revision is one', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { document_draft_review: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), review: { ...review, expected_revision: 0 }, digest }))
       .mockResolvedValueOnce(result({ ...pending(), status: 'approved', document_id: 31, document_revision: 1 }))
     const panel = await openReview(fetch, false)
@@ -171,8 +201,7 @@ describe('Propuestas para revisar comprobantes', () => {
 
   it.each([null, undefined, -1])('refuses invalid revision %s', async expected_revision => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { document_draft_review: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), review: { ...review, expected_revision }, digest }))
     const panel = await openReview(fetch, false)
     await button(panel, 'Ver propuesta 8 de revisión').trigger('click')
@@ -184,17 +213,13 @@ describe('Propuestas para revisar comprobantes', () => {
 
   it.each(['approve', 'reject', 'stale'] as const)('shows the exact safe preview and handles %s only for the document', async outcome => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_rename: [pending()], document_draft_review: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), review, digest }))
       .mockResolvedValueOnce(outcome === 'stale'
         ? result({ detail: token }, 409)
         : result({ ...pending(), status: outcome === 'approve' ? 'approved' : 'rejected',
           ...(outcome === 'approve' ? { document_id: 31, document_revision: 3 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_rename: [pending()], document_draft_review: [pending()] } }))
     const panel = await openReview(fetch, true)
     await button(panel, 'Ver propuesta 8 de revisión').trigger('click')
     await flushPromises()
@@ -207,11 +232,11 @@ describe('Propuestas para revisar comprobantes', () => {
     const begin = reject ? 'Rechazar propuesta' : 'Continuar con la revisión'
     await button(panel, begin).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, begin).trigger('click')
     await button(panel, reject ? 'Sí, rechazar' : 'Marcar como revisado').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls[4]).toEqual([reviewPath + '/8/decision', expect.objectContaining({
+    expect(fetch.mock.calls[2]).toEqual([reviewPath + '/8/decision', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ decision: reject ? 'reject' : 'approve', digest, confirm: true }),
     })])
     expect(fetch.mock.calls.filter(call => call[1].method === 'POST')).toHaveLength(1)
@@ -235,10 +260,7 @@ describe('Borradores vacíos de conciliación', () => {
 
   it('starts unchecked and issues only the explicitly chosen reconciliation action', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
       .mockResolvedValueOnce(result({ ...session(), actions: [action], token }, 201))
     const panel = await openDraft(fetch, true)
     const [pos, review, draft] = panel.findAll<HTMLInputElement>('input[type=checkbox]')
@@ -267,14 +289,12 @@ describe('Borradores vacíos de conciliación', () => {
     const approved = outcome === 'approve'
     const rejected = outcome === 'reject'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { reconciliation_draft_create: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), draft: { match_reference }, digest }))
       .mockResolvedValueOnce(outcome === 'stale'
         ? result({ detail: token }, 409)
         : result({ ...pending(), status: approved ? 'approved' : 'rejected', ...(approved ? { run_id: 42 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { reconciliation_draft_create: [pending()] } }))
     const panel = await openDraft(fetch)
     await button(panel, 'Ver propuesta 8 de conciliación').trigger('click')
     await flushPromises()
@@ -284,11 +304,11 @@ describe('Borradores vacíos de conciliación', () => {
     const begin = rejected ? 'Rechazar propuesta' : 'Continuar con el borrador'
     await button(panel, begin).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, begin).trigger('click')
     await button(panel, rejected ? 'Sí, rechazar' : 'Crear borrador vacío').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls[3]).toEqual([draftPath + '/8/decision', expect.objectContaining({
+    expect(fetch.mock.calls[2]).toEqual([draftPath + '/8/decision', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ decision: rejected ? 'reject' : 'approve', digest, confirm: true }),
     })])
     expect(fetch.mock.calls.filter(call => call[1].method === 'POST')).toHaveLength(1)
@@ -299,8 +319,7 @@ describe('Borradores vacíos de conciliación', () => {
 
   it.each([null, undefined, 'false'])('refuses a non-boolean match-reference %s', async match_reference => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { reconciliation_draft_create: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), draft: { match_reference }, digest }))
     const panel = await openDraft(fetch)
     await button(panel, 'Ver propuesta 8 de conciliación').trigger('click')
@@ -329,8 +348,7 @@ describe('Editar fechas e importes de un borrador', () => {
   it('starts unchecked and issues only the edit action with its exact flag', async () => {
     const action = 'document_draft_edit'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
       .mockResolvedValueOnce(result({ ...session(), actions: [action], token }, 201))
     const panel = await openEdit(fetch)
     const checkbox = panel.get<HTMLInputElement>('input[type=checkbox]')
@@ -352,14 +370,12 @@ describe('Editar fechas e importes de un borrador', () => {
     const approved = outcome === 'approve'
     const rejected = outcome === 'reject'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { document_draft_edit: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), edit, digest }))
       .mockResolvedValueOnce(outcome === 'stale'
         ? result({ detail: token }, 409)
         : result({ ...pending(), status: approved ? 'approved' : 'rejected', ...(approved ? { document_id: 14, document_revision: 1 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { document_draft_edit: [pending()] } }))
     const panel = await openEdit(fetch)
     await button(panel, 'Ver propuesta 8 de edición').trigger('click')
     await flushPromises()
@@ -374,11 +390,11 @@ describe('Editar fechas e importes de un borrador', () => {
     const begin = rejected ? 'Rechazar propuesta' : 'Continuar con la edición'
     await button(panel, begin).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, begin).trigger('click')
     await button(panel, rejected ? 'Sí, rechazar' : 'Guardar fechas e importes').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls[3]).toEqual([editPath + '/8/decision', expect.objectContaining({
+    expect(fetch.mock.calls[2]).toEqual([editPath + '/8/decision', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ decision: rejected ? 'reject' : 'approve', digest, confirm: true }),
     })])
     expect(fetch.mock.calls.filter(call => call[1].method === 'POST')).toHaveLength(1)
@@ -389,8 +405,7 @@ describe('Editar fechas e importes de un borrador', () => {
 
   it('does not confuse absent values with explicit nulls in a pending preview', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { document_draft_edit: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), edit: { ...edit, after: { ...edit.after, tax_minor: undefined } }, digest }))
     const panel = await openEdit(fetch)
     await button(panel, 'Ver propuesta 8 de edición').trigger('click')
@@ -417,9 +432,7 @@ describe('Ajustes de stock', () => {
 
   it('offers two unchecked actions and issues only the selected stock action', async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
       .mockResolvedValueOnce(result({ ...session(), actions: ['stock_physical_count'], token }, 201))
     const panel = await openStock(fetch)
     const [merma, conteo] = panel.findAll<HTMLInputElement>('input[type=checkbox]')
@@ -447,16 +460,12 @@ describe('Ajustes de stock', () => {
     const approved = outcome === 'approve'
     const rejected = outcome === 'reject'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { stock_waste_record: [pending()], stock_physical_count: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), adjustment: physical ? count : waste, digest }))
       .mockResolvedValueOnce(outcome === 'stale'
         ? result({ detail: token }, 409)
         : result({ ...pending(), status: approved ? 'approved' : 'rejected', ...(approved ? { movement_id: 23 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { stock_waste_record: [pending()], stock_physical_count: [pending()] } }))
     const panel = await openStock(fetch)
     await button(panel, 'Ver propuesta 8 de ' + (physical ? 'conteo' : 'merma')).trigger('click')
     await flushPromises()
@@ -470,11 +479,11 @@ describe('Ajustes de stock', () => {
     const begin = rejected ? 'Rechazar propuesta' : physical ? 'Continuar con el conteo' : 'Continuar con la merma'
     await button(panel, begin).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, begin).trigger('click')
     await button(panel, rejected ? 'Sí, rechazar' : physical ? 'Registrar conteo físico' : 'Registrar merma').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls[4]).toEqual([(physical ? countPath : wastePath) + '/8/decision', expect.objectContaining({
+    expect(fetch.mock.calls[2]).toEqual([(physical ? countPath : wastePath) + '/8/decision', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ decision: rejected ? 'reject' : 'approve', digest, confirm: true }),
     })])
     expect(fetch.mock.calls.filter(call => call[1].method === 'POST')).toHaveLength(1)
@@ -489,9 +498,7 @@ describe('Ajustes de stock', () => {
     { physical: true, adjustment: { ...count, delta: 7 } },
   ])('refuses mismatched or invalid pending stock previews', async ({ physical, adjustment }) => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { stock_waste_record: [pending()], stock_physical_count: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), adjustment, digest }))
     const panel = await openStock(fetch)
     await button(panel, 'Ver propuesta 8 de ' + (physical ? 'conteo' : 'merma')).trigger('click')
@@ -518,10 +525,7 @@ describe('Precio y disponibilidad de caja', () => {
   it('requires one explicit named action and shows the exact per-action CLI switch', async () => {
     const action = 'pos_product_availability_change'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: {} }))
       .mockResolvedValueOnce(result({ ...session(), actions: [action], token }, 201))
     const panel = await openCatalog(fetch)
     const [priceChoice, availabilityChoice] = panel.findAll<HTMLInputElement>('input[type=checkbox]')
@@ -551,17 +555,11 @@ describe('Precio y disponibilidad de caja', () => {
     const rejected = outcome === 'reject'
     const kind = changePrice ? 'precio' : 'disponibilidad'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_price_change: [pending()], pos_product_availability_change: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), change: changePrice ? price : availability, digest }))
       .mockResolvedValueOnce(outcome === 'stale' ? result({ detail: token }, 409)
         : result({ ...pending(), status: approved ? 'approved' : 'rejected', ...(approved ? { product_id: 17, product_revision: 6 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_price_change: [pending()], pos_product_availability_change: [pending()] } }))
     const panel = await openCatalog(fetch)
     await button(panel, 'Ver propuesta 8 de ' + kind).trigger('click')
     await flushPromises()
@@ -575,11 +573,11 @@ describe('Precio y disponibilidad de caja', () => {
     const proceed = rejected ? 'Rechazar propuesta' : changePrice ? 'Continuar con el precio' : 'Continuar con la disponibilidad'
     await button(panel, proceed).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(5)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, proceed).trigger('click')
     await button(panel, rejected ? 'Sí, rechazar' : changePrice ? 'Confirmar nuevo precio' : 'Confirmar disponibilidad').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls[5]).toEqual([base + (changePrice ? '/pos-price-proposals' : '/pos-availability-proposals') + '/8/decision', expect.objectContaining({
+    expect(fetch.mock.calls[2]).toEqual([base + (changePrice ? '/pos-price-proposals' : '/pos-availability-proposals') + '/8/decision', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ decision: rejected ? 'reject' : 'approve', digest, confirm: true }),
     })])
     expect(fetch.mock.calls.filter(call => call[1].method === 'POST')).toHaveLength(1)
@@ -595,10 +593,7 @@ describe('Precio y disponibilidad de caja', () => {
     { change: { ...availability, active: undefined }, kind: 'disponibilidad' },
   ])('refuses incomplete or mixed changes in $kind', async ({ change, kind }) => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
-      .mockResolvedValueOnce(result({ proposals: [] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_price_change: [pending()], pos_product_availability_change: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), change, digest }))
     const panel = await openCatalog(fetch)
     await button(panel, 'Ver propuesta 8 de ' + kind).trigger('click')
@@ -627,8 +622,7 @@ describe('Confirmación de una reserva', () => {
   }
   function fakeFetch(reply: Response, preview = confirmation) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { reservation_confirm: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({
         ...pending(), digest, confirmation: { ...preview, guest_name: 'name sentinel', guest_phone: 'phone sentinel' },
       }))
@@ -722,8 +716,7 @@ describe('Cancelación de una reserva', () => {
   }
   function fakeFetch(reply: () => Promise<Response>, data: object = cancellation) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path || url === confirmPath) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { reservation_cancel: [pending()], reservation_confirm: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({
         ...pending(), digest, cancellation: { ...data, guest_name: 'name sentinel', guest_phone: 'phone sentinel' },
       }))
@@ -852,20 +845,18 @@ describe('Alta de un producto de caja', () => {
     const approved = outcome === 'approve'
     const reject = outcome === 'reject'
     const fetch = vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_create: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), product, digest }))
       .mockResolvedValueOnce(outcome === 'stale' ? result({}, 409)
         : result({ ...pending(), status: approved ? 'approved' : 'rejected', ...(approved ? { product_id: 17, product_revision: 1 } : {}) }))
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_create: [pending()] } }))
     const panel = await openCreate(fetch)
     const choice = panel.get('input[type=checkbox]')
     expect((choice.element as HTMLInputElement).checked).toBe(false)
     expect(button(panel, 'Crear sesión de propuestas').attributes()).toHaveProperty('disabled')
     await choice.setValue(true)
     expect(panel.text()).toContain('--proposal-session-action=pos_product_create')
-    expect(fetch.mock.calls[1][0]).toBe(path)
+    expect(fetch.mock.calls[0][0]).toBe(base + '/proposal-sessions')
     await button(panel, 'Ver propuesta 8 de nuevo producto').trigger('click')
     await flushPromises()
     const view = panel.get('[aria-label="Vista previa de la propuesta"]')
@@ -874,7 +865,7 @@ describe('Alta de un producto de caja', () => {
     const proceed = reject ? 'Rechazar propuesta' : 'Continuar con el nuevo producto'
     await button(panel, proceed).trigger('click')
     await button(panel, 'Volver sin cambios').trigger('click')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(2)
     await button(panel, proceed).trigger('click')
     await button(panel, reject ? 'Sí, rechazar' : 'Crear producto de caja').trigger('click')
     await flushPromises()
@@ -886,8 +877,7 @@ describe('Alta de un producto de caja', () => {
 
   it.each([{ active: undefined }, { price_minor: 0 }, { currency: 'USD' }, { catalog_count: 500 }])('refuses an invalid preview %j', async overrides => {
     const panel = await openCreate(vi.fn()
-      .mockResolvedValueOnce(result({ sessions: [] }))
-      .mockResolvedValueOnce(result({ proposals: [pending()] }))
+      .mockResolvedValueOnce(result({ sessions: [], proposals: { pos_product_create: [pending()] } }))
       .mockResolvedValueOnce(result({ ...pending(), product: { ...product, ...overrides }, digest })))
     await button(panel, 'Ver propuesta 8 de nuevo producto').trigger('click')
     await flushPromises()
@@ -900,8 +890,7 @@ describe('Mínimo de stock', () => {
   const minimumChange = { product_id: 4, expected_revision: 5, name: 'Producto local', current_minimum: 1_000_000, minimum: 0 }
   function fakeFetch(decision: Response, change: unknown = minimumChange) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { stock_minimum_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, minimum_change: change }))
       if (url === path + '/8/decision') return Promise.resolve(decision)
       throw Error('unexpected test request')
@@ -999,8 +988,7 @@ describe('Razón social de proveedores', () => {
   }
   function fakeFetch(reply: Response, preview: unknown = supplier) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { supplier_legal_name_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({
         ...pending(), digest, supplier: { ...preview as object, cuit: 'tax-sentinel', contact: 'contact-sentinel' },
       }))
@@ -1107,8 +1095,7 @@ describe('Seguimiento de stock', () => {
   const enable = { ...disable, current_tracking_enabled: false, tracking_enabled: true }
   function fakeFetch(reply: Response, change: unknown = disable) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { stock_tracking_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, tracking_change: change }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1219,8 +1206,7 @@ describe('Configuración inicial de stock', () => {
   const setup = { product_id: 4, expected_revision: 5, name: 'Producto local', minimum: 0, tracking_enabled: false }
   function fakeFetch(reply: Response, preview: unknown = setup) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { stock_product_setup: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, stock_setup: preview }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1307,8 +1293,7 @@ describe('Mesa para un local de reservas desactivado', () => {
   const table = { table_number: 11, table_label: 'Mesa 11', capacity: 6, venue_enabled: false }
   function fakeFetch(reply: Response, preview: unknown = table) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { reservation_table_add: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, table_add: preview }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1403,8 +1388,7 @@ describe('Turno para un local de reservas desactivado', () => {
   const slot = { start_at: '2030-05-21T01:30:00Z', start_local: '2030-05-20T22:30:00-03:00', timezone: 'America/Argentina/Buenos_Aires', venue_enabled: false }
   function fakeFetch(reply: Response, preview: unknown = slot) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { reservation_slot_add: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, slot_add: preview }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1502,8 +1486,7 @@ describe('Nombre para mostrar de un local', () => {
   const change = { outlet_id: 7, current_name: 'Centro de prueba', name: 'Centro renovado', active: true }
   function fakeFetch(reply: Response, preview: unknown = change) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { outlet_display_label_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, label_change: preview }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1595,8 +1578,7 @@ describe('Número impreso de un comprobante', () => {
   const preview = { document_id: 4, expected_revision: 2, current_reference: 'Factura A 00001-00000008', reference: 'Factura A 00001-00000017' }
   function fakeFetch(reply: Response, change: unknown = preview) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { document_draft_number_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, number_change: change }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1686,8 +1668,7 @@ describe('Aviso previo de cancelación para un local desactivado', () => {
 
   function fakeFetch(reply: Response, preview: unknown = change) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { reservation_cancellation_policy_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, policy_change: preview }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')
@@ -1787,8 +1768,7 @@ describe('Punto de venta impreso de un comprobante', () => {
   const preview = { document_id: 4, expected_revision: 2, current_reference: 'Factura A 00001-00000008', reference: 'Factura A 00017-00000008' }
   function fakeFetch(reply: Response, change: unknown = preview) {
     return vi.fn((url: string) => {
-      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [] }))
-      if (url === path) return Promise.resolve(result({ proposals: [pending()] }))
+      if (url.endsWith('/proposal-sessions')) return Promise.resolve(result({ sessions: [], proposals: { document_draft_point_of_sale_change: [pending()] } }))
       if (url === path + '/8') return Promise.resolve(result({ ...pending(), digest, point_of_sale_change: change }))
       if (url === path + '/8/decision') return Promise.resolve(reply)
       throw Error('unexpected test request')

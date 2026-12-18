@@ -210,10 +210,17 @@ func TestPostgresMCPPOSRenameSessionBoundaries(t *testing.T) {
 	expect(do(router, "GET", item(p.ID), "", "", origin, otherUser), 404, nil)
 	expect(do(router, "GET", item(p.ID), "", "", origin, otherLogin), 404, nil)
 	expect(do(router, "POST", item(p.ID)+"/decision", decisionBody(strings.Repeat("0", 64), "approve", true), "", origin, otherLogin), 404, nil)
-	var sessions struct{ Sessions []namedProposalSession }
+	var sessions struct {
+		Sessions  []namedProposalSession
+		Proposals proposalGroups
+	}
+	expect(do(router, "GET", management, "", "", origin, otherUser), 200, &sessions)
+	if len(sessions.Sessions) != 0 || len(sessions.Proposals) != 0 {
+		t.Fatal(sessions)
+	}
 	w := do(router, "GET", management, "", "", origin, otherLogin)
 	expect(w, 200, &sessions)
-	if len(sessions.Sessions) != 2 || strings.Contains(w.Body.String(), first.Token) || strings.Contains(w.Body.String(), second.Token) {
+	if len(sessions.Proposals) != 0 || len(sessions.Sessions) != 2 || strings.Contains(w.Body.String(), first.Token) || strings.Contains(w.Body.String(), second.Token) {
 		t.Fatal(sessions)
 	}
 	var list struct{ Proposals []posRenameWireReceipt }

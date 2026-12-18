@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
@@ -379,7 +380,23 @@ def journey(chromium):
         }""", [f"{base}/pos-rename-proposals/{rename_id}", f"{base}/stock-minimum-proposals/{reject_id}"])
         assert peer_decisions == [404, 404]
         assert snapshot() == original
+        requests = []
+
+        def record_proposal_request(request):
+            path = urllib.parse.urlsplit(request.url).path
+            if path.startswith("/api/") and "proposal" in path:
+                requests.append((request.method, path))
+
+        owner.on("request", record_proposal_request)
+        overview = ("GET", f"{base}/proposal-sessions")
         panel = review_panel(owner)
+        expect(panel.get_by_role("button", name=f"Ver propuesta {rename_id}", exact=True)).to_be_enabled()
+        expect(panel.get_by_role("button", name=f"Ver propuesta {reject_id} de mínimo de stock", exact=True)).to_be_enabled()
+        assert requests == [overview], requests
+        requests.clear()
+        panel.get_by_role("button", name="Actualizar sesiones y propuestas", exact=True).click()
+        expect(panel).to_have_attribute("aria-busy", "false")
+        assert requests == [overview], requests
         preview = show(panel, rename_id)
         expect(preview.get_by_label("Nombre actual", exact=True)).to_have_text(old_name)
         expect(preview.get_by_label("Nombre propuesto", exact=True)).to_have_text(new_name)
@@ -400,9 +417,13 @@ def journey(chromium):
 
         # Revoking the rename credential does not stop minimum or read calls
         # in the same persistent stdio connection.
+        requests.clear()
         panel.get_by_role("button", name=f"Revocar sesión {rename_session}", exact=True).click()
         expect(panel.get_by_role("button", name=f"Revocar sesión {rename_session}", exact=True)).to_have_count(0)
         expect(panel.get_by_role("button", name=f"Revocar sesión {min_session}", exact=True)).to_be_visible()
+        expect(panel).to_have_attribute("aria-busy", "false")
+        assert requests == [("DELETE", f"/api/v1/auth/mcp-proposal-sessions/{rename_session}"), overview], requests
+        owner.remove_listener("request", record_proposal_request)
         pending(call, rename_tool, "rename", {**rename_input, "expected_revision": 2}, 5, denied=True)
         approve_id = pending(call, minimum_tool, "minimum_change", min_input, 6)
         readback(call, new_name, 2, 1)
