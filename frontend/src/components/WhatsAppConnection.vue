@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { ref, onMounted } from 'vue'
 import { ApiError, request } from '../api'
 
@@ -31,10 +32,13 @@ onMounted(() => sync())
 </script>
 
 <template>
-  <section aria-label="Conexión de WhatsApp">
+  <section v-return-focus="busy" aria-label="Conexión de WhatsApp">
     <h3>Conexión de WhatsApp</h3>
+    <div role="status">
+      <span v-if="busy">Revisando conexión…</span>
+      <strong v-else-if="state">{{ state.state }}</strong>
+    </div>
     <template v-if="state">
-      <strong>{{ state.state }}</strong>
       <p v-if="state.test">Número de prueba · No recibe consultas reales.</p>
       <p>{{ state.next }}</p>
       <p v-if="state.action === 'review'">Pedile a soporte que confirme si tu número admite la coexistencia. En el registro oficial de Meta, elegí usar tu WhatsApp Business actual y seguí los pasos en el teléfono. Conservá el registro y omití la importación del historial. Si cancelaste, retomá con soporte.</p>
@@ -43,7 +47,7 @@ onMounted(() => sync())
       <p>Última verificación · {{ state.checked ? new Date(state.checked * 1000).toLocaleString('es-AR') : 'Sin verificar' }}</p>
       <button v-if="state.action" type="button" :disabled="busy" @click="sync(true)">{{ labels[state.action] }}</button>
     </template>
-    <button type="button" class="secondary" :disabled="busy" @click="sync()">Revisar conexión</button>
+    <button data-focus-next type="button" class="secondary" :disabled="busy" @click="sync()">Revisar conexión</button>
     <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>

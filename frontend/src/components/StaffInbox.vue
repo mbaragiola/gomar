@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onUnmounted, ref } from 'vue'
 import { download, request } from '../api'
 
@@ -15,17 +16,23 @@ const phone = ref('')
 const code = ref('')
 const error = ref('')
 const busy = ref(false)
+const status = ref('')
 const selected = computed(() => data.value?.members.find(m => m.id === member.value))
 const reading = ref<{ id: string, fields: Record<string, string> }>()
 async function read(item: Item) {
   busy.value = true
   error.value = ''
   reading.value = undefined
+  status.value = 'Leyendo datos del archivo…'
   try {
     const fields = await request<Record<string, string> | null>(`${props.path}/${item.id}?suggestions=1`, { cache: 'no-store' })
-    if (active) reading.value = { id: item.id, fields: fields ?? {} }
-  } catch { error.value = 'No se pudo leer el archivo.' }
-  finally { busy.value = false }
+    if (!active) return
+    reading.value = { id: item.id, fields: fields ?? {} }
+    status.value = fields && Object.keys(fields).length ? 'Lectura lista. Compará los datos con el original.' : 'Sin datos reconocidos. Revisá el original.'
+  } catch {
+    status.value = ''
+    error.value = 'No se pudo leer el archivo.'
+  } finally { busy.value = false }
 }
 let active = true
 let timer: number | undefined
@@ -40,6 +47,7 @@ function select() {
 async function update(method = 'GET', body?: object) {
   if (busy.value) return
   busy.value = true
+  status.value = method === 'GET' ? 'Cargando bandeja…' : 'Guardando cambios…'
   reading.value = undefined
   error.value = code.value = ''
   window.clearTimeout(timer)
@@ -49,14 +57,21 @@ async function update(method = 'GET', body?: object) {
       if (!active) return
       if (result.code) {
         code.value = result.code
-        timer = window.setTimeout(() => { code.value = '' }, 600000)
+        status.value = 'Código de vinculación listo.'
+        timer = window.setTimeout(() => {
+          code.value = ''
+          status.value = 'El código de vinculación venció.'
+        }, 600000)
         return
       }
     }
     data.value = await request<Inbox>(props.path, { cache: 'no-store' })
     if (!data.value.members.some(m => m.id === member.value)) member.value = me.value?.id ?? ''
     select()
+    status.value = method === 'PUT' ? 'Canales actualizados.' : method === 'POST' && body && 'action' in body && body.action === 'review'
+      ? 'Archivo revisado y retirado.' : 'Bandeja actualizada.'
   } catch (e) {
+    status.value = ''
     data.value = undefined
     error.value = e instanceof Error ? e.message : 'No se pudo abrir la bandeja.'
   } finally {
@@ -84,10 +99,11 @@ async function getFile(item: Item) {
 </script>
 
 <template>
-  <details class="card inbox" :open="open" @toggle="toggle">
+  <details v-return-focus="busy" class="card inbox" :open="open" @toggle="toggle">
     <summary>Facturas y pagos por correo y WhatsApp</summary>
+    <div role="status">{{ status }}</div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <button class="secondary" :disabled="busy" @click="update()">Actualizar bandeja</button>
+    <button data-focus-next class="secondary" :disabled="busy" @click="update()">Actualizar bandeja</button>
     <template v-if="data">
       <p v-if="me?.suspended">Tus canales están suspendidos.</p>
       <p v-else-if="!data.email_ready">El reenvío de correos todavía no está conectado.</p>
@@ -100,8 +116,8 @@ async function getFile(item: Item) {
       </template>
       <p>Adjuntá la factura en PDF, JPG o PNG de hasta 4 MB. <span v-if="data.receipts">Para un comprobante de pago, empezá el asunto o la descripción con <code>[pago]</code>.</span></p>
       <p v-if="data.blocked">Último envío en cuarentena · {{ new Date(data.blocked * 1000).toLocaleString('es-AR') }}. No guardamos el archivo. Verificá los canales antes de pedir otro envío.</p>
-      <form v-if="data.admin" @submit.prevent="save(false)">
-        <label>Persona del equipo<select v-model="member" required :disabled="busy" @change="select">
+      <form v-if="data.admin" data-focus-group @submit.prevent="save(false)">
+        <label>Persona del equipo<select v-model="member" data-focus-next required :disabled="busy" @change="select">
           <option value="">Elegí una persona</option>
           <option v-for="m in data.members" :key="m.id" :value="m.id">{{ m.name }}{{ m.revoke_only ? ' (solo retirar)' : '' }}{{ m.self ? ' (vos)' : '' }}</option>
         </select></label>
@@ -111,23 +127,25 @@ async function getFile(item: Item) {
         <button v-if="selected && !selected.suspended && (selected.email || selected.phone)" type="button" class="secondary" :disabled="busy" @click="update('PUT', { member, suspend: true })">Suspender canales</button>
         <button type="button" class="secondary" :disabled="busy || !member" @click="save(true)">Retirar canales</button>
       </form>
-      <h3>Pendientes de revisión · {{ data.total }}</h3>
-      <p v-if="data.total > data.items.length">Se muestran los 100 más antiguos. Al retirar archivos aparecen los siguientes.</p>
-      <p>Verificá el origen y los importes. Los archivos se retiran a los 7 días. La revisión no registra compras ni pagos.</p>
-      <div v-for="item in data.items" :key="item.id" class="entry">
-        <span>{{ item.kind === 'invoice' ? 'Factura' : 'Comprobante de pago' }} · {{ item.source === 'email' ? 'Correo sin verificar' : 'WhatsApp' }} · {{ new Date(item.received * 1000).toLocaleString('es-AR') }}</span>
-        <strong v-if="item.conflict">Duplicado con conflicto entre factura y pago. Verificá el tipo.</strong>
-        <span v-else-if="item.duplicate">Archivo duplicado</span>
-        <button class="secondary" :disabled="busy" @click="read(item)">Leer datos</button>
-        <div v-if="reading?.id === item.id">
-          <p>Primera página · {{ Object.keys(reading.fields).length ? 'Confianza baja. Compará los datos con el original.' : 'Sin datos reconocidos. Revisá el original.' }}</p>
-          <p>Proveedor sugerido · {{ reading.fields.proveedor || 'Sin identificar' }}</p>
-          <p>Fecha · {{ reading.fields.fecha || 'Sin identificar' }} · Vencimiento · {{ reading.fields.vencimiento || 'Sin identificar' }}</p>
-          <p>Total · {{ reading.fields.total || 'Sin identificar' }} · Impuestos · {{ reading.fields.impuestos || 'Sin identificar' }}</p>
+      <section data-focus-group>
+        <h2 data-focus-next tabindex="-1">Pendientes de revisión · {{ data.total }}</h2>
+        <p v-if="data.total > data.items.length">Se muestran los 100 más antiguos. Al retirar archivos aparecen los siguientes.</p>
+        <p>Verificá el origen y los importes. Los archivos se retiran a los 7 días. La revisión no registra compras ni pagos.</p>
+        <div v-for="item in data.items" :key="item.id" class="entry">
+          <span>{{ item.kind === 'invoice' ? 'Factura' : 'Comprobante de pago' }} · {{ item.source === 'email' ? 'Correo sin verificar' : 'WhatsApp' }} · {{ new Date(item.received * 1000).toLocaleString('es-AR') }}</span>
+          <strong v-if="item.conflict">Duplicado con conflicto entre factura y pago. Verificá el tipo.</strong>
+          <span v-else-if="item.duplicate">Archivo duplicado</span>
+          <button class="secondary" :disabled="busy" @click="read(item)">Leer datos</button>
+          <div v-if="reading?.id === item.id">
+            <p>Primera página · {{ Object.keys(reading.fields).length ? 'Confianza baja. Compará los datos con el original.' : 'Sin datos reconocidos. Revisá el original.' }}</p>
+            <p>Proveedor sugerido · {{ reading.fields.proveedor || 'Sin identificar' }}</p>
+            <p>Fecha · {{ reading.fields.fecha || 'Sin identificar' }} · Vencimiento · {{ reading.fields.vencimiento || 'Sin identificar' }}</p>
+            <p>Total · {{ reading.fields.total || 'Sin identificar' }} · Impuestos · {{ reading.fields.impuestos || 'Sin identificar' }}</p>
+          </div>
+          <button class="secondary" @click="getFile(item)">Descargar</button>
+          <button v-if="data.review" class="secondary" :disabled="busy" @click="review(item.id)">Marcar revisado y retirar</button>
         </div>
-        <button class="secondary" @click="getFile(item)">Descargar</button>
-        <button v-if="data.review" class="secondary" :disabled="busy" @click="review(item.id)">Marcar revisado y retirar</button>
-      </div>
+      </section>
     </template>
   </details>
 </template>

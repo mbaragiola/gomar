@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 
@@ -64,6 +65,7 @@ async function refresh({ offset = page.value?.offset ?? 0, entry, action, signal
     now.value = Date.now()
     const pending = result.waiting_ids.filter(id => !seen.has(id))
     notice.value = pending.length ? 'Nuevos pedidos de atención · ' + pending.length : ''
+    if (action && !pending.length) notice.value = 'Pedido actualizado.'
     seen = new Set(result.waiting_ids)
   } catch (error) {
     if (signal?.aborted) return
@@ -81,10 +83,10 @@ function minutes(seconds: number) {
 </script>
 
 <template>
-  <section aria-label="Atención por WhatsApp">
+  <section v-return-focus="busy" aria-label="Atención por WhatsApp">
     <h3>Necesitan respuesta · {{ page?.waiting ?? "…" }}</h3>
-    <div role="status">{{ notice }}</div>
-    <button type="button" class="secondary" :disabled="busy" @click="refresh()">Actualizar pedidos</button>
+    <div role="status">{{ busy ? 'Actualizando pedidos…' : notice }}</div>
+    <button data-focus-next type="button" class="secondary" :disabled="busy" @click="refresh()">Actualizar pedidos</button>
     <button type="button" class="secondary" @click="togglePolling">
       {{ paused ? 'Reanudar actualización automática' : 'Pausar actualización automática' }}
     </button>
@@ -95,14 +97,14 @@ function minutes(seconds: number) {
       {{ page.offset + 1 }}–{{ page.offset + page.items.length }} de {{ page.total }}
       <button type="button" class="secondary" :disabled="busy || page.offset + page.items.length >= page.total" @click="refresh({ offset: page.offset + 100 })">Siguientes</button>
     </div>
-    <article v-for="r in page?.items" :key="r.id">
+    <article v-for="r in page?.items" :key="r.id" data-focus-group>
       <strong>{{ new Date(r.requested * 1000).toLocaleString('es-AR') }} · {{ r.closed ? 'Cerrado' : r.answered ? 'Equipo respondiendo' : 'En espera' }}</strong>
       <p v-if="r.answered">Primera respuesta del equipo · {{ minutes(r.answered - r.requested) }}</p>
       <p v-if="r.closed">{{ r.closed_by ? 'Cerró ' + r.closed_by : 'El cliente volvió al bot' }}</p>
       <template v-else>
         <p>Terminación · {{ r.suffix || 'Sin datos' }} · {{ r.assigned || 'Sin asignar' }} <span v-if="!r.answered">· Espera {{ minutes(now / 1000 - r.requested) }}</span></p>
-        <button v-if="!r.assigned" type="button" :disabled="busy" @click="refresh({ entry: r, action: 'claim' })">Me ocupo</button>
-        <button v-else type="button" class="secondary" :disabled="busy" @click="refresh({ entry: r, action: 'release' })">Dejar para otro turno</button>
+        <button v-if="!r.assigned" data-focus-next type="button" :disabled="busy" @click="refresh({ entry: r, action: 'claim' })">Me ocupo</button>
+        <button v-else data-focus-next type="button" class="secondary" :disabled="busy" @click="refresh({ entry: r, action: 'release' })">Dejar para otro turno</button>
         <button v-if="r.mine" type="button" :disabled="busy" @click="refresh({ entry: r, action: 'close' })">Cerrar pedido</button>
       </template>
     </article>

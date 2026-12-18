@@ -181,6 +181,7 @@ def check_saved_table(browser, login, origin, psql, issue, connection):
     expect(panel.get_by_role("button", name="Confirmar retiro")).to_be_disabled()
     panel.get_by_label("Motivo del retiro").select_option("cancelled")
     panel.get_by_role("button", name="Volver").click()
+    expect(panel.get_by_role("button", name="Retirar cuenta sin cobro")).to_be_focused()
     assert accesses == [pinned_read, ("POST", ""), pinned_read], accesses
     panel.get_by_role("button", name="Retirar cuenta sin cobro").click()
     panel.get_by_label("Motivo del retiro").select_option("cancelled")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { ref } from 'vue'
 import { request } from '../api'
 
@@ -24,13 +25,13 @@ async function review(token?: string) {
 </script>
 
 <template>
-  <div role="group" aria-label="Aviso por WhatsApp">
-    <button type="button" :disabled="busy" @click="review()">{{ preview ? 'Actualizar aviso' : 'Avisar al cliente' }}</button>
+  <div v-return-focus="busy" role="group" aria-label="Aviso por WhatsApp">
+    <button data-focus-next type="button" :disabled="busy" @click="review()">{{ preview ? 'Actualizar aviso' : 'Avisar al cliente' }}</button>
     <p v-if="problem" role="alert">Revisá la reserva y el chat antes de volver a intentar.</p>
+    <div role="status">{{ busy ? 'Actualizando aviso…' : preview?.status }}</div>
     <template v-if="preview">
       <p>{{ preview.text }}</p>
-      <p v-if="preview.status" role="status">{{ preview.status }}</p>
-      <button v-else-if="preview.review" type="button" :disabled="busy" @click="review(preview?.review)">Aprobar y enviar por WhatsApp</button>
+      <button v-if="!preview.status && preview.review" type="button" :disabled="busy" @click="review(preview?.review)">Aprobar y enviar por WhatsApp</button>
     </template>
   </div>
 </template>
