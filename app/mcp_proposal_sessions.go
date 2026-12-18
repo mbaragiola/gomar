@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -62,13 +63,52 @@ func proposalLoginHash(r *http.Request) ([32]byte, error) {
 	return sha256.Sum256([]byte(key)), nil
 }
 
-func (a *app) registerNamedProposalSessions(add func(string, string, http.HandlerFunc)) {
-	if !a.posRenameProposalsEnabled() && !a.documentReviewProposalsEnabled() && !a.reconciliationDraftProposalsEnabled() && !a.documentEditProposalsEnabled() && !a.documentNumberProposalsEnabled() && !a.documentPointOfSaleProposalsEnabled() && !a.stockAdjustmentProposalsEnabled() && !a.posCatalogProposalsEnabled() && !a.reservationConfirmProposalsEnabled() && !a.reservationTableAddProposalsEnabled() && !a.reservationSlotAddProposalsEnabled() && !a.reservationPolicyNoticeProposalsEnabled() && !a.outletDisplayLabelProposalsEnabled() && !a.reservationCancelProposalsEnabled() && !a.posCreateProposalsEnabled() && !a.stockMinimumProposalsEnabled() && !a.stockTrackingProposalsEnabled() && !a.stockProductSetupProposalsEnabled() && !a.supplierNameProposalsEnabled() {
-		return
+// Registration, issuance and the panel share the same action allowlist.
+// Table names are server constants. Never interpolate an action from a session.
+type proposalSource struct {
+	table   string
+	enabled bool
+	allowed bool
+}
+
+func (a *app) proposalSources(role string) map[string]proposalSource {
+	admin := role == "administration"
+	can := func(capability string) bool { return slices.Contains(capabilities[role], capability) }
+	return map[string]proposalSource{
+		posRenameSessionAction:               {"mcp_pos_rename_proposals", a.posRenameProposalsEnabled(), admin},
+		documentReviewSessionAction:          {"mcp_document_review_proposals", a.documentReviewProposalsEnabled(), can("review_documents")},
+		reconciliationDraftSessionAction:     {"mcp_reconciliation_draft_proposals", a.reconciliationDraftProposalsEnabled(), can("reconcile_financial_data")},
+		documentPointOfSaleSessionAction:     {"mcp_document_point_of_sale_proposals", a.documentPointOfSaleProposalsEnabled(), can(draftCapability)},
+		documentNumberSessionAction:          {"mcp_document_number_proposals", a.documentNumberProposalsEnabled(), can(draftCapability)},
+		documentEditSessionAction:            {"mcp_document_edit_proposals", a.documentEditProposalsEnabled(), can(draftCapability)},
+		stockWasteSessionAction:              {"mcp_stock_adjustment_proposals", a.stockAdjustmentProposalsEnabled(), hasStockReceiptRole(role)},
+		stockPhysicalCountSessionAction:      {"mcp_stock_adjustment_proposals", a.stockAdjustmentProposalsEnabled(), hasStockReceiptRole(role)},
+		posPriceSessionAction:                {"mcp_pos_catalog_proposals", a.posCatalogProposalsEnabled(), admin},
+		posAvailabilitySessionAction:         {"mcp_pos_catalog_proposals", a.posCatalogProposalsEnabled(), admin},
+		posBarcodeSessionAction:              {"mcp_pos_catalog_proposals", a.posCatalogProposalsEnabled(), admin},
+		outletDisplayLabelSessionAction:      {"mcp_outlet_display_label_proposals", a.outletDisplayLabelProposalsEnabled(), admin && can("manage_entity_access")},
+		reservationPolicyNoticeSessionAction: {"mcp_reservation_policy_notice_proposals", a.reservationPolicyNoticeProposalsEnabled(), admin},
+		reservationSlotAddSessionAction:      {"mcp_reservation_slot_add_proposals", a.reservationSlotAddProposalsEnabled(), admin},
+		reservationTableAddSessionAction:     {"mcp_reservation_table_add_proposals", a.reservationTableAddProposalsEnabled(), admin},
+		reservationConfirmSessionAction:      {"mcp_reservation_confirm_proposals", a.reservationConfirmProposalsEnabled(), admin},
+		reservationCancelSessionAction:       {"mcp_reservation_cancel_proposals", a.reservationCancelProposalsEnabled(), admin},
+		posCreateSessionAction:               {"mcp_pos_create_proposals", a.posCreateProposalsEnabled(), admin},
+		stockProductSetupSessionAction:       {"mcp_stock_product_setup_proposals", a.stockProductSetupProposalsEnabled(), admin},
+		stockTrackingSessionAction:           {"mcp_stock_tracking_proposals", a.stockTrackingProposalsEnabled(), admin},
+		stockMinimumSessionAction:            {"mcp_stock_minimum_proposals", a.stockMinimumProposalsEnabled(), admin},
+		supplierNameSessionAction:            {"mcp_supplier_legal_name_proposals", a.supplierNameProposalsEnabled(), can("manage_suppliers")},
 	}
-	add(proposalSessionsAuthPath, http.MethodPost, a.protectedWikiProposal(a.issueNamedProposalSession))
-	add(proposalSessionsAuthPath+"/{session}", http.MethodDelete, a.protectedWikiProposal(a.revokeNamedProposalSession))
-	add(proposalSessionListPath, http.MethodGet, a.protectedWikiProposal(a.listNamedProposalSessions))
+}
+
+func (a *app) registerNamedProposalSessions(add func(string, string, http.HandlerFunc)) {
+	for _, source := range a.proposalSources("") {
+		if source.enabled {
+			add(proposalSessionsAuthPath, http.MethodPost, a.protectedWikiProposal(a.issueNamedProposalSession))
+			add(proposalSessionsAuthPath+"/{session}", http.MethodDelete, a.protectedWikiProposal(a.revokeNamedProposalSession))
+			add(proposalSessionListPath, http.MethodGet, a.protectedWikiProposal(a.listNamedProposalSessions))
+			return
+		}
+	}
 }
 
 func (a *app) issueNamedProposalSession(w http.ResponseWriter, r *http.Request, u user) error {
@@ -103,101 +143,47 @@ func (a *app) issueNamedProposalSession(w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 	action := input.Actions[0]
+	if !a.proposalSources("")[action].enabled {
+		return badInput
+	}
 	switch action {
 	case posRenameSessionAction:
-		if !a.posRenameProposalsEnabled() {
-			return badInput
-		}
 		_, err = a.lockPOSRenameScope(ctx, tx, posRenameScope{u.id, input.Entity, input.Outlet})
 	case documentReviewSessionAction:
-		if !a.documentReviewProposalsEnabled() {
-			return badInput
-		}
 		err = lockDocumentReviewScope(ctx, tx, documentReviewScope{u.id, input.Entity, input.Outlet})
 	case reconciliationDraftSessionAction:
-		if !a.reconciliationDraftProposalsEnabled() {
-			return badInput
-		}
 		_, err = lockReconciliationDraftScope(ctx, tx, reconciliationDraftScope{u.id, input.Entity, input.Outlet})
 	case documentPointOfSaleSessionAction:
-		if !a.documentPointOfSaleProposalsEnabled() {
-			return badInput
-		}
 		err = lockScopedDocumentCapability(ctx, tx, documentReviewScope{u.id, input.Entity, input.Outlet}, draftCapability)
 	case documentNumberSessionAction:
-		if !a.documentNumberProposalsEnabled() {
-			return badInput
-		}
 		err = lockScopedDocumentCapability(ctx, tx, documentReviewScope{u.id, input.Entity, input.Outlet}, draftCapability)
 	case documentEditSessionAction:
-		if !a.documentEditProposalsEnabled() {
-			return badInput
-		}
 		err = lockScopedDocumentCapability(ctx, tx, documentReviewScope{u.id, input.Entity, input.Outlet}, draftCapability)
 	case stockWasteSessionAction, stockPhysicalCountSessionAction:
-		if !a.stockAdjustmentProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockStockReceiptScope(ctx, tx, stockReceiptScope{u.id, input.Entity, input.Outlet})
 	case posPriceSessionAction, posAvailabilitySessionAction, posBarcodeSessionAction:
-		if !a.posCatalogProposalsEnabled() {
-			return badInput
-		}
 		_, err = a.lockPOSRenameScope(ctx, tx, posRenameScope{u.id, input.Entity, input.Outlet})
 	case outletDisplayLabelSessionAction:
-		if !a.outletDisplayLabelProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockOutletDisplayLabelScope(ctx, tx, reservationConfirmScope{u.id, input.Entity, input.Outlet})
 	case reservationPolicyNoticeSessionAction:
-		if !a.reservationPolicyNoticeProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockReservationPolicyNoticeScope(ctx, tx, reservationConfirmScope{u.id, input.Entity, input.Outlet})
 	case reservationSlotAddSessionAction:
-		if !a.reservationSlotAddProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockReservationSlotAddScope(ctx, tx, reservationConfirmScope{u.id, input.Entity, input.Outlet})
 	case reservationTableAddSessionAction:
-		if !a.reservationTableAddProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockReservationTableAddScope(ctx, tx, reservationConfirmScope{u.id, input.Entity, input.Outlet})
 	case reservationConfirmSessionAction:
-		if !a.reservationConfirmProposalsEnabled() {
-			return badInput
-		}
 		err = lockReservationConfirmScope(ctx, tx, reservationConfirmScope{u.id, input.Entity, input.Outlet})
 	case reservationCancelSessionAction:
-		if !a.reservationCancelProposalsEnabled() {
-			return badInput
-		}
 		err = lockReservationCancelScope(ctx, tx, reservationCancelScope{u.id, input.Entity, input.Outlet})
 	case posCreateSessionAction:
-		if !a.posCreateProposalsEnabled() {
-			return badInput
-		}
 		_, err = a.lockPOSRenameScope(ctx, tx, posRenameScope{u.id, input.Entity, input.Outlet})
 	case stockProductSetupSessionAction:
-		if !a.stockProductSetupProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockStockProductSetupScope(ctx, tx, posRenameScope{u.id, input.Entity, input.Outlet})
 	case stockTrackingSessionAction:
-		if !a.stockTrackingProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockStockTrackingScope(ctx, tx, posRenameScope{u.id, input.Entity, input.Outlet})
 	case stockMinimumSessionAction:
-		if !a.stockMinimumProposalsEnabled() {
-			return badInput
-		}
 		err = a.lockStockMinimumScope(ctx, tx, posRenameScope{u.id, input.Entity, input.Outlet})
 	case supplierNameSessionAction:
-		if !a.supplierNameProposalsEnabled() {
-			return badInput
-		}
 		err = lockScopedDocumentCapability(ctx, tx, documentReviewScope{u.id, input.Entity, input.Outlet}, "manage_suppliers")
 	default:
 		return badInput
@@ -347,12 +333,12 @@ func (a *app) listNamedProposalSessions(w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 	ctx := r.Context()
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.db.BeginTx(ctx, a.hostedPOSCatalogTxOptions(posCatalogBarcode))
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	digest, err := lockWikiProposalBrowser(r, tx, u.id)
+	digest, err := checkProposalBrowser(r, tx, u.id, false)
 	if err != nil {
 		return err
 	}
@@ -383,10 +369,19 @@ func (a *app) listNamedProposalSessions(w http.ResponseWriter, r *http.Request, 
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	s.actor = u.id
+	login, err := proposalLoginHash(r)
+	if err != nil {
 		return err
 	}
-	jsonResponse(w, http.StatusOK, map[string]any{"sessions": result})
+	proposals, lease, err := a.listProposalSummaries(ctx, tx, s, login[:])
+	if err != nil {
+		return err
+	}
+	if err = lease.commit(ctx, tx); err != nil {
+		return err
+	}
+	jsonResponse(w, http.StatusOK, map[string]any{"sessions": result, "proposals": proposals})
 	return nil
 }
 

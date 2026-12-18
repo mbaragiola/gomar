@@ -29,6 +29,14 @@ opt-in, [two local lanes](MCP-LOCAL-PROPOSAL-LANES.md) allow POS rename and
 stock minimum proposals together for one pinned outlet. Each keeps its own
 credential and browser approval. Other action combinations are not supported.
 
+Named proposal tools return a scoped receipt. In the issuing browser, select
+the same business and outlet, then open **Integraciones → Sesiones de
+propuestas** and match the action and proposal ID. Listing review history,
+previewing and deciding stay in Gomar to enforce the original login and
+explicit human approval. Creating and revoking credentials also stay in
+Gomar so the assistant cannot grant itself access. The owner can revoke
+from another login even after losing review permission.
+
 Start Gomar with `-enable-mcp` before enabling any proposal flag. Add
 `-enable-pos` for POS proposal sessions and catalog or product proposals,
 and `-enable-stock` for stock proposals. Reservation confirmation and

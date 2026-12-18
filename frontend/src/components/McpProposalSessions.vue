@@ -549,18 +549,16 @@ function dismiss() {
 function active(run: number) { return alive && opened.value && run === generation }
 
 async function list(run: number) {
-  const got = await request<{ sessions: Session[] }>(sessionPath, { cache: 'no-store' })
+  const got = await request<{ sessions: Session[]; proposals: Partial<Record<Action, Proposal[]>> }>(sessionPath, { cache: 'no-store' })
   if (!Array.isArray(got.sessions) || !got.sessions.every(s => positive(s.id) &&
     Number.isFinite(Date.parse(s.expires_at)) && Array.isArray(s.actions) && s.actions.every(a => typeof a === 'string'))) {
     throw new Error('unexpected session list')
   }
-  if (active(run)) sessions.value = got.sessions
   if (!active(run)) return
-  const proposals = await Promise.all(actionChoices.value.map(async kind => {
-    const pending = await request<{ proposals: Proposal[] }>(base(kind), { cache: 'no-store' })
-    return pending.proposals.map(proposal => ({ ...proposal, kind }))
-  }))
-  if (active(run)) items.value = proposals.flat().filter(p => allowed(p.kind))
+  const proposals = actionChoices.value.flatMap(kind =>
+    (got.proposals[kind] ?? []).map(proposal => ({ ...proposal, kind })))
+  sessions.value = got.sessions
+  items.value = proposals
 }
 
 async function refresh() {

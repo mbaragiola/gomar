@@ -68,6 +68,23 @@ func TestPostgresMCPPOSCatalogWorkflow(t *testing.T) {
 		}
 		return token.Value
 	}
+	const overview = browser + "proposal-sessions"
+	panel := func(path string, login []*http.Cookie, sessions, groups int) proposalGroups {
+		t.Helper()
+		w := call("GET", path, "", "", login, 200)
+		var got struct {
+			Sessions  []namedProposalSession
+			Proposals proposalGroups
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Sessions == nil || got.Proposals == nil ||
+			len(got.Sessions) != sessions || len(got.Proposals) != groups || w.Header().Get("Cache-Control") != "no-store" ||
+			strings.Contains(w.Body.String(), "product_id") || strings.Contains(w.Body.String(), "digest") {
+			t.Fatalf("unexpected panel response: %s (%v)", w.Body, err)
+		}
+		return got.Proposals
+	}
+	call("GET", overview, "", "", nil, 401)
+	panel(overview, cookies, 0, 0)
 	pt := mint(posPriceSessionAction)
 	at := mint(posAvailabilitySessionAction)
 	check := func(revision, price int64, active bool) {
@@ -110,6 +127,41 @@ func TestPostgresMCPPOSCatalogWorkflow(t *testing.T) {
 	call("POST", mcp+avSlug, avBody, pt, nil, 401)
 	pp, p, pd := queue(priceSlug, priceBody, pt)
 	ap, v, ad := queue(avSlug, avBody, at)
+	// A simultaneous reader of the actor and outlet must not block the panel.
+	reader, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Rollback()
+	if _, err = reader.ExecContext(ctx, `SELECT id FROM users WHERE id=1 FOR SHARE; SELECT id FROM outlets WHERE id=1 FOR SHARE`); err != nil {
+		t.Fatal(err)
+	}
+	groups := panel(overview, cookies, 2, 2)
+	if err = reader.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	for action, path := range map[string]string{posPriceSessionAction: pp, posAvailabilitySessionAction: ap} {
+		items := groups[action]
+		if len(items) != 1 || items[0].Status != "pending" || items[0].Expires == "" || !strings.HasSuffix(path, fmt.Sprintf("/%d", items[0].ID)) {
+			t.Fatal(groups)
+		}
+	}
+	panel(overview, otherLogin, 2, 0)
+	// Keep management available through another enabled action.
+	a.enableMCPPOSCatalogProposals = false
+	a.enableMCPProposalSessions = true
+	panel(overview, cookies, 2, 0)
+	a.enableMCPPOSCatalogProposals = true
+	a.enableMCPProposalSessions = false
+	panel(strings.Replace(overview, "outlets/1", "outlets/2", 1), cookies, 0, 0)
+	panel(strings.Replace(overview, "entities/1", "entities/2", 1), cookies, 0, 0)
+	if _, err = db.ExecContext(ctx, `UPDATE memberships SET role='read_only' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	panel(overview, cookies, 2, 0)
+	if _, err = db.ExecContext(ctx, `UPDATE memberships SET role='administration' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
 	if p.Price != 300 || p.CurrentPrice != 200 || !p.Active || !p.CurrentActive || v.Active || !v.CurrentActive || v.Price != 200 || v.CurrentPrice != 200 {
 		t.Fatal(p, v)
 	}
@@ -129,4 +181,17 @@ func TestPostgresMCPPOSCatalogWorkflow(t *testing.T) {
 		t.Fatal(outcome, err)
 	}
 	check(3, 300, false)
+	// The remaining stale proposal is still reviewable as history after revocation.
+	var active struct{ Sessions []namedProposalSession }
+	if err := json.Unmarshal(call("GET", overview, "", "", cookies, 200).Body.Bytes(), &active); err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range active.Sessions {
+		call("DELETE", fmt.Sprintf("%s/%d", proposalSessionsAuthPath, session.ID), "", "", cookies, 204)
+	}
+	history := panel(overview, cookies, 0, 2)
+	availability := history[posAvailabilitySessionAction]
+	if len(availability) != 2 || availability[0].Status != "approved" || availability[1].Status != "revoked" {
+		t.Fatal(history)
+	}
 }

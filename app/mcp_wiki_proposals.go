@@ -129,6 +129,14 @@ func wikiProposalPath(r *http.Request) (wikiProposalScope, error) {
 // Lock the actor first on every mutation. Role, tenant and grant rows remain
 // locked until the transaction ends so concurrent revocation cannot be missed.
 func lockWikiProposalBrowser(r *http.Request, tx *sql.Tx, actor int64) ([]byte, error) {
+	return checkProposalBrowser(r, tx, actor, true)
+}
+
+func checkProposalBrowser(r *http.Request, tx *sql.Tx, actor int64, exclusive bool) ([]byte, error) {
+	lock := "FOR SHARE OF u,s"
+	if exclusive {
+		lock = "FOR UPDATE OF u FOR SHARE OF s"
+	}
 	token := cookieValue(r, "sessionid")
 	if len(token) != 32 {
 		return nil, unauthenticated
@@ -138,7 +146,7 @@ func lockWikiProposalBrowser(r *http.Request, tx *sql.Tx, actor int64) ([]byte, 
 	var digest []byte
 	err := tx.QueryRowContext(r.Context(), `SELECT u.password,s.password_digest FROM users u
 		JOIN sessions s ON s.user_id=u.id WHERE u.id=$1 AND u.active AND s.token_hash=$2 AND s.expires>$3
-		FOR UPDATE OF u FOR SHARE OF s`, actor, hash[:], time.Now().Unix()).Scan(&password, &digest)
+		`+lock, actor, hash[:], time.Now().Unix()).Scan(&password, &digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, unauthenticated
 	}
