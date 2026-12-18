@@ -89,6 +89,7 @@ def check_finalization(browser, login, origin, psql, issue, connection):
     tender.get_by_role("button", name="Revisar y registrar venta").click()
     tender.get_by_role("button", name="Confirmar venta").click()
     expect(panel.get_by_role("heading", name="Venta registrada: mesa 9")).to_be_visible()
+    expect(panel.get_by_role("heading", name="Venta registrada: mesa 9")).to_be_focused()
     expect(panel.get_by_text("La mesa quedó libre. Esta acción no emite una factura.")).to_be_visible()
     after = snapshot().split("|")
     assert [int(after[i]) - int(initial[i]) for i in range(3)] == [1, 1, 1], (initial, after)

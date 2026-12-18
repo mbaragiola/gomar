@@ -822,6 +822,17 @@ discovery and authorized POS reads/proposals through its existing grant
 and validation. This UI adds no new MCP credential, route, tool, write
 permission, or POS grant.
 
+### Browser focus and status after a handoff
+
+Keyboard focus and polite live announcements belong to the active browser
+view. MCP has no browser focus to move. The packaged journeys exercise
+`gomar_open_staff_inbox`, `gomar_open_whatsapp_settings` and
+`gomar_read_pos_table_check` with allowed and denied scopes. Chrome checks
+the next focus target after a settings save, queue claim, OCR read, inbox
+removal, cancelled table retirement and completed table sale. The native
+steps below still require the signed-in operator. No extracted fields,
+private channels or new write permissions are included in MCP responses.
+
 ### Staff inbox
 
 `gomar_open_staff_inbox` returns the caller's pending count and opens

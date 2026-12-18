@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import WhatsAppConnection from './WhatsAppConnection.vue'
 import WhatsAppBudget from './WhatsAppBudget.vue'
 import ZiggyAnswers from './ZiggyAnswers.vue'
@@ -85,11 +86,10 @@ onMounted(() => sync())
 
 <template>
   <WhatsAppConnection :key="path + '-connection'" :path="path" />
-  <section class="wa" aria-label="WhatsApp del local">
+  <section v-return-focus="busy" class="wa" aria-label="WhatsApp del local">
     <h3>WhatsApp del local</h3>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="saved" role="status">Opciones guardadas.</p>
-    <p v-if="busy" role="status">Actualizando…</p>
+    <div role="status">{{ busy ? 'Actualizando…' : saved ? 'Opciones guardadas.' : '' }}</div>
     <section v-if="state?.delivery" aria-label="Entrega de respuestas">
       <p v-if="state.delivery.delayed" role="alert">Hay respuestas demoradas. Revisá los chats en WhatsApp Business antes de volver a escribir.</p>
       <h4>Respuestas de las últimas 24 horas</h4>
@@ -121,16 +121,16 @@ onMounted(() => sync())
         </div>
         <p>Si el cliente escribe <strong>0</strong>, el bot se pausa y tu equipo puede responder en el mismo chat.</p>
       </fieldset>
-      <fieldset :disabled="busy || reviewing">
+      <fieldset v-return-focus="busy" :disabled="busy || reviewing">
         <legend>Links a otros números de WhatsApp</legend>
         <p>Agregá una opción como «Eventos». Cuando el cliente la elige, el bot le manda un link para abrir un chat con ese número. No se reenvían mensajes.</p>
         <div v-for="(row, i) in state.options.contacts" :key="i" class="dest">
-          <label>Opción {{ state.first_contact + i }} · Nombre en el menú<input v-model.trim="row.Label" required maxlength="32" placeholder="Eventos"></label>
+          <label>Opción {{ state.first_contact + i }} · Nombre en el menú<input v-model.trim="row.Label" :data-focus-next="i === state.options.contacts.length - 1 ? true : undefined" required maxlength="32" placeholder="Eventos"></label>
           <label>WhatsApp con código de país<input v-model.trim="row.Phone" required type="tel" autocomplete="off" placeholder="+54 9 …"></label>
           <button v-if="i" type="button" class="secondary" @click="move(state.options.contacts, i)">Subir en el menú</button>
           <button type="button" class="secondary" @click="state.options.contacts.splice(i, 1); saved = false">Quitar</button>
         </div>
-        <button v-if="state.options.contacts.length < 8" class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar opción al menú</button>
+        <button v-if="state.options.contacts.length < 8" data-focus-next class="secondary" type="button" @click="state.options.contacts.push({ Label: '', Phone: '' }); saved = false">Agregar opción al menú</button>
       </fieldset>
       <section class="preview" aria-label="Vista previa del mensaje">
         <h4>Así se verá el mensaje de bienvenida</h4>
@@ -146,8 +146,8 @@ onMounted(() => sync())
         </template>
       </section>
       <p v-if="uploadPending">Confirmá o descartá el cambio de archivo antes de revisar las opciones.</p>
-      <button v-if="!reviewing" :disabled="busy || uploadPending">Revisar cambios</button>
-      <div v-else>
+      <button v-if="!reviewing" data-focus-next :disabled="busy || uploadPending">Revisar cambios</button>
+      <div v-else data-focus-next tabindex="-1">
         <p v-if="!state.options.share_pdf">Se dejará de compartir la carta por WhatsApp y se quitará el enlace externo guardado. El PDF subido se conserva.</p>
         <p v-else-if="external">El mensaje incluirá el enlace externo que revisaste.</p>
         <p v-else>El mensaje incluirá la carta cuando haya un PDF publicado.</p>

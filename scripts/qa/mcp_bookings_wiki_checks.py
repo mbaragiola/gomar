@@ -220,8 +220,9 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     expect(wa.get_by_role("link", name="Vista previa de la carta")).to_have_attribute("href", menu_url)
     wa.get_by_role("button", name="Revisar cambios").click()
     expect(wa.get_by_role("listitem")).to_have_text("Eventos · Link a WhatsApp +12025550100")
-    wa.get_by_role("button", name="Guardar opciones").click()
+    wa.get_by_role("button", name="Guardar opciones").press("Enter")
     expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
+    expect(wa.get_by_role("button", name="Revisar cambios")).to_be_focused()
     info = call("gomar_open_whatsapp_settings", scope)
     assert info["external_menu"] and menu_url not in str(info)
     assert info["contact_count"] == 1 and info["share_pdf"] and "12025550100" not in str(info)
@@ -237,8 +238,10 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     wa.get_by_role("checkbox").uncheck()
     wa.get_by_role("button", name="Revisar cambios").click()
     expect(wa.get_by_text("El menú no incluirá links a otros números de WhatsApp.")).to_be_visible()
-    wa.get_by_role("button", name="Guardar opciones").click()
+    wa.get_by_role("button", name="Guardar opciones").press("Enter")
     expect(wa.get_by_role("status")).to_have_text("Opciones guardadas.")
+    expect(wa.get_by_role("button", name="Revisar cambios")).to_be_focused()
+
     assert call("gomar_open_whatsapp_settings", scope) == handoff
 
     owner.set_viewport_size({"width": 1280, "height": 900})
@@ -328,6 +331,7 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     expect(requests).to_contain_text("La lista se actualiza cada 30 segundos.")
     guest.get_by_role("button", name="Me ocupo").click()
     expect(guest.get_by_role("button", name="Cerrar pedido")).to_be_visible()
+    expect(guest.get_by_role("button", name="Dejar para otro turno")).to_be_focused()
     requests.get_by_role("button", name="Anteriores").click()
     expect(requests).to_contain_text("Terminación · 0001")
     inbox = call("gomar_open_staff_inbox", scope)
@@ -363,9 +367,10 @@ def booking_checks(call, owner, peer, origin, scope, sql, review_panel, show):
     assert call("gomar_open_staff_inbox", scope) == {**inbox, "pending": 1}
     owner.get_by_role("button", name="Actualizar bandeja").click()
     expect(owner.get_by_text("Duplicado con conflicto", exact=False)).to_be_visible()
-    owner.get_by_role("button", name="Leer datos").click()
+    owner.get_by_role("button", name="Leer datos").press("Enter")
     expect(owner.get_by_text("Proveedor sugerido", exact=False)).to_be_visible()
+    expect(owner.get_by_role("button", name="Leer datos")).to_be_focused()
     owner.once("dialog", lambda d: d.accept())
     owner.get_by_role("button", name="Marcar revisado y retirar").click()
-    expect(owner.get_by_text("Pendientes de revisión · 0")).to_be_visible()
+    expect(owner.get_by_role("heading", level=2, name="Pendientes de revisión · 0")).to_be_focused()
     assert call("gomar_open_staff_inbox", scope) == inbox

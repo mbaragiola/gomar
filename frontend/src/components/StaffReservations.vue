@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import BookingNotice from "./BookingNotice.vue"
 import { computed, onMounted, reactive, ref } from 'vue'
 import ReservationMenu from './ReservationMenu.vue'
@@ -176,7 +177,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="card gomar-feature" aria-label="Reservas del local">
+  <section v-return-focus="busy" class="card gomar-feature" aria-label="Reservas del local">
     <div class="section-heading">
       <div><p class="eyebrow">SALÓN</p><h2>Reservas del local</h2></div>
       <button v-if="canEdit" type="button" :disabled="busy" :aria-expanded="showSettings" @click="openSettings">
@@ -188,8 +189,7 @@ onMounted(load)
     </button>
     <WhatsAppRequests v-if="canEdit" :key="path" :path="path" />
     <WhatsAppSettings v-if="canEdit && whatsapp" :path="path" />
-    <p v-if="busy" role="status">Cargando…</p>
-    <p v-if="notice" role="status">{{ notice }}</p>
+    <div role="status">{{ busy ? 'Cargando…' : notice }}</div>
     <p v-if="problem" class="error" role="alert">{{ problem }}</p>
     <form v-if="showSettings" class="stack gomar-feature-article" @submit.prevent="saveSettings">
       <label>Identificador público<input v-model="settings.venue" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="48" required /></label>
@@ -223,7 +223,7 @@ onMounted(load)
     <ReservationMenu v-if="showSettings && configured && !whatsapp" :path="path" />
     <form class="gomar-feature-filter" @submit.prevent="load">
       <label>Fecha<input v-model="date" type="date" required :disabled="busy" /></label>
-      <button :disabled="busy">Ver reservas</button>
+      <button data-focus-next :disabled="busy">Ver reservas</button>
     </form>
     <p v-if="truncated" role="status">Hay más reservas de las que se pueden mostrar para esta fecha.</p>
     <p v-if="!rows.length && !problem && !busy">No hay reservas para esa fecha.</p>

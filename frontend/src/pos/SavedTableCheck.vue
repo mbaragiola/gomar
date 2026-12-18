@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError, request } from '../api'
 import ManualTender from './ManualTender.vue'
@@ -161,8 +162,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="card gomar-feature" aria-labelledby="saved-table-check-heading">
-    <h2 id="saved-table-check-heading">Cuentas guardadas de mesa</h2>
+  <section v-return-focus="busy" class="card gomar-feature" aria-labelledby="saved-table-check-heading">
+    <h2 id="saved-table-check-heading" tabindex="-1" data-focus-fallback>Cuentas guardadas de mesa</h2>
     <p>Al guardar, los productos pasan del carrito a la cuenta de mesa. Podés consultarla en otra caja del mismo local. No se registra una venta ni un pago.</p>
     <p>Podés retirar una cuenta guardada por error o cancelada. Eso libera la mesa sin cobrar ni facturar.</p>
     <p v-if="!online">Conectate para guardar o consultar cuentas.</p>
@@ -177,10 +178,13 @@ onUnmounted(() => {
     </div>
     <p v-if="legacyLink">Este enlace solo identifica la mesa. Si la consultás, vas a ver la cuenta actual.</p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <div v-if="receipt && online" aria-live="polite">
-      <h3 v-if="receipt.estado === 'retirada'">Cuenta retirada: mesa {{ receipt.mesa }}</h3>
-      <h3 v-else-if="receipt.estado === 'finalizada'">Venta registrada: mesa {{ receipt.mesa }}</h3>
-      <h3 v-else>Cuenta guardada: mesa {{ receipt.mesa }}</h3>
+    <div aria-live="polite">
+      <p v-if="busy">Actualizando cuenta de mesa…</p>
+      <h3 v-else-if="receipt && online" data-focus-next tabindex="-1">
+        {{ receipt.estado === 'retirada' ? 'Cuenta retirada' : receipt.estado === 'finalizada' ? 'Venta registrada' : 'Cuenta guardada' }}: mesa {{ receipt.mesa }}
+      </h3>
+    </div>
+    <div v-if="receipt && online">
       <ul aria-label="Productos de la cuenta guardada">
         <li v-for="item in receipt.items" :key="item.producto_id">{{ item.cantidad }} × {{ item.nombre }} · {{ formatMoney(item.precio_centavos * item.cantidad) }}</li>
       </ul>
@@ -200,13 +204,13 @@ onUnmounted(() => {
       />
       <p v-if="receipt.estado === 'finalizada'" role="status">La mesa quedó libre. Esta acción no emite una factura.</p>
       <p v-if="receipt.estado === 'con_registros'">No se puede retirar una cuenta con registros de pago vigentes.</p>
-      <template v-if="loaded?.estado === 'sin_cobro'">
-        <button v-if="!retiring" type="button" :disabled="busy" @click="retiring = true">Retirar cuenta sin cobro</button>
+      <div v-if="loaded?.estado === 'sin_cobro'" data-focus-group>
+        <button v-if="!retiring" data-focus-next type="button" :disabled="busy" @click="retiring = true">Retirar cuenta sin cobro</button>
         <fieldset v-else>
           <legend>Confirmá el retiro</legend>
           <p>Retirala solo si se guardó por error o se canceló. Si hubo consumo o pago, no uses esta opción.</p>
           <label>Motivo del retiro
-            <select v-model="reason">
+            <select v-model="reason" data-focus-next>
               <option disabled value="">Elegí un motivo</option>
               <option value="saved_in_error">Se guardó por error</option>
               <option value="cancelled">Se canceló sin consumo ni pago</option>
@@ -215,7 +219,7 @@ onUnmounted(() => {
           <button type="button" :disabled="!reason || busy" @click="act('retire')">Confirmar retiro</button>
           <button type="button" @click="retiring = false; reason = ''">Volver</button>
         </fieldset>
-      </template>
+      </div>
     </div>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 import { isPaymentMethod, maxTotal, paymentLabels, type Context, type PaymentMethod } from './model'
@@ -171,13 +172,16 @@ onUnmounted(() => controller.abort())
 </script>
 
 <template>
-  <section class="card gomar-feature" aria-label="Registro de medios de pago">
+  <section v-return-focus="busy" data-focus-parent class="card gomar-feature" aria-label="Registro de medios de pago">
     <h4>Registro de medios de pago</h4>
     <p>Anotá solo importes gestionados por fuera de Gomar. Esto no cobra, reintegra, registra una venta ni emite una factura.</p>
-    <button type="button" :disabled="busy || confirming" @click="refresh">Actualizar registros de pago</button>
+    <button data-focus-fallback type="button" :disabled="busy || confirming" @click="refresh">Actualizar registros de pago</button>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p role="status">
+      <template v-if="busy">Actualizando registros de pago…</template>
+      <template v-else-if="status">Registrado: {{ formatMoney(status.registrado_centavos) }} · Saldo por registrar: {{ formatMoney(status.saldo_centavos) }}</template>
+    </p>
     <template v-if="status">
-      <p role="status">Registrado: {{ formatMoney(status.registrado_centavos) }} · Saldo por registrar: {{ formatMoney(status.saldo_centavos) }}</p>
       <ul aria-label="Historial de registros de pago">
         <li v-for="entry in status.registros" :key="entry.id_registro">
           <template v-if="entry.tipo === 'record' && entry.medio && entry.importe_centavos">
@@ -191,7 +195,7 @@ onUnmounted(() => controller.abort())
       <form v-if="correcting" class="gomar-feature-actions" @submit.prevent="save('void')">
         <p>Corregir esta anotación no devuelve dinero. El registro original queda en el historial.</p>
         <label>Motivo de la corrección
-          <select v-model="reason" :disabled="busy || uncertain">
+          <select v-model="reason" data-focus-next :disabled="busy || uncertain">
             <option value="">Elegí un motivo</option>
             <option v-for="(label, code) in reasons" :key="code" :value="code">{{ label }}</option>
           </select>
@@ -201,9 +205,9 @@ onUnmounted(() => controller.abort())
       </form>
       <div v-if="allowFinalization && status.saldo_centavos === 0 && !correcting">
         <p v-if="!cartEmpty">Vaciá el carrito local antes de registrar esta cuenta para no cargar la venta dos veces.</p>
-        <button v-if="!confirming" type="button" :disabled="busy || uncertain || !cartEmpty" @click="confirming = true">Revisar y registrar venta</button>
+        <button v-if="!confirming" data-focus-next type="button" :disabled="busy || uncertain || !cartEmpty" @click="confirming = true">Revisar y registrar venta</button>
         <fieldset v-else>
-          <legend>Confirmá la venta de la mesa {{ table }}</legend>
+          <legend data-focus-next tabindex="-1">Confirmá la venta de la mesa {{ table }}</legend>
           <p>Revisá los medios de pago y el total de {{ formatMoney(total) }}. Se registra una venta y se libera la mesa. No se cobra ni se emite una factura.</p>
           <button type="button" :disabled="busy || !cartEmpty" @click="finalize">{{ finalRetry ? 'Reintentar confirmación' : 'Confirmar venta' }}</button>
           <button v-if="!finalRetry" type="button" :disabled="busy" @click="confirming = false">Volver sin registrar</button>
@@ -211,7 +215,7 @@ onUnmounted(() => controller.abort())
       </div>
       <form v-if="status.saldo_centavos > 0 && !correcting" class="gomar-feature-actions" @submit.prevent="save('record')">
         <label>Importe ingresado
-          <input v-model="amount" inputmode="decimal" placeholder="0,00" :disabled="busy || uncertain" />
+          <input v-model="amount" data-focus-next inputmode="decimal" placeholder="0,00" :disabled="busy || uncertain" />
         </label>
         <label>Medio usado
           <select v-model="method" :disabled="busy || uncertain">

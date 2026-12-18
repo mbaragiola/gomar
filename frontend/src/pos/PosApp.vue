@@ -454,14 +454,20 @@ function canInspectTable() {
   return currentRegisterOnline() && !tableCartLocked.value
 }
 
-async function acknowledgeRecovery() {
+async function acknowledgeRecovery(event: MouseEvent) {
+  const trigger = event.currentTarget
   const scope = grant.value
   const recovery = tableRecovery.value
   if (!scope || !recovery || verifying.value || localLease() !== scope.lease || Date.now() >= scope.expires) return
   const token = epoch
   try {
     if (await acknowledgeTableRecovery(scope, recovery.id) && token === epoch && tableRecovery.value?.id === recovery.id) {
+      const restore = document.activeElement === trigger
       tableRecovery.value = undefined
+      await nextTick()
+      if (restore && token === epoch && document.activeElement === document.body) {
+        document.getElementById('saved-table-check-heading')?.focus()
+      }
     }
   } catch {
     if (token === epoch) error.value = 'No se pudo marcar la lista como revisada. Volvé a intentar.'

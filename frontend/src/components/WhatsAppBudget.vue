@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 
@@ -12,9 +13,11 @@ const amount = ref(0)
 const cents = computed(() => Math.round(amount.value * 100))
 const busy = ref(false)
 const review = ref(false)
+const notice = ref('')
 const error = ref('')
 async function sync(approve = false) {
   busy.value = true
+  notice.value = approve ? 'Guardando límite…' : 'Cargando consumo…'
   error.value = ''
   try {
     state.value = await request<Budget>(props.path + '/ai-budget', approve
@@ -22,7 +25,9 @@ async function sync(approve = false) {
       : { cache: 'no-store' })
     amount.value = state.value.cents / 100
     review.value = false
+    notice.value = approve ? 'Límite guardado.' : 'Consumo actualizado.'
   } catch (err) {
+    notice.value = ''
     error.value = err instanceof ApiError ? err.message : 'No se pudo actualizar el límite de IA.'
   } finally {
     busy.value = false
@@ -32,8 +37,9 @@ onMounted(() => sync())
 </script>
 
 <template>
-  <section aria-label="Consumo de IA">
+  <section v-return-focus="busy" aria-label="Consumo de IA">
     <h3>Consumo de IA del local</h3>
+    <div role="status">{{ notice }}</div>
     <template v-if="state">
       <p v-if="!state.enabled">IA desactivada</p>
       <p v-else-if="!state.priced">IA en pausa. Pedile al equipo técnico que revise las tarifas.</p>
@@ -45,11 +51,11 @@ onMounted(() => sync())
       <p>Este límite local no incluye los cargos de WhatsApp. El importe final figura en la factura del proveedor de IA. Cambiar el límite no compra crédito.</p>
       <form @submit.prevent="review = true">
         <label>Límite mensual en USD
-          <input v-model.number="amount" :disabled="busy || review" type="number" min="0" max="1000000" step="0.01" required>
+          <input v-model.number="amount" data-focus-next :disabled="busy || review" type="number" min="0" max="1000000" step="0.01" required>
         </label>
         <button v-if="!review" :disabled="busy || cents === state.cents">Revisar límite</button>
         <template v-else>
-          <p>Autorizás un límite mensual de USD {{ (cents / 100).toFixed(2) }} para este local.</p>
+          <p data-focus-next tabindex="-1">Autorizás un límite mensual de USD {{ (cents / 100).toFixed(2) }} para este local.</p>
           <button type="button" :disabled="busy" @click="sync(true)">Aprobar límite</button>
           <button type="button" class="secondary" @click="review = false">Editar límite</button>
         </template>

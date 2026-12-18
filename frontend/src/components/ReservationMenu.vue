@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, request } from '../api'
 
 const props = defineProps<{ path: string }>()
 const busy = ref(false)
+const loading = ref(false)
 const problem = ref('')
 const notice = ref('')
 interface Menu {
@@ -26,11 +28,14 @@ watch(menuFile, (file, _, onCleanup) => {
 })
 
 async function loadMenu() {
+  loading.value = true
   menu.value = null
   try {
     menu.value = await request<Menu>(`${props.path}/menu`)
   } catch {
     // The rest of the settings are usable when menu support is not enabled.
+  } finally {
+    loading.value = false
   }
 }
 
@@ -76,15 +81,15 @@ onMounted(loadMenu)
 </script>
 
 <template>
+  <div aria-live="polite">{{ loading ? 'Cargando menú…' : busy ? 'Actualizando menú…' : notice }}</div>
   <p v-if="problem" role="alert">{{ problem }}</p>
-  <section v-if="menu" class="gomar-feature-article gomar-feature">
-    <p v-if="notice" role="status">{{ notice }}</p>
+  <section v-if="menu" v-return-focus="busy" class="gomar-feature-article gomar-feature">
     <div>
       <h3>Menú público (PDF)</h3>
       <p>El archivo será público cuando las reservas del local estén habilitadas. No subas archivos con datos privados.</p>
       <p>{{ menu.disponible ? 'Hay un menú guardado.' : 'No hay un menú guardado.' }}</p>
     </div>
-    <label>Archivo PDF<input :key="menuInputKey" type="file" accept=".pdf,application/pdf" :disabled="busy" @change="pickMenu" /></label>
+    <label>Archivo PDF<input :key="menuInputKey" data-focus-next type="file" accept=".pdf,application/pdf" :disabled="busy" @change="pickMenu" /></label>
     <a v-if="preview" :href="preview" target="_blank" rel="noopener noreferrer">Vista previa del PDF ↗</a>
     <div class="gomar-feature-actions">
       <button type="button" :disabled="busy || !menuFile" @click="menuIntent = 'write'">
@@ -101,5 +106,5 @@ onMounted(loadMenu)
       </div>
     </div>
   </section>
-  <p v-else>Si todavía no configuraste el local, abrí Configurar reservas para habilitar la carga de la carta.</p>
+  <p v-else-if="!loading">Si todavía no configuraste el local, abrí Configurar reservas para habilitar la carga de la carta.</p>
 </template>
