@@ -176,9 +176,13 @@ def tool_caller(tools, invoke, expected_writes):
 
 
 @contextlib.contextmanager
-def connection(read, rename=None, minimum=None, booking=None, barcode=None):
+def connection(read, rename=None, minimum=None, booking=None, barcode=None, adjustment=None):
     args = [root / "gomar-mcp", "--origin", origin, "--token-file", read]
     writes = set()
+    if adjustment:
+        action, token, tool = adjustment
+        writes = {tool}
+        args.extend(["--proposal-session-token-file", token, "--proposal-session-action", action])
     if rename:
         writes = {rename_tool, minimum_tool}
         args.extend(["--proposal-entity", "1", "--proposal-outlet", "1",
@@ -473,6 +477,44 @@ SELECT
 
 
 
+def stock_adjustments(browser):
+    owner = login(browser, "qa-admin")
+    reader = login(browser, "qa-reader")
+    read, _ = issue(owner, "adjustment-read")
+    restricted, _ = issue(reader, "adjustment-restricted")
+    summary = "gomar_stock_alert_summary"
+    other = {**scope, "outlet_id": 2}
+    with connection(restricted) as call:
+        call(summary, scope, denied=True)
+    panel = review_panel(owner)
+    for action, tool, quantity, suffix, proceed, approve, status in (
+        ("stock_physical_count", "gomar_propose_stock_physical_count", 7, " de conteo",
+         "Continuar con el conteo", "Registrar conteo físico", "Conteo físico registrado."),
+        ("stock_waste_record", "gomar_propose_stock_waste", 3, " de merma",
+         "Continuar con la merma", "Registrar merma", "Merma registrada."),
+    ):
+        code, denied = request_credential(reader, action)
+        assert code == 403 and "token" not in denied
+        token, _ = issue(owner, action, action)
+        with connection(read, adjustment=(action, token, tool)) as call:
+            item = {**scope, "product_id": 2}
+            before = call("gomar_read_stock_product", item)["balance"]
+            call(summary, other, denied=True)
+            data = {"product_id": 2, "quantity": quantity}
+            pending(call, tool, "adjustment", data, 200 + quantity, other, denied=True)
+            receipt = pending(call, tool, "adjustment", data, 100 + quantity)
+            preview = show(panel, receipt, suffix)
+            preview.get_by_role("button", name=proceed, exact=True).click()
+            assert call("gomar_read_stock_product", item)["balance"] == before
+            preview.get_by_role("button", name=approve, exact=True).click()
+            expect(panel.get_by_role("status")).to_contain_text(status)
+            balance = 7 if action == "stock_physical_count" else 4
+            assert call("gomar_read_stock_product", item)["balance"] == balance
+            assert psql("SELECT sum(delta) FROM gomar.stock_movements WHERE outlet_id=1 AND product_id=2") == str(balance)
+            alerts = call(summary, scope)
+            assert alerts["tracked"] == 2 and alerts["healthy"] == int(balance > 5)
+
+
 def barcode_journey(browser):
     # The fixture has only loopback. Drive the browser's connectivity hint
     # independently while Playwright also removes actual network access.
@@ -563,7 +605,7 @@ def main():
         address = f"127.0.0.1:{listener.getsockname()[1]}"
     origin = "http://" + address
     app_flags = ["-enable-mcp", "-enable-pos", "-enable-stock", "-enable-mcp-proposal-sessions",
-                 "-enable-mcp-stock-minimum-proposals"]
+                 "-enable-mcp-stock-minimum-proposals", "-enable-mcp-stock-adjustment-proposals"]
     if with_bookings_wiki:
         app_flags.extend(["-public-reservations", "-enable-mcp-reservation-confirm-proposals"])
     if with_barcode:
@@ -610,6 +652,8 @@ def main():
                     if with_pos_sale_time:
                         check_pos_sale_time(browser, login, origin, psql, issue, connection)
                         check_pos_preclose(browser, login, origin, psql)
+                    stock_adjustments(browser)
+                    print("PASS: packaged MCP count, waste and stock alerts, scope denials, Chrome approval and ledger readback")
                 finally:
                     browser.close()
         finally:
