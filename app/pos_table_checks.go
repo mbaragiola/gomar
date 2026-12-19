@@ -259,12 +259,15 @@ func (a *app) savePOSTableCheck(r *http.Request, tx *sql.Tx, m entityMembership,
 		return 0, nil, err
 	}
 	result := posTableCheck{Fiscal: "pending", ID: strconv.FormatInt(id, 10), RequestID: i.ID(), State: "sin_cobro", Table: i.Table(), Total: total, Items: make([]posSaleItem, 0, len(lines))}
+	saved := make([]posLine, 0, len(lines))
 	for _, line := range lines {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantity)
- VALUES($1,$2,$3,$4,$5)`, id, outlet, line.ProductID, line.Revision, line.Quantity); err != nil {
-			return 0, nil, err
-		}
+		saved = append(saved, posLine{line.ProductID, line.Revision, line.Quantity})
 		result.Items = append(result.Items, posSaleItem{posLine{line.ProductID, line.Revision, line.Quantity}, line.Name, line.UnitMinor})
+	}
+	products, revisions, quantities := posItemArrays(saved)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pos_table_check_items(check_id,outlet_id,product_id,revision,quantity)
+        SELECT $1,$2,* FROM unnest($3::bigint[],$4::bigint[],$5::bigint[])`, id, outlet, products, revisions, quantities); err != nil {
+		return 0, nil, err
 	}
 	return http.StatusCreated, result, nil
 }

@@ -291,7 +291,7 @@ describe('enlace exacto al negocio y local', () => {
     await flushPromises()
     expect(app.find('.staff-modules').exists()).toBe(false)
     expect(app.find('ul[aria-labelledby="staff-outlet-names"]').exists()).toBe(false)
-    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities'])
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities', '/api/v1/entities/7/outlets'])
     finishEntities(Response.json([demoted]))
     await flushPromises()
     expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities', '/api/v1/entities/7/outlets'])
@@ -319,8 +319,7 @@ describe('enlace exacto al negocio y local', () => {
     const before = fetch.mock.calls.length
     await app.get('[aria-labelledby="staff-outlet-names"] li:nth-child(2) button').trigger('click')
     await flushPromises()
-    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(membership
-      ? ['/api/v1/entities', '/api/v1/entities/7/outlets'] : ['/api/v1/entities'])
+    expect(fetch.mock.calls.slice(before).map(([url]) => url)).toEqual(['/api/v1/entities', '/api/v1/entities/7/outlets'])
     expect(app.get('[role="alert"]').text()).toContain('Este local no está disponible.')
     expect(app.text()).not.toContain('Cocina')
     expect(app.find('.staff-modules').exists()).toBe(false)

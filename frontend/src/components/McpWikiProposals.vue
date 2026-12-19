@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 
@@ -212,7 +213,7 @@ onBeforeUnmount(() => {
       {{ opened ? 'Cerrar propuestas' : 'Propuestas del manual' }}
     </button>
   </div>
-  <section v-if="opened" id="wiki-proposals" class="card subsection gomar-feature mcp-connect" aria-labelledby="wiki-proposals-heading" :aria-busy="busy">
+  <section v-if="opened" id="wiki-proposals" v-return-focus="busy" class="card subsection gomar-feature mcp-connect" aria-labelledby="wiki-proposals-heading" :aria-busy="busy">
     <h2 id="wiki-proposals-heading">Propuestas del manual</h2>
     <p>Claude o Codex pueden proponer una página sólo para <strong>{{ outletName }}</strong>. Nada se publica sin tu aprobación en Gomar.</p>
     <details @toggle="keyDetailsChanged">
@@ -233,29 +234,29 @@ onBeforeUnmount(() => {
       <p>Configurá <code>gomar-mcp</code> con el archivo de lectura habitual y <code>--wiki-proposal-token-file</code> apuntando a este otro archivo privado.</p>
     </details>
     <div class="gomar-feature-actions">
-      <button type="button" class="secondary" :disabled="busy" @click="refresh">Actualizar propuestas</button>
+      <button type="button" class="secondary" :disabled="busy" data-focus-fallback @click="refresh">Actualizar propuestas</button>
     </div>
     <p v-if="!items.length && !busy && !error">No hay propuestas para este local.</p>
     <ul v-else-if="items.length" class="gomar-feature-list">
       <li v-for="item in items" :key="item.id" class="gomar-feature-article">
         <span>{{ item.title || 'Propuesta ' + item.id }} · {{ labels[item.status] }}</span>
-        <button type="button" class="text-button" :disabled="busy" @click="preview(item.id)">Ver propuesta {{ item.id }}</button>
+        <button type="button" class="text-button" :disabled="busy" data-focus-open @click="preview(item.id)">Ver propuesta {{ item.id }}</button>
       </li>
     </ul>
     <section v-if="viewed" class="card subsection gomar-feature" aria-label="Vista previa de la propuesta">
-      <h3>Vista previa</h3>
+      <h3 data-focus-panel tabindex="-1">Vista previa</h3>
       <template v-if="viewed.status === 'pending'">
         <p>Título: <strong>{{ viewed.title }}</strong></p>
         <pre class="gomar-feature-text proposal-body">{{ viewed.body }}</pre>
         <p>Si aprobás, esta página se agrega al manual de {{ outletName }}.</p>
         <div v-if="!deciding" class="gomar-feature-actions">
-          <button type="button" class="primary" :disabled="busy || !canDecide" @click="begin('approve')">Revisé el texto: continuar</button>
+          <button type="button" class="primary" :disabled="busy || !canDecide" data-focus-next @click="begin('approve')">Revisé el texto: continuar</button>
           <button type="button" class="secondary" :disabled="busy || !canDecide" @click="begin('reject')">Rechazar propuesta</button>
           <button type="button" class="text-button" :disabled="busy" @click="clearPreview">Cerrar vista previa</button>
         </div>
         <div v-else class="gomar-feature-actions" role="group" aria-label="Confirmar decisión">
           <p>{{ deciding.action === 'approve' ? '¿Querés publicar este texto?' : '¿Querés rechazar esta propuesta sin publicarla?' }}</p>
-          <button type="button" :class="deciding.action === 'approve' ? 'primary' : 'danger'" :disabled="busy" @click="decide">
+          <button type="button" :class="deciding.action === 'approve' ? 'primary' : 'danger'" :disabled="busy" data-focus-next @click="decide">
             {{ deciding.action === 'approve' ? 'Aprobar y publicar' : 'Sí, rechazar' }}
           </button>
           <button type="button" class="secondary" :disabled="busy" @click="deciding = null">Volver sin cambios</button>

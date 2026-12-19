@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from "../returnFocus"
 import SavedTableCheck from './SavedTableCheck.vue'
 import ThemeSelect from '../components/ThemeSelect.vue'
 import ManageBarcodes from './ManageBarcodes.vue'
@@ -694,6 +695,8 @@ async function sync() {
   syncing.value = true
   const token = epoch
   try {
+    const sales = await pendingSalesFor(current)
+    if (!sales.length || token !== epoch || !navigator.onLine || localLease() !== current.lease) return
     const authorized = await appRequest<Entity[]>('/entities')
     if (token !== epoch || !navigator.onLine || localLease() !== current.lease) return
     if (!sellingRoles.has(authorized.find((row) => row.id === current.entity)?.rol ?? '')) {
@@ -712,7 +715,6 @@ async function sync() {
     const verified = await updateTillTimeCapability(current, supportsTillTime)
     if (!verified || token !== epoch || !navigator.onLine || localLease() !== current.lease) return
     if (grant.value?.lease === current.lease) grant.value = { ...grant.value, tillTimeV1: supportsTillTime }
-    const sales = await pendingSalesFor(current)
     for (const sale of sales) {
       if (saleSyncDeferred() || token !== epoch || !navigator.onLine || localLease() !== current.lease || Date.now() >= current.expires) break
       if (sale.status !== 'pending' || !sameContext(current, sale)) continue
@@ -818,7 +820,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="workspace pos-workspace">
+  <main v-return-focus="saving" class="workspace pos-workspace">
     <header class="section-heading">
       <div><p class="eyebrow">GOMAR</p><h1>Caja</h1></div>
       <ThemeSelect />
@@ -865,7 +867,7 @@ onUnmounted(() => {
         <p v-if="verifying" role="status">Verificando la cuenta…</p>
         <form class="gomar-feature-actions" aria-label="Agregar producto por código" @submit.prevent="scanBarcode">
           <label>Código de barras
-            <input v-model="barcode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="cartControlsLocked" />
+            <input v-model="barcode" data-focus-fallback type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="cartControlsLocked" />
           </label>
           <button type="submit" :disabled="!barcode || cartControlsLocked">Agregar por código</button>
         </form>
@@ -896,7 +898,7 @@ onUnmounted(() => {
             <button type="button" :aria-label="`Quitar uno — ${row.nombre}`" :disabled="cartControlsLocked" @click="quantity(row.id, -1)">Quitar uno</button>
           </li>
         </ul>
-        <strong>Total: {{ fmt(tableSave?.total ?? total) }}</strong>
+        <strong role="status" aria-atomic="true">Total: {{ fmt(tableSave?.total ?? total) }}</strong>
         <button
           v-if="!needsConfirm" ref="prebillToggle" type="button" :disabled="cartControlsLocked || !prebill"
           :aria-expanded="prebillOpen" @click="togglePrebill"
@@ -907,10 +909,10 @@ onUnmounted(() => {
             <option v-for="(label, method) in paymentLabels" :key="method" :value="method">{{ label }}</option>
           </select>
         </label>
-        <button v-if="!needsConfirm" class="primary" type="button" :disabled="cartControlsLocked || !basketLines.length || !payment" @click="confirmSale">Registrar venta</button>
+        <button v-if="!needsConfirm" class="primary" type="button" :disabled="cartControlsLocked || !basketLines.length || !payment" data-focus-next @click="confirmSale">Registrar venta</button>
         <div v-else class="gomar-feature-actions">
           <span v-if="payment">Medio de pago elegido: {{ paymentLabels[payment] }}.</span>
-          <button class="primary" type="button" :disabled="saving || verifying || loadingHistory || !!reviewingSale || tableCartLocked" @click="complete">Confirmar y guardar venta</button>
+          <button class="primary" type="button" :disabled="saving || verifying || loadingHistory || !!reviewingSale || tableCartLocked" data-focus-next @click="complete">Confirmar y guardar venta</button>
           <button type="button" :disabled="saving" @click="needsConfirm = false">Volver sin guardar</button>
         </div>
         <a v-if="lastReceipt" :href="receiptURL(lastReceipt)" target="_blank" rel="noopener">Ver recibo de la última venta</a>

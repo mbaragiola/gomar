@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 
@@ -221,7 +222,7 @@ onBeforeUnmount(() => {
       {{ opened ? 'Cerrar ediciones' : 'Ediciones propuestas del manual' }}
     </button>
   </div>
-  <section v-if="opened" id="wiki-edit-proposals" class="card subsection gomar-feature mcp-connect" aria-labelledby="wiki-edit-proposals-heading" :aria-busy="busy">
+  <section v-if="opened" id="wiki-edit-proposals" v-return-focus="busy" class="card subsection gomar-feature mcp-connect" aria-labelledby="wiki-edit-proposals-heading" :aria-busy="busy">
     <h2 id="wiki-edit-proposals-heading">Ediciones propuestas del manual</h2>
     <p>Claude o Codex pueden proponer cambios a páginas existentes solo para <strong>{{ outletName }}</strong>. Nada se modifica sin tu aprobación en Gomar.</p>
     <details @toggle="keyDetailsChanged">
@@ -242,17 +243,17 @@ onBeforeUnmount(() => {
       <p>Configurá <code>gomar-mcp</code> con el archivo de lectura habitual y <code>--wiki-edit-proposal-token-file</code> apuntando a este otro archivo privado.</p>
     </details>
     <div class="gomar-feature-actions">
-      <button type="button" class="secondary" :disabled="busy" @click="refresh">Actualizar propuestas</button>
+      <button type="button" class="secondary" :disabled="busy" data-focus-fallback @click="refresh">Actualizar propuestas</button>
     </div>
     <p v-if="!items.length && !busy && !error">No hay propuestas para este local.</p>
     <ul v-else-if="items.length" class="gomar-feature-list">
       <li v-for="item in items" :key="item.id" class="gomar-feature-article">
         <span>{{ 'Propuesta ' + item.id }} · {{ labels[item.status] }}</span>
-        <button type="button" class="text-button" :disabled="busy" @click="preview(item.id)">Ver propuesta {{ item.id }}</button>
+        <button type="button" class="text-button" :disabled="busy" data-focus-open @click="preview(item.id)">Ver propuesta {{ item.id }}</button>
       </li>
     </ul>
     <section v-if="viewed" class="card subsection gomar-feature" aria-label="Vista previa de la propuesta">
-      <h3>Vista previa</h3>
+      <h3 data-focus-panel tabindex="-1">Vista previa</h3>
       <template v-if="viewed.status === 'pending' && viewed.edit">
         <p>Local: <strong>{{ outletName }}</strong> · Página {{ viewed.edit.article_id }} · Versión {{ viewed.edit.expected_version }}</p>
         <h4>Antes</h4>
@@ -267,13 +268,13 @@ onBeforeUnmount(() => {
         <pre class="gomar-feature-text proposal-body" aria-label="Contenido después">{{ viewed.edit.after.body }}</pre>
         <p>La edición solo se aplica si la página sigue en esa versión.</p>
         <div v-if="!deciding" class="gomar-feature-actions">
-          <button type="button" class="primary" :disabled="busy || !canDecide" @click="begin('approve')">Revisé los cambios: continuar</button>
+          <button type="button" class="primary" :disabled="busy || !canDecide" data-focus-next @click="begin('approve')">Revisé los cambios: continuar</button>
           <button type="button" class="secondary" :disabled="busy || !canDecide" @click="begin('reject')">Rechazar propuesta</button>
           <button type="button" class="text-button" :disabled="busy" @click="clearPreview">Cerrar vista previa</button>
         </div>
         <div v-else class="gomar-feature-actions" role="group" aria-label="Confirmar decisión">
           <p>{{ deciding.action === 'approve' ? '¿Querés aplicar esta edición?' : '¿Querés rechazar la edición sin modificar la página?' }}</p>
-          <button type="button" :class="deciding.action === 'approve' ? 'primary' : 'danger'" :disabled="busy" @click="decide">
+          <button type="button" :class="deciding.action === 'approve' ? 'primary' : 'danger'" :disabled="busy" data-focus-next @click="decide">
             {{ deciding.action === 'approve' ? 'Aplicar edición' : 'Sí, rechazar' }}
           </button>
           <button type="button" class="secondary" :disabled="busy" @click="deciding = null">Volver sin cambios</button>

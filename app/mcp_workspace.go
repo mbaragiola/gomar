@@ -154,8 +154,7 @@ func (a *app) mcpStockAlertSummary(r *http.Request, tx *sql.Tx, s mcpTokenScope)
 	}
 	err = tx.QueryRowContext(r.Context(), `SELECT count(*),count(*) FILTER(WHERE balance<0),
   count(*) FILTER(WHERE balance>=0 AND balance<=minimum),count(*) FILTER(WHERE balance>minimum)
-  FROM (SELECT t.minimum,COALESCE((SELECT CAST(SUM(delta) AS BIGINT) FROM stock_movements x
-    WHERE x.outlet_id=t.outlet_id AND x.product_id=t.product_id),0) AS balance
+  FROM (SELECT t.minimum,t.balance AS balance
   FROM stock_products t JOIN pos_products p ON p.id=t.product_id AND p.outlet_id=t.outlet_id
   JOIN pos_product_versions v ON v.product_id=p.id AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
   WHERE t.outlet_id=$1 AND t.enabled) selected`, outlet).

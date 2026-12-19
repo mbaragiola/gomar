@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { appName } from './app-brand'
 import { lockOfflinePOS } from './pos/storage'
 import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, matchesWorkspaceReference, workspaceHref, workspaceQuery } from './workspace-selection'
@@ -8,28 +8,29 @@ import { ApiError, download, observeSessionRejection, request } from './api'
 import { beginSignOut, completeSignOut, isPendingSignOut, pendingSignOut, withSignOutLock } from './session-revocation'
 import { draftAttachmentHandoffHref, draftHandoffPrefix, parseDraftAttachmentHandoff } from './document-attachment-handoff'
 import type { AttachmentHandoffDetail, DraftAttachmentHandoff } from './document-attachment-handoff'
+import { vReturnFocus } from './returnFocus'
 import ThemeSelect from './components/ThemeSelect.vue'
-import McpDocumentProposals from './components/McpDocumentProposals.vue'
-import McpProposalSessions from './components/McpProposalSessions.vue'
-import McpStockReceiptProposals from './components/McpStockReceiptProposals.vue'
-import McpWikiEditProposals from './components/McpWikiEditProposals.vue'
-import McpWikiProposals from './components/McpWikiProposals.vue'
+const McpDocumentProposals = defineAsyncComponent(() => import('./components/McpDocumentProposals.vue'))
+const McpProposalSessions = defineAsyncComponent(() => import('./components/McpProposalSessions.vue'))
+const McpStockReceiptProposals = defineAsyncComponent(() => import('./components/McpStockReceiptProposals.vue'))
+const McpWikiEditProposals = defineAsyncComponent(() => import('./components/McpWikiEditProposals.vue'))
+const McpWikiProposals = defineAsyncComponent(() => import('./components/McpWikiProposals.vue'))
 import McpConnect from './components/McpConnect.vue'
 import McpRemoteConnect from './components/McpRemoteConnect.vue'
 import antigravityLogo from './assets/antigravity.png'
 import claudeLogo from './assets/claude.svg'
 import codexLogo from './assets/codex.svg'
-import StockPanel from './components/StockPanel.vue'
-import StaffInbox from './components/StaffInbox.vue'
-import PurchaseTotals from './components/PurchaseTotals.vue'
-import DeliveryInbox from './components/DeliveryInbox.vue'
-import KnowledgePanel from './components/KnowledgePanel.vue'
+const StockPanel = defineAsyncComponent(() => import('./components/StockPanel.vue'))
+const StaffInbox = defineAsyncComponent(() => import('./components/StaffInbox.vue'))
+const PurchaseTotals = defineAsyncComponent(() => import('./components/PurchaseTotals.vue'))
+const DeliveryInbox = defineAsyncComponent(() => import('./components/DeliveryInbox.vue'))
+const KnowledgePanel = defineAsyncComponent(() => import('./components/KnowledgePanel.vue'))
 import ProviderSignIn from './components/ProviderSignIn.vue'
 import EmployeeSignIn from './components/EmployeeSignIn.vue'
 import ManageEmployees from './components/ManageEmployees.vue'
 import StaffModuleGrid from './components/StaffModuleGrid.vue'
-import StaffReservations from './components/StaffReservations.vue'
-import ReconciliationPanel from './components/ReconciliationPanel.vue'
+const StaffReservations = defineAsyncComponent(() => import('./components/StaffReservations.vue'))
+const ReconciliationPanel = defineAsyncComponent(() => import('./components/ReconciliationPanel.vue'))
 import RestoreRemovedDraft from './components/RestoreRemovedDraft.vue'
 import { restoreHandoffPrefix, parseRestoreHandoff } from './document-restore-handoff'
 import type { RemovedDraft } from './document-restore-handoff'
@@ -413,7 +414,7 @@ async function selectStaffModule(id: string) {
   await selectStaffView(module.panel)
   if (module.id !== 'empleados' || context !== contextGeneration || staffView.value !== 'access' ||
       returnModule !== module.id || document.activeElement !== staffHeading.value) return
-  const heading = managementPanel.value?.querySelector<HTMLElement>('[aria-label="Empleados de la organización"] h3')
+  const heading = managementPanel.value?.querySelector<HTMLElement>('[aria-label="Empleados de la organización"] h2')
   if (heading) {
     heading.tabIndex = -1
     heading.focus()
@@ -837,13 +838,15 @@ async function loadContext(sessionToken = sessionGeneration, resetBusy = true, p
   discoveringOutlets.value = true
   const current = () => contextIsCurrent(sessionToken, contextToken, entityId)
   try {
-    if (refreshEntities) {
-      const values = await request<Entity[]>('/entities', { cache: 'no-store' })
+    const [values, nextOutlets] = await Promise.all([
+      refreshEntities ? request<Entity[]>('/entities', { cache: 'no-store' }) : null,
+      request<Outlet[]>(`/entities/${entityId}/outlets`, { cache: 'no-store' }),
+    ])
+    if (values) {
       if (!current()) return false
       entities.value = values
       if (!currentEntity.value) return false
     }
-    const nextOutlets = await request<Outlet[]>(`/entities/${entityId}/outlets`, { cache: 'no-store' })
     if (!current()) return false
     const selected = preferredOutlet === undefined ? nextOutlets[0] : nextOutlets.find(outlet => matchesWorkspaceReference(outlet, preferredOutlet))
     outlets.value = nextOutlets
@@ -2099,7 +2102,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="loading" class="center-page" aria-live="polite">Cargando…</div>
+  <main v-if="loading" class="center-page" aria-live="polite">Cargando…</main>
 
   <main v-else-if="pendingSignOut" class="login-page">
     <section class="login-card">
@@ -2155,7 +2158,7 @@ onBeforeUnmount(() => {
       </section>
       <details v-if="!workspaceDenied && entities.length" class="card staff-entry" :open="staffView !== 'dashboard'">
         <summary>Mis negocios y locales</summary>
-        <h2 id="staff-legal-names" class="staff-entry-label">Razones sociales</h2>
+        <p id="staff-legal-names" class="staff-entry-label">Razones sociales</p>
         <ul class="staff-entry-list" aria-labelledby="staff-legal-names">
           <li v-for="entity in entities" :key="entity.id">
             <button
@@ -2164,7 +2167,7 @@ onBeforeUnmount(() => {
             >{{ entity.nombre }}</button>
           </li>
         </ul>
-        <h2 v-if="outlets.length" id="staff-outlet-names" class="staff-entry-label">Locales comerciales</h2>
+        <p v-if="outlets.length" id="staff-outlet-names" class="staff-entry-label">Locales comerciales</p>
         <ul v-if="outlets.length" class="staff-entry-list" aria-labelledby="staff-outlet-names">
           <li v-for="outlet in outlets" :key="outlet.id">
             <button
@@ -2201,7 +2204,7 @@ onBeforeUnmount(() => {
 
       <template v-if="!workspaceDenied && entities.length">
         <section v-if="remoteConsent" class="card staff-chat" aria-labelledby="mcp-consent-heading">
-          <h2 id="mcp-consent-heading">Autorizar {{ remoteConsent.client }}</h2>
+          <h1 id="mcp-consent-heading">Autorizar {{ remoteConsent.client }}</h1>
           <p v-if="canConnectRemote && activeOutletName">Concedé acceso de lectura a <strong>{{ activeOutletName }}</strong>. La conexión se renueva con el uso y vence después de 90 días sin renovar. Podés revocarla desde Integraciones o elegir otro local arriba.</p>
           <p v-else>Elegí arriba un local al que tengas acceso.</p>
           <label v-if="canConnectRemote && activeOutletName && canAuthorizeRemoteProposals">
@@ -2589,10 +2592,10 @@ onBeforeUnmount(() => {
         <div v-if="staffView === 'documents' && !showCreate" class="content-grid" :class="{ 'staff-has-document': showDocumentDetail }">
           <section class="card list-card">
             <div class="section-heading"><div><p class="eyebrow">REGISTRO</p><h2>Comprobantes</h2></div><span>{{ outlets.find((o) => o.id === selectedOutletId)?.nombre }}</span></div>
-            <div v-if="selectedOutletId && canReadBusiness" class="draft-queue-control">
-              <button v-if="!draftQueueActive" type="button" class="secondary" @click="loadDraftQueue()">Ver borradores</button>
+            <div v-if="selectedOutletId && canReadBusiness" v-return-focus="draftQueueLoading" class="draft-queue-control">
+              <button v-if="!draftQueueActive" data-focus-next type="button" class="secondary" @click="loadDraftQueue()">Ver borradores</button>
               <template v-else>
-                <button type="button" class="secondary" @click="exitDraftQueue">Ver todos</button>
+                <button type="button" class="secondary" data-focus-next @click="exitDraftQueue">Ver todos</button>
                 <button type="button" class="text-button" :disabled="draftQueueLoading" @click="loadDraftQueue()">Actualizar borradores</button>
               </template>
             </div>
