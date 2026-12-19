@@ -253,12 +253,13 @@ async function refreshScopedCaja(target: WorkspaceLink) {
   try {
     await checkSession()
     if (!live()) return
-    const allowed = await appRequest<Entity[]>('/entities')
+    const [allowed, list] = await Promise.all([
+      appRequest<Entity[]>('/entities'),
+      appRequest<Outlet[]>(`/entities/${target.entity}/outlets`),
+    ])
     if (!live()) return
     const entityEntry = allowed.find(row => matchesWorkspaceReference(row, target.entity) && row.capacidades.includes('sell_pos') && sellingRoles.has(row.rol))
     if (!entityEntry) return denyScopedCaja()
-    const list = await appRequest<Outlet[]>(`/entities/${target.entity}/outlets`)
-    if (!live()) return
     const branch = list.find(item => matchesWorkspaceReference(item, target.outlet))
     if (!branch) return denyScopedCaja()
     const selection = { entity: entityEntry.id, outlet: branch.id }

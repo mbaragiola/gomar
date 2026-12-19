@@ -10,27 +10,15 @@ import { draftAttachmentHandoffHref, draftHandoffPrefix, parseDraftAttachmentHan
 import type { AttachmentHandoffDetail, DraftAttachmentHandoff } from './document-attachment-handoff'
 import { vReturnFocus } from './returnFocus'
 import ThemeSelect from './components/ThemeSelect.vue'
-const McpDocumentProposals = defineAsyncComponent(() => import('./components/McpDocumentProposals.vue'))
-const McpProposalSessions = defineAsyncComponent(() => import('./components/McpProposalSessions.vue'))
-const McpStockReceiptProposals = defineAsyncComponent(() => import('./components/McpStockReceiptProposals.vue'))
-const McpWikiEditProposals = defineAsyncComponent(() => import('./components/McpWikiEditProposals.vue'))
-const McpWikiProposals = defineAsyncComponent(() => import('./components/McpWikiProposals.vue'))
 import McpConnect from './components/McpConnect.vue'
 import McpRemoteConnect from './components/McpRemoteConnect.vue'
 import antigravityLogo from './assets/antigravity.png'
 import claudeLogo from './assets/claude.svg'
 import codexLogo from './assets/codex.svg'
-const StockPanel = defineAsyncComponent(() => import('./components/StockPanel.vue'))
-const StaffInbox = defineAsyncComponent(() => import('./components/StaffInbox.vue'))
-const PurchaseTotals = defineAsyncComponent(() => import('./components/PurchaseTotals.vue'))
-const DeliveryInbox = defineAsyncComponent(() => import('./components/DeliveryInbox.vue'))
-const KnowledgePanel = defineAsyncComponent(() => import('./components/KnowledgePanel.vue'))
 import ProviderSignIn from './components/ProviderSignIn.vue'
 import EmployeeSignIn from './components/EmployeeSignIn.vue'
 import ManageEmployees from './components/ManageEmployees.vue'
 import StaffModuleGrid from './components/StaffModuleGrid.vue'
-const StaffReservations = defineAsyncComponent(() => import('./components/StaffReservations.vue'))
-const ReconciliationPanel = defineAsyncComponent(() => import('./components/ReconciliationPanel.vue'))
 import RestoreRemovedDraft from './components/RestoreRemovedDraft.vue'
 import { restoreHandoffPrefix, parseRestoreHandoff } from './document-restore-handoff'
 import type { RemovedDraft } from './document-restore-handoff'
@@ -40,6 +28,19 @@ import type { PrintedReference, PrintedReferenceMatch } from './document-referen
 import { draftQueueResponse } from './document-draft-queue'
 import type { DraftQueueRow } from './document-draft-queue'
 import type { Document, Entity, EntityManagement, IntakeOperation, OcrConfig, OcrDraft, Outlet, Payable, Payment, Supplier } from './types'
+
+const McpDocumentProposals = defineAsyncComponent(() => import('./components/McpDocumentProposals.vue'))
+const McpProposalSessions = defineAsyncComponent(() => import('./components/McpProposalSessions.vue'))
+const McpStockReceiptProposals = defineAsyncComponent(() => import('./components/McpStockReceiptProposals.vue'))
+const McpWikiEditProposals = defineAsyncComponent(() => import('./components/McpWikiEditProposals.vue'))
+const McpWikiProposals = defineAsyncComponent(() => import('./components/McpWikiProposals.vue'))
+const StockPanel = defineAsyncComponent(() => import('./components/StockPanel.vue'))
+const StaffInbox = defineAsyncComponent(() => import('./components/StaffInbox.vue'))
+const PurchaseTotals = defineAsyncComponent(() => import('./components/PurchaseTotals.vue'))
+const DeliveryInbox = defineAsyncComponent(() => import('./components/DeliveryInbox.vue'))
+const KnowledgePanel = defineAsyncComponent(() => import('./components/KnowledgePanel.vue'))
+const StaffReservations = defineAsyncComponent(() => import('./components/StaffReservations.vue'))
+const ReconciliationPanel = defineAsyncComponent(() => import('./components/ReconciliationPanel.vue'))
 
 const authenticated = ref(false)
 const revokingSession = ref(false)
@@ -2179,7 +2180,7 @@ onBeforeUnmount(() => {
         <p v-else-if="currentEntity && !discoveringOutlets" class="muted">No tenés locales asignados en este negocio.</p>
       </details>
       <section v-if="!workspaceDenied && entities.length" class="context card staff-context" aria-label="Lugar de trabajo">
-        <div v-if="staffView === 'dashboard'" class="staff-dashboard-intro">
+        <div v-if="staffView === 'dashboard' && !remoteConsent" class="staff-dashboard-intro">
           <p class="staff-dashboard-kicker">Panel de trabajo</p>
           <h1>Tu local, en orden.</h1>
           <p>Elegí un local para ver los módulos a los que tenés acceso.</p>

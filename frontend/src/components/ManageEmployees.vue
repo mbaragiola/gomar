@@ -120,7 +120,7 @@ onBeforeUnmount(() => {
 <template>
   <section v-return-focus="busy" class="management-section stack" aria-label="Empleados de la organización">
     <h2>Empleados de la organización</h2>
-    <span class="sr-only" role="status">{{ busy ? 'Actualizando empleados…' : status }}</span>
+    <span :class="{ 'sr-only': !visible }" role="status">{{ busy ? 'Actualizando empleados…' : status }}</span>
     <form class="stack" @submit.prevent="run(path, { username, role, outlet_ids: selected })">
       <label>Usuario de empleado<input v-model="username" data-focus-fallback autocomplete="off" maxlength="48" required /></label>
       <label>Rol de empleado<select v-model="role"><option v-for="(label, value) in roles" :key="value" :value="value">{{ label }}</option></select></label>
@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
       <p>Vence el {{ new Date(invite.expires_at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) }} (hora argentina).</p>
       <button v-if="!visible" class="secondary" type="button" data-focus-next @click="reveal">Mostrar contraseña temporal</button>
       <template v-else>
-        <p>{{ warning ? 'La contraseña está por ocultarse.' : 'La contraseña se oculta al minuto.' }}</p>
+        <p v-if="warning">La contraseña está por ocultarse.</p>
         <button data-focus-next type="button" class="secondary" @click="copyPassword">Copiar contraseña</button>
         <button type="button" class="secondary" @click="reveal">Volver a contar 60 segundos</button>
         <p><code>{{ invite.temporary_password }}</code></p>

@@ -1,4 +1,5 @@
 -- The movement ledger is append-only. Keep the balance in the same transaction.
+LOCK TABLE stock_movements IN SHARE ROW EXCLUSIVE MODE;
 ALTER TABLE stock_products ADD COLUMN balance BIGINT NOT NULL DEFAULT 0;
 UPDATE stock_products p SET balance = totals.balance
 FROM (SELECT outlet_id, product_id, SUM(delta) AS balance

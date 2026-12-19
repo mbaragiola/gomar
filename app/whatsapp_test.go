@@ -75,6 +75,34 @@ func TestWhatsAppIngress(t *testing.T) {
 	}
 }
 
+func TestWhatsAppStaffCapacityDoesNotBlockGuests(t *testing.T) {
+	h, err := newWhatsApp(nil, whatsappFixture(t, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(h.staffWorkers) < cap(h.staffWorkers) {
+		h.staffWorkers <- struct{}{}
+	}
+	raw := fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":"101","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"%s"},"messages":[{"from":"111222333","timestamp":"%d","id":"wamid.%s","type":"text","text":{"body":%q}}]}}]}]}`, "202", time.Now().Unix(), "guest", "reservar")
+	mac := hmac.New(sha256.New, []byte(h.appSecret))
+	mac.Write([]byte(raw))
+	delivered := 0
+	for _, staff := range []bool{true, false} {
+		if staff {
+			h.numbers["202"].cfg.StaffOutletUUID = "staff"
+		} else {
+			h.numbers["202"].cfg.StaffOutletUUID = ""
+		}
+		r := httptest.NewRequest("POST", "/webhooks/whatsapp", strings.NewReader(raw))
+		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		h.receive(w, r, func(*whatsappBot, context.Context, publicwhatsapp.Message) error { delivered++; return nil })
+		if (staff && w.Code != 503) || (!staff && (w.Code != 200 || delivered != 1)) {
+			t.Fatalf("staff=%t status=%d delivered=%d", staff, w.Code, delivered)
+		}
+	}
+}
+
 func TestPostgresWhatsAppReservationAndHuman(t *testing.T) {
 	ctx, db := testPostgresDB(t)
 	if err := migratePostgres(ctx, db); err != nil {
