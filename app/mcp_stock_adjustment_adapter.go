@@ -78,8 +78,8 @@ func stockAdjustmentSnapshot(ctx context.Context, tx *sql.Tx, s stockReceiptScop
 		return p, err
 	}
 	p.ProductName, p.Revision, p.StockMinimum = base.ProductName, base.ProductRevision, base.StockMinimum
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0),coalesce(CAST(sum(delta) AS BIGINT),0)
-   FROM stock_movements WHERE outlet_id=$1 AND product_id=$2`, s.Outlet, product).Scan(&p.LatestMovement, &p.Before)
+	err = tx.QueryRowContext(ctx, `SELECT (SELECT coalesce(max(id),0) FROM stock_movements WHERE outlet_id=$1 AND product_id=$2),balance
+   FROM stock_products WHERE outlet_id=$1 AND product_id=$2`, s.Outlet, product).Scan(&p.LatestMovement, &p.Before)
 	if err != nil {
 		return p, err
 	}

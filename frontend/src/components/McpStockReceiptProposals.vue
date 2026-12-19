@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 
@@ -224,7 +225,7 @@ onBeforeUnmount(() => {
       {{ opened ? 'Cerrar recepciones propuestas' : 'Recepciones de stock propuestas' }}
     </button>
   </div>
-  <section v-if="opened" id="stock-receipt-proposals" class="card subsection gomar-feature mcp-connect" aria-labelledby="stock-receipt-proposals-heading" :aria-busy="busy">
+  <section v-if="opened" id="stock-receipt-proposals" v-return-focus="busy" class="card subsection gomar-feature mcp-connect" aria-labelledby="stock-receipt-proposals-heading" :aria-busy="busy">
     <h2 id="stock-receipt-proposals-heading">Recepciones de stock propuestas</h2>
     <p>Claude o Codex pueden proponer un ingreso de unidades solo para <strong>{{ outletName }}</strong>. El stock no cambia sin tu aprobación en Gomar.</p>
     <details @toggle="keyDetailsChanged">
@@ -245,17 +246,17 @@ onBeforeUnmount(() => {
       <p>Configurá <code>gomar-mcp</code> con el archivo de lectura habitual y <code>--stock-receipt-proposal-token-file</code> apuntando a este otro archivo privado.</p>
     </details>
     <div class="gomar-feature-actions">
-      <button type="button" class="secondary" :disabled="busy" @click="refresh">Actualizar propuestas</button>
+      <button type="button" class="secondary" :disabled="busy" data-focus-fallback @click="refresh">Actualizar propuestas</button>
     </div>
     <p v-if="!items.length && !busy && !error">No hay propuestas para este local.</p>
     <ul v-else-if="items.length" class="gomar-feature-list">
       <li v-for="item in items" :key="item.id" class="gomar-feature-article">
         <span>{{ 'Propuesta ' + item.id }} · {{ labels[item.status] }}</span>
-        <button type="button" class="text-button" :disabled="busy" @click="preview(item.id)">Ver propuesta {{ item.id }}</button>
+        <button type="button" class="text-button" :disabled="busy" data-focus-open @click="preview(item.id)">Ver propuesta {{ item.id }}</button>
       </li>
     </ul>
     <section v-if="viewed" class="card subsection gomar-feature" aria-label="Vista previa de la propuesta">
-      <h3>Vista previa</h3>
+      <h3 data-focus-panel tabindex="-1">Vista previa</h3>
       <template v-if="viewed.status === 'pending' && viewed.receipt">
         <p>Local: <strong>{{ outletName }}</strong></p>
         <p class="gomar-feature-text">Producto: <strong>{{ viewed.receipt.product_name }}</strong> ({{ viewed.receipt.product_id }})</p>
@@ -263,13 +264,13 @@ onBeforeUnmount(() => {
         <p>Ingreso: <strong>+{{ units.format(viewed.receipt.quantity) }} {{ viewed.receipt.quantity === 1 ? 'unidad' : 'unidades' }}</strong></p>
         <p>Esto suma unidades al stock. No reemplaza el saldo, cambia precios ni registra una venta.</p>
         <div v-if="!deciding" class="gomar-feature-actions">
-          <button type="button" class="primary" :disabled="busy || !canDecide" @click="begin('approve')">Continuar con esta recepción</button>
+          <button type="button" class="primary" :disabled="busy || !canDecide" data-focus-next @click="begin('approve')">Continuar con esta recepción</button>
           <button type="button" class="secondary" :disabled="busy || !canDecide" @click="begin('reject')">Rechazar propuesta</button>
           <button type="button" class="text-button" :disabled="busy" @click="clearPreview">Cerrar vista previa</button>
         </div>
         <div v-else class="gomar-feature-actions" role="group" aria-label="Confirmar decisión">
           <p>{{ deciding.action === 'approve' ? '¿Querés registrar este ingreso de unidades?' : '¿Querés rechazar esta propuesta sin cambiar el stock?' }}</p>
-          <button type="button" :class="deciding.action === 'approve' ? 'primary' : 'danger'" :disabled="busy" @click="decide">
+          <button type="button" :class="deciding.action === 'approve' ? 'primary' : 'danger'" :disabled="busy" data-focus-next @click="decide">
             {{ deciding.action === 'approve' ? 'Registrar recepción' : 'Sí, rechazar' }}
           </button>
           <button type="button" class="secondary" :disabled="busy" @click="deciding = null">Volver sin cambios</button>

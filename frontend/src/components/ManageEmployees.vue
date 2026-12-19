@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
 
@@ -23,11 +24,18 @@ const lifetime = new AbortController()
 const path = '/entities/' + props.organization + '/employees'
 let generation = 0
 let revealTimer: ReturnType<typeof setTimeout> | undefined
+const warning = ref(false)
+let warningTimer: ReturnType<typeof setTimeout> | undefined
+function clearTimers() {
+  clearTimeout(revealTimer)
+  clearTimeout(warningTimer)
+  warning.value = false
+}
 function hide() {
   visible.value = false
   invite.value = null
   status.value = ''
-  if (revealTimer !== undefined) clearTimeout(revealTimer)
+  clearTimers()
 }
 function leave() {
   generation++
@@ -36,8 +44,24 @@ function leave() {
   hide()
 }
 function reveal() {
+  clearTimers()
   visible.value = true
+  status.value = 'La contraseña se ocultará en 60 segundos.'
+  warningTimer = setTimeout(() => {
+    warning.value = true
+    status.value = 'Quedan 20 segundos. Podés extender el tiempo.'
+  }, 40000)
   revealTimer = setTimeout(hide, 60000)
+}
+async function copyPassword() {
+  const current = invite.value
+  if (!current || !visible.value) return
+  try {
+    await navigator.clipboard.writeText(current.temporary_password)
+    if (current === invite.value) status.value = 'Contraseña copiada.'
+  } catch {
+    if (current === invite.value) status.value = 'No se pudo copiar. Seleccioná la contraseña y copiala manualmente.'
+  }
 }
 async function load(run: number, pages: string[]) {
   const cursor = pages.at(-1)
@@ -94,11 +118,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="management-section stack" aria-label="Empleados de la organización">
-    <h3>Empleados de la organización</h3>
-    <span class="sr-only" role="status">{{ busy ? 'Actualizando empleados…' : status }}</span>
+  <section v-return-focus="busy" class="management-section stack" aria-label="Empleados de la organización">
+    <h2>Empleados de la organización</h2>
+    <span :class="{ 'sr-only': !visible }" role="status">{{ busy ? 'Actualizando empleados…' : status }}</span>
     <form class="stack" @submit.prevent="run(path, { username, role, outlet_ids: selected })">
-      <label>Usuario de empleado<input v-model="username" autocomplete="off" maxlength="48" required /></label>
+      <label>Usuario de empleado<input v-model="username" data-focus-fallback autocomplete="off" maxlength="48" required /></label>
       <label>Rol de empleado<select v-model="role"><option v-for="(label, value) in roles" :key="value" :value="value">{{ label }}</option></select></label>
       <fieldset>
         <legend>Locales del empleado</legend>
@@ -110,8 +134,11 @@ onBeforeUnmount(() => {
       <p>Compartí estos datos en privado. La contraseña se usa una vez. Si la ocultás, no podés volver a verla.</p>
       <p>Organización {{ invite.organization }} · Usuario {{ invite.username }}.</p>
       <p>Vence el {{ new Date(invite.expires_at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) }} (hora argentina).</p>
-      <button v-if="!visible" class="secondary" type="button" @click="reveal">Mostrar contraseña temporal</button>
+      <button v-if="!visible" class="secondary" type="button" data-focus-next @click="reveal">Mostrar contraseña temporal</button>
       <template v-else>
+        <p v-if="warning">La contraseña está por ocultarse.</p>
+        <button data-focus-next type="button" class="secondary" @click="copyPassword">Copiar contraseña</button>
+        <button type="button" class="secondary" @click="reveal">Volver a contar 60 segundos</button>
         <p><code>{{ invite.temporary_password }}</code></p>
         <button class="secondary" type="button" @click="hide">Ocultar y borrar contraseña</button>
       </template>
@@ -122,8 +149,8 @@ onBeforeUnmount(() => {
       <li v-for="employee in employees" :key="employee.id">
         <strong>{{ employee.username }}</strong> · {{ roles[employee.role] }} · {{ labels[employee.status] }}
         <template v-if="employee.status !== 'disabled'">
-          <button type="button" class="secondary" :disabled="busy" @click="hide(); confirming = { employee, action: 'reset' }">Reemitir contraseña de {{ employee.username }}</button>
-          <button type="button" class="secondary" :disabled="busy" @click="hide(); confirming = { employee, action: 'disable' }">Desactivar a {{ employee.username }}</button>
+          <button type="button" class="secondary" :disabled="busy" data-focus-open @click="hide(); confirming = { employee, action: 'reset' }">Reemitir contraseña de {{ employee.username }}</button>
+          <button type="button" class="secondary" :disabled="busy" data-focus-open @click="hide(); confirming = { employee, action: 'disable' }">Desactivar a {{ employee.username }}</button>
         </template>
       </li>
     </ul>
@@ -138,9 +165,9 @@ onBeforeUnmount(() => {
         @click="run(undefined, undefined, [...cursors, nextCursor])"
       >Más empleados</button>
     </div>
-    <section v-if="confirming" class="stack" aria-label="Confirmar cambio de acceso">
+    <section v-if="confirming" class="stack" aria-label="Confirmar cambio de acceso" data-focus-panel tabindex="-1">
       <p>{{ confirming.action === 'reset' ? 'Esto cierra sus sesiones y reemplaza la contraseña anterior.' : 'Esto cierra sus sesiones y le impide ingresar.' }} Usuario: {{ confirming.employee.username }}.</p>
-      <button type="button" class="secondary" :disabled="busy" @click="run(path + '/' + confirming.employee.id + '/' + confirming.action, {})">Confirmar {{ confirming.action === 'reset' ? 'reemplazo de contraseña' : 'desactivación' }}</button>
+      <button type="button" class="secondary" :disabled="busy" data-focus-next @click="run(path + '/' + confirming.employee.id + '/' + confirming.action, {})">Confirmar {{ confirming.action === 'reset' ? 'reemplazo de contraseña' : 'desactivación' }}</button>
       <button type="button" class="secondary" :disabled="busy" @click="confirming = null">Volver sin cambios</button>
     </section>
   </section>

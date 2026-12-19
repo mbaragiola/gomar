@@ -230,7 +230,7 @@ onMounted(load)
       <button data-focus-next :disabled="busy">Ver reservas</button>
     </form>
     <p v-if="truncated" role="status">Hay más reservas de las que se pueden mostrar para esta fecha.</p>
-    <p v-if="!rows.length && !problem && !busy">No hay reservas para esa fecha.</p>
+    <p v-if="!rows.length && !problem && !busy" role="status">No hay reservas para esa fecha.</p>
     <ul v-else-if="rows.length" class="gomar-feature-list">
       <li v-for="(row, index) in rows" :key="row.id" class="gomar-feature-article">
         <strong>{{ row.guest_name }}</strong>
