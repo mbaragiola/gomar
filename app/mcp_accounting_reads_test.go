@@ -152,6 +152,18 @@ func TestPostgresMCPAccountingReadsScopeAndProjection(t *testing.T) {
 	if native.Code != 200 || native.Body.String() != "{\"cantidad\":34,\"totales\":[{\"cantidad\":33,\"moneda\":\"ARS\",\"total\":\"7.75\"},{\"cantidad\":1,\"moneda\":\"USD\",\"total\":\"-1.25\"}]}\n" {
 		t.Fatal(native.Code, native.Body.String())
 	}
+	for date, want := range map[string]string{
+		"2026-11-01": `{"cantidad":33,"totales":[{"cantidad":32,"moneda":"ARS","total":"-999999999992.24"},{"cantidad":1,"moneda":"USD","total":"-1.25"}]}`,
+		"2027-01-01": `{"cantidad":0,"totales":[]}`,
+	} {
+		req := nativeReq.Clone(ctx)
+		req.URL.RawQuery += "&from=" + date + "&to=" + date
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != 200 || rec.Body.String() != want+"\n" {
+			t.Fatal(date, rec.Code, rec.Body.String())
+		}
+	}
 	read(base+"/document-totals?status=reviewed", narrow, 422, nil)
 	read(base+"/document-totals?after_id=1", narrow, 422, nil)
 	read("1/outlets/2/document-totals", broad, 200, &totals)

@@ -299,6 +299,8 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		{"gomar_payables_summary", map[string]any{"entity_id": 20, "outlet_id": 11}, "permisos", true},
 		{"gomar_list_stock", map[string]any{"entity_id": 20}, "", true},
 		{"gomar_document_totals", map[string]any{"entity_id": 20, "outlet_id": 10}, `"total_minor":"-100"`, false},
+		{"gomar_document_totals", map[string]any{"entity_id": 20, "outlet_id": 11}, "permisos", true},
+		{"gomar_document_totals", map[string]any{"entity_id": 21, "outlet_id": 10}, "permisos", true},
 		{"gomar_document_totals", map[string]any{"entity_id": 20, "outlet_id": 10, "status": "reviewed"}, "", true},
 		{"gomar_check_payable_eligibility", map[string]any{"entity_id": 20, "outlet_id": 10, "document_id": 7}, `"blocker":"not_reviewed"`, false},
 		{"gomar_check_payable_eligibility", map[string]any{"entity_id": 20, "outlet_id": 11, "document_id": 7}, "permisos", true},
@@ -361,7 +363,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 			t.Fatalf("unexpected result for %s: %s", test.name, wire)
 		}
 	}
-	if requests.Load() != 67 {
+	if requests.Load() != 69 {
 		t.Fatalf("wrong number of requests: %d", requests.Load())
 	}
 	if err := session.Close(); err != nil {
