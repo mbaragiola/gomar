@@ -5,6 +5,8 @@ import { nextTick, type ObjectDirective } from 'vue'
 type Origin = { button: HTMLButtonElement, group: HTMLElement | null }
 const origins = new WeakMap<HTMLElement, Origin>()
 
+const openers = new WeakMap<HTMLElement, HTMLButtonElement>()
+
 export const vReturnFocus: ObjectDirective<HTMLElement, boolean> = {
   mounted(root) {
     root.dataset.focusScope = ''
@@ -22,6 +24,20 @@ export const vReturnFocus: ObjectDirective<HTMLElement, boolean> = {
     const origin = origins.get(root)
     origins.delete(root)
     if (!origin || (document.activeElement !== document.body && document.activeElement !== origin.button)) return
+    const panel = root.querySelector<HTMLElement>('[data-focus-panel]')
+    if (origin.button.hasAttribute('data-focus-open') && panel) {
+      openers.set(root, origin.button)
+      panel.focus()
+      return
+    }
+    if (!panel && openers.has(root)) {
+      const opener = openers.get(root)!
+      openers.delete(root)
+      if (opener.isConnected && !opener.disabled) {
+        opener.focus()
+        return
+      }
+    }
     if (origin.button.isConnected && !origin.button.matches(':disabled')) {
       origin.button.focus()
       return

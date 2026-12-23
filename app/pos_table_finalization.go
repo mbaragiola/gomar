@@ -124,12 +124,15 @@ func (a *app) finalizePOSTable(r *http.Request, tx *sql.Tx, m entityMembership, 
  VALUES($1,$2,$3,$4,$5)`, check, outlet, number, sale, revision); err != nil {
 		return 0, nil, err
 	}
+	var legs []int64
 	for _, e := range events {
 		if e.Kind == "record" && !voided[e.ID] {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO pos_table_finalization_legs(check_id,outlet_id,tender_id) VALUES($1,$2,$3)`, check, outlet, posCanonicalID(e.ID)); err != nil {
-				return 0, nil, err
-			}
+			legs = append(legs, posCanonicalID(e.ID))
 		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO pos_table_finalization_legs(check_id,outlet_id,tender_id)
+        SELECT $1,$2,unnest($3::bigint[])`, check, outlet, legs); err != nil {
+		return 0, nil, err
 	}
 	if a.enableStock {
 		if err = recordPOSStockSale(ctx, tx, outlet, sale, int(lineCount), registered); err != nil {

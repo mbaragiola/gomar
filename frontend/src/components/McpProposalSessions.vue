@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReturnFocus } from '../returnFocus'
 import { isBarcode } from '../pos/model'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, request } from '../api'
@@ -830,7 +831,7 @@ onBeforeUnmount(() => {
       {{ opened ? 'Cerrar sesiones y propuestas' : 'Sesiones de propuestas' }}
     </button>
   </div>
-  <section v-if="opened" id="pos-rename-proposals" class="card subsection gomar-feature mcp-connect" aria-labelledby="pos-rename-proposals-heading" :aria-busy="busy">
+  <section v-if="opened" id="pos-rename-proposals" v-return-focus="busy" class="card subsection gomar-feature mcp-connect" aria-labelledby="pos-rename-proposals-heading" :aria-busy="busy">
     <h2 id="pos-rename-proposals-heading">Sesiones de propuestas</h2>
     <p>Claude o Codex pueden preparar solo las acciones que elijas para <strong>{{ outletName }}</strong>. No aplica cambios. Vas a aprobarlos en Gomar.</p>
     <details v-if="actionChoices.length" @toggle="keyDetailsChanged">
@@ -866,17 +867,17 @@ onBeforeUnmount(() => {
       </li>
     </ul>
     <div class="gomar-feature-actions">
-      <button type="button" class="secondary" :disabled="busy" @click="refresh">Actualizar sesiones y propuestas</button>
+      <button type="button" class="secondary" :disabled="busy" data-focus-fallback @click="refresh">Actualizar sesiones y propuestas</button>
     </div>
     <p v-if="actionChoices.length && !items.length && !busy && !error">No hay propuestas para este local.</p>
     <ul v-else-if="actionChoices.length && items.length" class="gomar-feature-list">
       <li v-for="item in items" :key="`${item.kind}-${item.id}`" class="gomar-feature-article">
         <span>Propuesta {{ item.id }} · {{ actionLabels[item.kind] }} · {{ labels[item.status] }}</span>
-        <button type="button" class="text-button" :disabled="busy" @click="preview(item.id, item.kind)">Ver propuesta {{ item.id }}{{ actionUI[item.kind].previewSuffix }}</button>
+        <button type="button" class="text-button" :disabled="busy" data-focus-open @click="preview(item.id, item.kind)">Ver propuesta {{ item.id }}{{ actionUI[item.kind].previewSuffix }}</button>
       </li>
     </ul>
     <section v-if="viewed && allowed(viewed.kind)" class="card subsection gomar-feature" aria-label="Vista previa de la propuesta">
-      <h3>Vista previa</h3>
+      <h3 data-focus-panel tabindex="-1">Vista previa</h3>
       <template v-if="viewed.status === 'pending'">
         <div v-if="viewed.kind === cancelAction && viewed.cancellation">
           <p>Local: <strong>{{ outletName }}</strong></p>
@@ -1055,7 +1056,7 @@ onBeforeUnmount(() => {
           <p>Solo se cambia el nombre. No se modifican el stock ni las ventas.</p>
         </div>
         <div v-if="!deciding" class="gomar-feature-actions">
-          <button type="button" class="primary" :disabled="busy || !canApprove" @click="begin('approve')">{{ actionUI[viewed.kind].proceed }}</button>
+          <button type="button" class="primary" :disabled="busy || !canApprove" data-focus-next @click="begin('approve')">{{ actionUI[viewed.kind].proceed }}</button>
           <button type="button" class="secondary" :disabled="busy || !canDecide" @click="begin('reject')">Rechazar propuesta</button>
           <button type="button" class="text-button" :disabled="busy" @click="clearPreview">Cerrar vista previa</button>
         </div>
@@ -1084,7 +1085,7 @@ onBeforeUnmount(() => {
           <button
             type="button" :class="deciding.action === 'approve' && deciding.kind !== cancelAction ? 'primary' : 'danger'"
             :disabled="busy || (deciding.kind === cancelAction && deciding.action === 'approve' && !cancelAcknowledged) || (needsTrackingAcknowledgement && !trackingAcknowledged) || (needsTableAddAcknowledgement && !tableAddAcknowledged) || (needsSlotAddAcknowledgement && !slotAddAcknowledged) || (needsPolicyNoticeAcknowledgement && !policyNoticeAcknowledged)"
-            @click="decide"
+            data-focus-next @click="decide"
           >
             {{ deciding.action === 'approve' ? actionUI[viewed.kind].approve : 'Sí, rechazar' }}
           </button>

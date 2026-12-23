@@ -619,7 +619,7 @@ describe('aplicación', () => {
     }))
     await flushPromises()
     const employees = wrapper.get('[aria-label="Empleados de la organización"]')
-    expect(window.document.activeElement).toBe(employees.get('h3').element)
+    expect(window.document.activeElement).toBe(employees.get('h2').element)
     expect(employees.findAll<HTMLInputElement>('fieldset input').map(outlet => outlet.element.value)).toEqual(['10'])
     expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
     await wrapper.get('.staff-home').trigger('click')

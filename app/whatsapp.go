@@ -87,11 +87,11 @@ func (b *whatsappBot) lockChat(chatKey string) func() {
 type whatsappWebhook struct {
 	appSecret, verifyToken string
 	numbers                map[string]*whatsappBot
-	workers                chan struct{}
+	workers, staffWorkers  chan struct{}
 }
 
 func newWhatsApp(db *sql.DB, paths ...string) (*whatsappWebhook, error) {
-	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 8)}
+	h := &whatsappWebhook{numbers: map[string]*whatsappBot{}, workers: make(chan struct{}, 8), staffWorkers: make(chan struct{}, 2)}
 	scopes := make(map[whatsappMenu]bool)
 	for _, path := range paths {
 		b, err := loadWhatsAppNumber(db, path)
@@ -213,8 +213,12 @@ func (h *whatsappWebhook) receive(w http.ResponseWriter, r *http.Request, accept
 			continue
 		}
 		// Bound concurrent webhook handlers; DB work runs in short transactions outside HTTP calls.
+		pool := h.workers
+		if b.cfg.StaffOutletUUID != "" {
+			pool = h.staffWorkers
+		}
 		select {
-		case h.workers <- struct{}{}:
+		case pool <- struct{}{}:
 		default:
 			w.WriteHeader(503)
 			return
@@ -224,7 +228,7 @@ func (h *whatsappWebhook) receive(w http.ResponseWriter, r *http.Request, accept
 		} else if m.MediaID == "" {
 			err = accept(b, r.Context(), m)
 		}
-		<-h.workers
+		<-pool
 		if err != nil {
 			w.WriteHeader(503)
 			return

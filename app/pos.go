@@ -312,14 +312,19 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 	}
 	// A confirmed sale may have been queued offline against an earlier active revision.
 	// A later catalog change does not reprice it or expire that revision.
-	for _, line := range input.Items {
+	products, revisions, quantities := posItemArrays(input.Items)
+	prices, err := tx.QueryContext(ctx, `SELECT v.name,v.price_minor
+        FROM unnest($2::bigint[], $3::bigint[]) WITH ORDINALITY AS i(product,revision,ord)
+        JOIN pos_product_versions v ON v.outlet_id=$1 AND v.product_id=i.product AND v.revision=i.revision AND v.active
+        ORDER BY i.ord`, outlet, products, revisions)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer prices.Close()
+	for prices.Next() {
+		line := input.Items[len(sale.Items)]
 		item := posSaleItem{posLine: line}
-		err := tx.QueryRowContext(ctx, `SELECT name,price_minor FROM pos_product_versions
-			WHERE outlet_id=$1 AND product_id=$2 AND revision=$3 AND active=TRUE`, outlet, line.ProductID, line.Revision).Scan(&item.Name, &item.Price)
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, nil, posUnavailablePrice
-		}
-		if err != nil {
+		if err := prices.Scan(&item.Name, &item.Price); err != nil {
 			return 0, nil, err
 		}
 		sale.Total += item.Price * line.Quantity
@@ -327,6 +332,12 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 			return 0, nil, badInput
 		}
 		sale.Items = append(sale.Items, item)
+	}
+	if err := prices.Err(); err != nil {
+		return 0, nil, err
+	}
+	if len(sale.Items) != len(input.Items) {
+		return 0, nil, posUnavailablePrice
 	}
 	sale.PaymentMethod = method
 	registered := now().UTC()
@@ -342,11 +353,9 @@ func postPOSSale(r *http.Request, tx *sql.Tx, m entityMembership, raw []byte, st
 		}
 		return 0, nil, err
 	}
-	for _, item := range sale.Items {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO pos_sale_items(sale_id,outlet_id,product_id,revision,quantity)
-			VALUES($1,$2,$3,$4,$5)`, sale.ID, outlet, item.ProductID, item.Revision, item.Quantity); err != nil {
-			return 0, nil, err
-		}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pos_sale_items(sale_id,outlet_id,product_id,revision,quantity)
+        SELECT $1,$2,* FROM unnest($3::bigint[],$4::bigint[],$5::bigint[])`, sale.ID, outlet, products, revisions, quantities); err != nil {
+		return 0, nil, err
 	}
 	if stockEnabled {
 		if err := recordPOSStockSale(ctx, tx, outlet, sale.ID, len(sale.Items), registered); err != nil {
@@ -385,4 +394,13 @@ type posShellResponse struct{ http.ResponseWriter }
 func (w posShellResponse) WriteHeader(status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.ResponseWriter.WriteHeader(status)
+}
+
+func posItemArrays(items []posLine) (products, revisions, quantities []int64) {
+	for _, item := range items {
+		products = append(products, item.ProductID)
+		revisions = append(revisions, item.Revision)
+		quantities = append(quantities, item.Quantity)
+	}
+	return
 }

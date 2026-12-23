@@ -85,8 +85,7 @@ func stockOutletActive(ctx context.Context, tx *sql.Tx, outlet int64) (bool, err
 
 // Include disabled rows, but never imply configuration for catalog-only products.
 const outletStockStateColumns = `t.enabled,t.minimum,
-        COALESCE((SELECT CAST(SUM(delta) AS BIGINT) FROM stock_movements x
-          WHERE x.outlet_id=t.outlet_id AND x.product_id=t.product_id),0)`
+        t.balance`
 const outletStockRows = ` FROM stock_products t JOIN pos_products p ON p.record_id=t.product_record_id AND p.outlet_id=t.outlet_id
         JOIN pos_product_versions v ON v.product_record_id=p.record_id AND v.outlet_id=p.outlet_id AND v.revision=p.current_revision
         WHERE t.outlet_id=$1`
@@ -332,7 +331,7 @@ func recordStockMovement(ctx context.Context, tx *sql.Tx, outlet, id, actor int6
 		x.Delta = -qty
 	case "conteo":
 		var balance int64
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(CAST(sum(delta) AS BIGINT),0) FROM stock_movements WHERE outlet_id=$1 AND product_id=$2`, outlet, id).Scan(&balance); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT balance FROM stock_products WHERE outlet_id=$1 AND product_id=$2`, outlet, id).Scan(&balance); err != nil {
 			return 0, nil, err
 		}
 		// At this practical scale a count cannot overflow int64.

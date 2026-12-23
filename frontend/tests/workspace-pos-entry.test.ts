@@ -129,6 +129,9 @@ describe('entrada de Caja desde el local', () => {
     const pos = mount(PosRoute, { props: exact })
     await flushPromises()
     expect(pos.text()).toContain('Secreto de caja')
+    expect(pendingSalesFor).toHaveBeenCalledOnce()
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/catalog'))).toHaveLength(1)
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/entities'))).toHaveLength(1)
     expect(salesPage).toHaveBeenCalledWith(grant, undefined)
     expect(readTableState).toHaveBeenCalledWith(grant)
     const reads = vi.mocked(readGrant).mock.calls.length
