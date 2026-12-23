@@ -131,15 +131,7 @@ func mcpDocumentTotals(r *http.Request, tx *sql.Tx, s mcpTokenScope) (any, error
 	if err != nil {
 		return nil, err
 	}
-	// Same input rows and credit-note polarity as the browser's documentTotals.
-	query := `SELECT d.currency,COUNT(*),
-  SUM(CASE WHEN d.document_type='credit_note' THEN -d.total_minor::numeric ELSE d.total_minor::numeric END)::text` + documentScope
-	args := []any{s.ID, s.id, outlet}
-	if dates != nil {
-		query += documentTotalsDateClause
-		args = append(args, dates.From, dates.To)
-	}
-	rows, err := tx.QueryContext(r.Context(), query+` GROUP BY d.currency ORDER BY d.currency COLLATE "C"`, args...)
+	rows, err := documentTotalRows(r, tx, s.entityMembership, sql.NullInt64{Int64: outlet, Valid: true}, dates)
 	if err != nil {
 		return nil, err
 	}

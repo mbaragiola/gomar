@@ -7,7 +7,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -437,7 +436,16 @@ func readVisibleDocumentDetail(tx *sql.Tx, item documentListItem) (documentView,
 }
 
 // A bounded range uses the document's issue date, not its payment date.
-const documentTotalsDateClause = ` AND d.issue_date >= $4 AND d.issue_date <= $5`
+func documentTotalRows(r *http.Request, tx *sql.Tx, m entityMembership, outlet sql.NullInt64, dates *documentref.DateRange) (*sql.Rows, error) {
+	query := `SELECT d.currency,COUNT(*),
+  SUM(CASE WHEN d.document_type='credit_note' THEN -d.total_minor::numeric ELSE d.total_minor::numeric END)::text` + documentScope
+	args := []any{m.ID, m.id, outlet}
+	if dates != nil {
+		query += ` AND d.issue_date >= $4 AND d.issue_date <= $5`
+		args = append(args, dates.From, dates.To)
+	}
+	return tx.QueryContext(r.Context(), query+` GROUP BY d.currency ORDER BY d.currency COLLATE "C"`, args...)
+}
 
 func documentTotalsRange(r *http.Request, native bool) (*documentref.DateRange, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
@@ -471,47 +479,25 @@ func documentTotals(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (
 	if dates != nil && !only.Valid {
 		return 0, nil, missingOutlet
 	}
-	query := "SELECT d.currency,d.document_type,d.total_minor" + documentScope
-	args := []any{m.ID, m.id, only}
-	if dates != nil {
-		query += documentTotalsDateClause
-		args = append(args, dates.From, dates.To)
-	}
-	rows, err := tx.QueryContext(r.Context(), query, args...)
+	rows, err := documentTotalRows(r, tx, m, only, dates)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer rows.Close()
-	type bucket struct {
-		count int
-		sum   big.Int
-	}
-	buckets := map[string]*bucket{}
-	currencies := []string{}
-	count := 0
+	totals := []map[string]any{}
+	var count int64
 	for rows.Next() {
-		var currency, kind string
-		var amount int64
-		if err := rows.Scan(&currency, &kind, &amount); err != nil {
+		var currency, minor string
+		var n int64
+		if err := rows.Scan(&currency, &n, &minor); err != nil {
 			return 0, nil, err
 		}
-		if buckets[currency] == nil {
-			buckets[currency] = &bucket{}
-			currencies = append(currencies, currency)
+		sum, ok := new(big.Int).SetString(minor, 10)
+		if !ok {
+			return 0, nil, errors.New("invalid document total")
 		}
-		item := buckets[currency]
-		item.count++
-		count++
-		if kind == "credit_note" {
-			amount = -amount
-		}
-		item.sum.Add(&item.sum, big.NewInt(amount))
-	}
-	slices.Sort(currencies)
-	totals := []map[string]any{}
-	for _, currency := range currencies {
-		item := buckets[currency]
-		totals = append(totals, map[string]any{"moneda": currency, "cantidad": item.count, "total": minorString(&item.sum)})
+		count += n
+		totals = append(totals, map[string]any{"moneda": currency, "cantidad": n, "total": minorString(sum)})
 	}
 	return 200, map[string]any{"cantidad": count, "totales": totals}, rows.Err()
 }
