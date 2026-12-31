@@ -87,6 +87,26 @@ provider account cannot manage these employees. The employee uses **Ingresar
 como empleado** in Gomar and changes the temporary password there.
 This preview does not issue MCP credentials to managed employees.
 
+## Form feedback in Gomar
+
+Correction prompts and keyboard focus stay in the browser. Staff enter
+passwords only on the Gomar sign-in screen. Platform administrators use
+the separate `/admin/login/` form. Neither flow accepts credentials via
+MCP or reveals which credential failed. Guests use the selected venue’s
+published `/reservas/{venue}` page for booking, including any phone number
+or note. The booking response may identify the control to correct with
+`field` set to `phone`, `note` or `start_at`. It never repeats the guest’s
+input. MCP can check public availability for an authorized outlet. It
+cannot collect contact details or submit a booking on the guest’s behalf.
+
+For a local scan, table lookup or manual payment record, select the
+authorized business and outlet and open **Caja**. These controls depend
+on the active register and its permissions. Use the existing scoped table
+handoff from `gomar_read_pos_table_check` when reviewing an exact saved
+check. Catalog barcode lookup and proposals retain their existing MCP
+permissions and browser approval step. Field corrections grant no access
+and do not register a payment.
+
 ## Verification levels
 
 1. App and database tests cover scope, roles, flags, and relevant lifecycle

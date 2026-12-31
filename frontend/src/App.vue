@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useFieldFeedback } from './fieldFeedback'
 import { appName } from './app-brand'
 import { lockOfflinePOS } from './pos/storage'
 import { carryWorkspaceEntry, clearWorkspaceEntry, initialWorkspaceEntry, matchesWorkspaceReference, workspaceHref, workspaceQuery } from './workspace-selection'
@@ -162,6 +163,7 @@ let paymentDetailGeneration = 0
 let busyGeneration = 0
 let purchaseCreationGeneration = 0
 
+const { fieldForm: loginElement, fieldId: loginErrorId, fieldError: loginError, fieldAttrs: loginAttrs, clearField: clearLoginError, rejectField: rejectLogin } = useFieldFeedback<'credentials'>()
 const loginForm = reactive({ usuario: '', clave: '' })
 const supplierForm = reactive({ razon_social: '', cuit: '' })
 const newOutletForm = reactive({ nombre: '', activa: true })
@@ -650,6 +652,7 @@ function resetUserState(): number {
   selectedEntityId.value = null
   clearContextState()
   Object.assign(loginForm, { usuario: '', clave: '' })
+  clearLoginError()
   return sessionGeneration
 }
 
@@ -705,11 +708,13 @@ async function initialize(restoring = false) {
 async function signIn() {
   if (signInOptions.value?.passwordEnabled !== true || providerSignInBusy.value || busy.value) return
   const credentials = { ...loginForm }
+  let accepted = false
   const sessionToken = resetUserState()
   const busyToken = startBusy()
   try {
     const result = await request<{ usuario: string }>('/auth/login', { method: 'POST', body: JSON.stringify(credentials) })
     if (!sessionIsCurrent(sessionToken)) return
+    accepted = true
     lockOfflinePOS()
     username.value = result.usuario
     await loadEntities(sessionToken)
@@ -720,7 +725,8 @@ async function signIn() {
   } catch (value) {
     if (sessionIsCurrent(sessionToken)) {
       resetUserState()
-      showError(value)
+      if (!accepted && value instanceof ApiError && value.status === 401) rejectLogin('credentials', value.message)
+      else showError(value)
     }
   } finally {
     finishBusy(busyToken)
@@ -2129,10 +2135,11 @@ onBeforeUnmount(() => {
       <p v-if="workspaceRetentionError" class="error" role="alert">No pudimos conservar el local en esta pestaña. Permití el almacenamiento del sitio o entrá desde tus negocios.</p>
       <button v-if="workspaceRetentionError" type="button" class="text-button" @click="openAllWorkspaces">Ver mis negocios</button>
       <EmployeeSignIn v-if="employeeSignIn && signInOptions?.employeeEnabled" @cancel="employeeSignIn = false" @authenticated="initialize" />
-      <button v-if="signInOptions?.employeeEnabled && !employeeSignIn" type="button" class="secondary" :disabled="providerSignInBusy || busy" @click="employeeSignIn = true">Ingresar como empleado</button>
-      <form v-if="signInOptions?.passwordEnabled && !employeeSignIn" class="stack" @submit.prevent="signIn">
-        <label>Usuario<input v-model="loginForm.usuario" autocomplete="username" required /></label>
-        <label>Contraseña<input v-model="loginForm.clave" type="password" autocomplete="current-password" required /></label>
+      <button v-if="signInOptions?.employeeEnabled && !employeeSignIn" type="button" class="secondary" :disabled="providerSignInBusy || busy" @click="clearLoginError(); employeeSignIn = true">Ingresar como empleado</button>
+      <form v-if="signInOptions?.passwordEnabled && !employeeSignIn" ref="loginElement" class="stack" @input="clearLoginError()" @submit.prevent="signIn">
+        <label>Usuario<input v-model="loginForm.usuario" v-bind="loginAttrs('credentials')" :disabled="busy" autocomplete="username" required /></label>
+        <label>Contraseña<input v-model="loginForm.clave" v-bind="loginAttrs('credentials')" :disabled="busy" type="password" autocomplete="current-password" required /></label>
+        <p v-if="loginError" :id="loginErrorId" class="error" role="alert">{{ loginError }}</p>
         <button class="primary" :disabled="busy || providerSignInBusy">{{ busy ? 'Ingresando…' : 'Ingresar' }}</button>
       </form>
       <p v-if="error" class="error" role="alert">{{ error }}</p>

@@ -178,6 +178,14 @@ func TestLiveStdioScopedTools(t *testing.T) {
 				t.Error("unexpected stock detail cursor and dates")
 			}
 			_, _ = io.WriteString(w, `{"timezone":"America/Argentina/Buenos_Aires","start_date":"2026-11-01","end_date_exclusive":"2026-11-02","movements":[{"kind":"merma","delta":-5,"recorded_at":"2026-11-01T00:00:01-03:00","actor":"`+secret+`"}]}`)
+		case "/api/v1/mcp/entities/20/outlets/10/pos-catalog":
+			if r.URL.RawQuery != "barcode=0007" {
+				t.Error("expected exact barcode")
+			}
+			_, _ = io.WriteString(w, `{"currency":"ARS","products":[{"id":2,"name":"Pan","price_minor":350,"revision":1,"active":true,"barcode":"0007"}],"actor":"`+secret+`"}`)
+		case "/api/v1/mcp/entities/20/outlets/12/pos-catalog", "/api/v1/mcp/entities/20/outlets/12/reservation-availability":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, secret)
 		case "/api/v1/mcp/entities/20/outlets/10/reservation-availability":
 			if r.URL.RawQuery != "date=2026-11-01&party_size=6" {
 				t.Error("unexpected reservation date or party size")
@@ -339,6 +347,13 @@ func TestLiveStdioScopedTools(t *testing.T) {
 		{"gomar_open_whatsapp_settings", map[string]any{"entity_id": 20, "outlet_id": 12}, "permisos", true},
 		{"gomar_read_reservation_setup", map[string]any{"entity_id": 20, "outlet_id": 10}, `"venue_enabled":false`, false},
 		{"gomar_list_reservation_requests", map[string]any{"entity_id": 20, "outlet_id": 10, "date": "2026-11-01", "after_id": "00000000000000000000000000000003"}, `"party_size":2`, false},
+		{"gomar_pos_catalog", map[string]any{"entity_id": 20, "outlet_id": 10, "barcode": "0007"}, `"barcode":"0007"`, false},
+		{"gomar_pos_catalog", map[string]any{"entity_id": 20, "outlet_id": 12, "barcode": "0007"}, "permisos", true},
+		{"gomar_pos_catalog", map[string]any{"entity_id": 20, "outlet_id": 11, "barcode": "0007"}, "permisos", true},
+		{"gomar_pos_catalog", map[string]any{"entity_id": 21, "outlet_id": 10, "barcode": "0007"}, "permisos", true},
+		{"gomar_reservation_availability", map[string]any{"entity_id": 20, "outlet_id": 12, "date": "2026-11-01", "party_size": 6}, "permisos", true},
+		{"gomar_reservation_availability", map[string]any{"entity_id": 20, "outlet_id": 11, "date": "2026-11-01", "party_size": 6}, "permisos", true},
+		{"gomar_reservation_availability", map[string]any{"entity_id": 21, "outlet_id": 10, "date": "2026-11-01", "party_size": 6}, "permisos", true},
 		{"gomar_reservation_availability", map[string]any{"entity_id": 20, "outlet_id": 10, "date": "2026-11-01", "party_size": 6}, `"slots":[{"start_at":"2026-11-01T21:00:00-03:00"}]`, false},
 		{"gomar_reservation_availability", map[string]any{"entity_id": 20, "outlet_id": 10, "date": "2026-11-01", "party_size": 0}, "1 a 12", true},
 		{"gomar_read_reservation_request", map[string]any{"entity_id": 20, "outlet_id": 10, "date": "2026-11-01", "reservation_id": "00000000000000000000000000000007"}, `"status":"confirmed"`, false},
@@ -363,7 +378,7 @@ func TestLiveStdioScopedTools(t *testing.T) {
 			t.Fatalf("unexpected result for %s: %s", test.name, wire)
 		}
 	}
-	if requests.Load() != 69 {
+	if requests.Load() != 76 {
 		t.Fatalf("wrong number of requests: %d", requests.Load())
 	}
 	if err := session.Close(); err != nil {

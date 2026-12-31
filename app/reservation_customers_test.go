@@ -93,13 +93,21 @@ func TestPostgresReservationCustomerContacts(t *testing.T) {
 	for _, bad := range []struct {
 		body   map[string]any
 		status int
+		field  string
 	}{
-		{payload("First", "", "", 2), 422}, {payload("First", "+5491123456789", strings.Repeat("á", 301), 2), 422},
-		{payload("First", "+12025550100", "private-other", 11), 409},
+		{payload("First", "", "", 2), 422, "phone"},
+		{payload("First", "+5491123456789", strings.Repeat("á", 301), 2), 422, "note"},
+		{payload("First", "+12025550100", "private-other", 11), 409, "start_at"},
+		{payload(" ", "+12025550100", "private-other", 2), 422, ""},
 	} {
 		res := ask("fixture-one", "POST", "/requests", bad.body)
 		if res.Code != bad.status {
 			t.Fatalf("invalid call got %d want %d: %s", res.Code, bad.status, res.Body)
+		}
+		var response map[string]string
+		if json.Unmarshal(res.Body.Bytes(), &response) != nil || response["field"] != bad.field || response["detail"] == "" ||
+			strings.Contains(res.Body.String(), "private-other") || strings.Contains(res.Body.String(), "+12025550100") {
+			t.Fatal("unexpected public validation response", res.Body)
 		}
 	}
 	done := make(chan *httptest.ResponseRecorder, 3)
@@ -149,7 +157,7 @@ func TestPostgresReservationCustomerContacts(t *testing.T) {
 	if response := ask("fixture-one", "GET", "", nil); response.Code != 200 || strings.Contains(response.Body.String(), `"collect_contact"`) {
 		t.Fatal(response)
 	}
-	if response := ask("fixture-one", "POST", "/requests", payload("Flag disabled", "+12025550100", "not stored", 2)); response.Code != 422 {
+	if response := ask("fixture-one", "POST", "/requests", payload("Flag disabled", "+12025550100", "not stored", 2)); response.Code != 422 || strings.Contains(response.Body.String(), `"field"`) {
 		t.Fatal(response.Code, response.Body)
 	}
 }

@@ -39,12 +39,12 @@
     <p>Versión experimental</p>
     <h1>{{.Title}}</h1>
     {{if .Login}}
-    {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+    {{if .Error}}<p id="admin-login-error" role="alert">{{.Error}}</p>{{end}}
     <form method="post" action="/admin/login/">
         <input type="hidden" name="csrfmiddlewaretoken" value="{{.Token}}">
         <input type="hidden" name="next" value="{{.Next}}">
-        <label>Usuario <input name="username" value="{{.Username}}" autocomplete="username" required></label>
-        <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
+        <label>Usuario <input name="username" value="{{.Username}}" autocomplete="username" required{{if .Error}} autofocus aria-invalid="true" aria-describedby="admin-login-error"{{end}}></label>
+        <label>Contraseña <input name="password" type="password" autocomplete="current-password" required{{if .Error}} aria-invalid="true" aria-describedby="admin-login-error"{{end}}></label>
         <button>Iniciar sesión</button>
     </form>
     {{else if .LoggedOut}}

@@ -178,11 +178,23 @@ func TestPostgresAdminRecoveryAndProviderOnlyRealm(t *testing.T) {
 	for _, name := range []string{"staff-fixture", "disabled-fixture", "nostaff-fixture"} {
 		w := request(router, "POST", "/admin/login/", formType, form(name, password, c.Value), origin, adminCookies)
 		expect(w, 200)
+		page := w.Body.String()
+		if !strings.Contains(page, `id="admin-login-error" role="alert"`) ||
+			strings.Count(page, `aria-invalid="true" aria-describedby="admin-login-error"`) != 2 ||
+			!strings.Contains(page, `autocomplete="username" required autofocus`) || strings.Contains(page, password) {
+			t.Fatal("rejected administrative credentials must share an alert without echoing the password")
+		}
 		for _, cookie := range w.Result().Cookies() {
 			if cookie.Name == adminRecoveryCookie {
 				t.Fatal("wrong role obtained recovery cookie")
 			}
 		}
+	}
+	fresh := request(router, "GET", "/admin/login/", "", "", "", adminCookies)
+	expect(fresh, 200)
+	if strings.Contains(fresh.Body.String(), "admin-login-error") || strings.Contains(fresh.Body.String(), "aria-invalid") ||
+		strings.Contains(fresh.Body.String(), "autofocus") {
+		t.Fatal("fresh login retained the previous rejection")
 	}
 	// Hold two ordinary provider requests while exercising real recovery sign-in.
 	started, release, providerDone := make(chan struct{}, 2), make(chan struct{}), make(chan int, 2)
