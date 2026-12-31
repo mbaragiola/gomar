@@ -370,14 +370,9 @@ func listPayments(r *http.Request, tx *sql.Tx, m entityMembership, _ []byte) (in
 	if err != nil {
 		return 0, nil, err
 	}
-	// PostgreSQL rounds timestamptz to microseconds. Compare whole instants
-	// (including the offset) and all nine fractional digits before paging.
-	rows, err := tx.Query(selectVisiblePayments+` ORDER BY
-		CASE WHEN p.created_at ~ $3 AND pg_input_is_valid(p.created_at,'timestamptz')
-			THEN extract(epoch FROM regexp_replace(p.created_at, '[.][0-9]+', '')::timestamptz)
-				+ coalesce(substring(p.created_at FROM '[.][0-9]+')::numeric, 0)
-		END DESC NULLS LAST,
-		p.id DESC LIMIT $4 OFFSET $5`, m.id, m.ID, payableOrderingTime.String(), limit, offset)
+	rows, err := tx.Query(selectVisiblePayments+`
+		ORDER BY gomar.payment_epoch(p.created_at) DESC NULLS LAST, p.id DESC
+		LIMIT $3 OFFSET $4`, m.id, m.ID, limit, offset)
 	if err != nil {
 		return 0, nil, err
 	}
