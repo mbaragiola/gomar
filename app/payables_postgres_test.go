@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -279,6 +280,13 @@ func TestPostgresPayableCrossOutletSettlement(t *testing.T) {
 	}
 	call("GET", payableURL, "", 404)
 	call("GET", path(winner), "", 404)
+	var scoped []paymentView
+	decode(call("GET", "/payments?limit=1", "", 200), &scoped)
+	// The settlement includes an invoice from the revoked outlet even if
+	// the payment itself was recorded at the remaining outlet.
+	if loser == 0 && (len(scoped) != 1 || scoped[0].ID != drafts[loser].ID) || loser == 1 && len(scoped) != 0 {
+		t.Fatalf("unexpected payment page after grant removal: %+v", scoped)
+	}
 	if _, err := db.ExecContext(ctx, "INSERT INTO outlet_grants VALUES(1,2)"); err != nil {
 		t.Fatal(err)
 	}
@@ -325,5 +333,56 @@ func TestPostgresPayableCrossOutletSettlement(t *testing.T) {
 		full[0].ID != ids[0] || full[1].ID != ids[1] ||
 		first[0].ID != full[0].ID || second[0].ID != full[1].ID {
 		t.Fatalf("nanosecond payment order: full=%+v first=%+v second=%+v", full, first, second)
+	}
+}
+
+func TestPostgresPaymentChronologyUpgrade(t *testing.T) {
+	ctx, db := testPostgresDB(t)
+	previous := slices.Index(postgresMigrationNames, "089_payment_chronology.sql")
+	if err := migratePostgresThrough(ctx, db, postgresMigrationNames[:previous]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users(id,username,password,active,staff,superuser) VALUES (1,'fixture','unused',TRUE,FALSE,FALSE);
+		INSERT INTO entities(id,name,cuit,active) VALUES (1,'Fixture','00000000001',TRUE),(2,'Other','00000000002',TRUE);
+		INSERT INTO outlets(id,entity_id,name,active) VALUES (1,1,'A',TRUE),(2,1,'B',TRUE),(3,2,'Other',TRUE);
+		INSERT INTO memberships(id,user_id,entity_id,role,active) VALUES (1,1,1,'accounting',TRUE);
+		INSERT INTO outlet_grants VALUES (1,1);
+		INSERT INTO suppliers(id,entity_id,name,cuit,active) VALUES (1,1,'Supplier','00000000003',TRUE),(2,2,'Other','00000000004',TRUE);
+		INSERT INTO ap_payments(id,entity_id,outlet_id,supplier_id,currency,total_minor,method,reference,
+			status,kind,reversal_reason,created_by_id,created_at,post_key)
+		SELECT id,business,outlet,business,'ARS',100,'cash','','draft','payment','',1,stamp,'key-'||id FROM (VALUES
+			(1,1,1,'2026-11-30T21:00:00.123456200-03:00'),
+			(2,1,1,'2026-12-01T00:00:00.123456100Z'),
+			(3,1,1,'2026-12-01T01:00:00.1234562+01:00'),
+			(4,1,1,'2026-12-01T00:00:00Z'),
+			(5,1,1,'2026-02-30T00:00:00Z'),
+			(6,1,1,'2026-12-02'),
+			(7,1,2,'2026-12-03T00:00:00Z'),
+			(8,2,3,'2026-12-04T00:00:00Z')
+		) imported(id,business,outlet,stamp)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migratePostgres(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	// Hidden newer rows must not consume slots. Equivalent instants and
+	// unrecognized values use descending IDs as the final tie-breaker.
+	member := entityMembership{entity: entity{ID: 1}, id: 1}
+	for offset, want := range []int64{3, 1, 2, 4, 6, 5} {
+		req := httptest.NewRequest("GET", fmt.Sprintf("/payments?limit=1&offset=%d", offset), nil)
+		_, result, err := listPayments(req, tx, member, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := result.([]paymentView)
+		if len(page) != 1 || page[0].ID != want {
+			t.Fatalf("offset %d: got %+v, want payment %d", offset, page, want)
+		}
 	}
 }
