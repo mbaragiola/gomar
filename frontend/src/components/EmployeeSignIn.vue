@@ -13,7 +13,7 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const { fieldForm, fieldId, fieldError, fieldAttrs, clearField, rejectField } =
-  useFieldFeedback<'organization' | 'credentials' | 'password' | 'repeated'>()
+  useFieldFeedback<'organization' | 'username' | 'credentials' | 'password' | 'repeated'>()
 let attempt = 0
 function clear() {
   attempt++
@@ -42,6 +42,11 @@ async function submit() {
   const org = Number(organization.value)
   if (!replacing && (!/^\d+$/.test(organization.value) || !Number.isSafeInteger(org) || org <= 0)) {
     rejectField('organization', 'Ingresá el número de organización que te dieron.')
+    return
+  }
+  // Match employeeHandle after the server's trim and lowercase step.
+  if (!replacing && !/^[a-z0-9][a-z0-9._-]{2,47}$/.test(username.value.trim().toLowerCase())) {
+    rejectField('username', 'Usá de 3 a 48 caracteres. Empezá con una letra de la A a la Z o un número. Después también podés usar punto, guion o guion bajo.')
     return
   }
   const body = replacing ? { password: password.value } : { organization: org, username: username.value, password: password.value }
@@ -96,8 +101,13 @@ async function submit() {
       </label>
     </template>
     <template v-else>
-      <label>Número de organización<input v-model="organization" v-bind="fieldAttrs('organization')" :disabled="busy" inputmode="numeric" autocomplete="off" required @input="clearField()" /></label>
-      <label>Usuario de empleado<input v-model="username" v-bind="fieldAttrs('credentials')" :disabled="busy" autocomplete="username" maxlength="48" required @input="clearField('credentials')" /></label>
+      <label>Número de organización<input v-model="organization" v-bind="fieldAttrs('organization')" :disabled="busy" inputmode="numeric" autocomplete="off" required @input="clearField('organization', 'credentials')" /></label>
+      <label>Usuario de empleado
+        <input
+          v-model="username" v-bind="fieldAttrs(['username', 'credentials'])" :disabled="busy"
+          autocomplete="username" maxlength="48" required @input="clearField('username', 'credentials')"
+        />
+      </label>
       <label>Contraseña de empleado<input v-model="password" v-bind="fieldAttrs('credentials')" :disabled="busy" type="password" autocomplete="current-password" maxlength="256" required @input="clearField('credentials')" /></label>
     </template>
     <p v-if="notice" role="status">{{ notice }}</p>

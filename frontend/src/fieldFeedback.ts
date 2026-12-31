@@ -8,23 +8,23 @@ export function useFieldFeedback<Field extends string>() {
   const fieldError = ref('')
   const invalid = ref<Field>()
 
-  function fieldAttrs(field: Field, hint?: string) {
-    const active = invalid.value === field
+  function fieldAttrs(field: Field | Field[], hint?: string) {
+    const active = invalid.value !== undefined && (Array.isArray(field) ? field.includes(invalid.value) : field === invalid.value)
     return {
       'aria-invalid': active || undefined,
       'aria-describedby': active ? (hint ? `${fieldId} ${hint}` : fieldId) : hint,
     }
   }
 
-  function clearField(field?: Field) {
-    if (field && field !== invalid.value) return
+  function clearField(...fields: Field[]) {
+    if (fields.length && invalid.value && !fields.includes(invalid.value)) return
     invalid.value = undefined
     fieldError.value = ''
   }
 
   function rejectField(field: Field, message: string) {
     invalid.value = field
-    fieldError.value = message
+    fieldError.value = message || 'Revisá los datos ingresados.'
     void nextTick(() => {
       const form = fieldForm.value
       if (!form || (document.activeElement !== document.body && !form.contains(document.activeElement))) return

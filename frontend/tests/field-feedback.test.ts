@@ -64,6 +64,38 @@ it('targets the employee organization, confirmation and new password separately'
   expect(page.find('[aria-invalid]').exists()).toBe(false)
 })
 
+it('checks organization before the employee handle, then keeps credential rejection generic', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ detail: 'Usuario o contraseña incorrectos.' }, { status: 401 }))
+  vi.stubGlobal('fetch', fetch)
+  const page = mount(EmployeeSignIn, { attachTo: document.body })
+  const [organization, username, password] = page.findAll('input')
+  const submit = async () => {
+    await page.get('form').trigger('submit')
+    await flushPromises()
+  }
+  await organization.setValue('0')
+  await username.setValue('qa')
+  await password.setValue('prueba')
+  await submit()
+  expectInvalid(organization.element, 'número de organización')
+  await organization.setValue('12')
+  for (const invalid of ['qa', '  xy ', '_inicial', 'a b', 'a'.repeat(49)]) {
+    await username.setValue(invalid)
+    await submit()
+    expectInvalid(username.element, '3 a 48')
+    expect(description(password.element)).toBeUndefined()
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  await username.setValue('  QA.1-_  ')
+  expect(page.find('[role=alert]').exists()).toBe(false)
+  await submit()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expectInvalid(username.element, 'incorrectos')
+  expect(description(password.element)).toEqual(description(username.element))
+  await password.setValue('otro intento')
+  expect(page.find('[role=alert]').exists()).toBe(false)
+})
+
 it('associates rejected staff credentials together and leaves subsequent session failures general', async () => {
   let accepted = false
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
