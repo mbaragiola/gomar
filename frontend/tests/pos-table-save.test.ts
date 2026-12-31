@@ -261,6 +261,31 @@ async function open() {
   await flushPromises()
 }
 
+it('links a rejected scan and invalid table independently and clears each on edit', async () => {
+  app = mount(PosApp, { attachTo: document.body })
+  await flushPromises()
+  const form = app.get('form[aria-label="Agregar producto por código"]')
+  const scan = form.get('input')
+  await scan.setValue('missing')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(document.activeElement).toBe(scan.element)
+  expect(scan.attributes('aria-invalid')).toBe('true')
+  expect(document.getElementById(scan.attributes('aria-describedby')!)?.textContent).toContain('No se encontró')
+  await table().setValue('0')
+  expect(table().attributes('aria-invalid')).toBe('true')
+  expect(document.getElementById(table().attributes('aria-describedby')!)?.textContent).toContain('9999')
+  await scan.setValue('0007')
+  expect(scan.attributes('aria-describedby')).toBeUndefined()
+  expect(table().attributes('aria-invalid')).toBe('true')
+  await form.trigger('submit')
+  expect(app.text()).toContain('Pan × 1')
+  await table().setValue('17')
+  expect(app.find('[aria-invalid]').exists()).toBe(false)
+  expect(app.find('[role=alert]').exists()).toBe(false)
+  expect(sends).toEqual([])
+})
+
 it('keeps the original link through a refused save and a recovered same-table replacement', async () => {
   const pinned = tableRead + '?check=' + checkRef
   const stale = 'La cuenta de este enlace ya no está disponible.'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ApiError, request } from '../api'
 import { isBarcode, normalizedProducts, type Product } from './model'
 
@@ -8,6 +8,7 @@ const endpoint = `/entities/${props.entity}/outlets/${props.outlet}/pos/catalog`
 const products = ref<Product[]>([])
 const choice = ref(0)
 const barcode = ref('')
+const invalidBarcode = computed(() => !!barcode.value && !isBarcode(barcode.value))
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -36,7 +37,7 @@ async function load() {
 async function save() {
   const product = products.value.find((p) => p.id === choice.value)
   const code = barcode.value
-  if (!product || (code !== '' && !isBarcode(code)) || busy.value || code === (product.codigo_barras ?? '')) return
+  if (!product || invalidBarcode.value || busy.value || code === (product.codigo_barras ?? '')) return
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -73,11 +74,16 @@ onUnmounted(() => lifetime.abort())
         </select>
       </label>
       <label>Código de barras del producto
-        <input v-model="barcode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="busy || !choice" />
+        <input
+          v-model="barcode" :aria-invalid="invalidBarcode || undefined"
+          :aria-describedby="invalidBarcode ? 'catalog-barcode-error catalog-barcode-help' : 'catalog-barcode-help'"
+          type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="busy || !choice"
+        />
       </label>
-      <button type="submit" :disabled="busy || !choice || (!!barcode && !isBarcode(barcode)) || barcode === (products.find((p) => p.id === choice)?.codigo_barras ?? '')">Guardar código de barras</button>
+      <button type="submit" :disabled="busy || !choice || invalidBarcode || barcode === (products.find((p) => p.id === choice)?.codigo_barras ?? '')">Guardar código de barras</button>
     </form>
-    <p>Usá hasta 80 caracteres visibles, sin espacios. Dejá el campo vacío para quitar el código.</p>
+    <p id="catalog-barcode-help">Usá hasta 80 caracteres visibles, sin espacios. Dejá el campo vacío para quitar el código.</p>
+    <p v-if="invalidBarcode" id="catalog-barcode-error" class="error" role="alert">Revisá la longitud y usá solo letras de la A a la Z, números y símbolos básicos, sin espacios ni tildes.</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <button v-if="error" type="button" :disabled="busy" @click="load">Actualizar catálogo</button>

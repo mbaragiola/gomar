@@ -37,6 +37,8 @@ let navigationDirty = false
 let appliedHash: string | undefined
 const table = computed(() => /^[1-9][0-9]{0,3}$/.test(number.value) ? Number(number.value) : 0)
 
+const invalidTable = computed(() => !props.pendingTable && !!number.value && !table.value)
+
 function linkTable() {
   if (busy.value && !reading) return
   if ((!props.pendingTable || navigationDirty) && !props.allowed()) {
@@ -168,8 +170,12 @@ onUnmounted(() => {
     <p>Podés retirar una cuenta guardada por error o cancelada. Eso libera la mesa sin cobrar ni facturar.</p>
     <p v-if="!online">Conectate para guardar o consultar cuentas.</p>
     <label>Número de mesa
-      <input :value="pendingTable ?? number" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,3}" maxlength="4" :disabled="!online || busy || !!pendingTable" @input="editTable" />
+      <input
+        :value="pendingTable ?? number" :aria-invalid="invalidTable || undefined"
+        :aria-describedby="invalidTable ? 'table-number-error' : undefined" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,3}" maxlength="4" :disabled="!online || busy || !!pendingTable" @input="editTable"
+      />
     </label>
+    <p v-if="invalidTable" id="table-number-error" class="error" role="alert">Ingresá un número de mesa del 1 al 9999, sin ceros al principio.</p>
     <div class="gomar-feature-actions">
       <button type="button" :disabled="!online || busy || !!pendingTable || !table || !allowed()" @click="act('read')">Consultar mesa</button>
       <button type="button" :disabled="!online || busy || (!pendingTable && (!table || !cartReady))" @click="act('save')">

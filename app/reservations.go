@@ -26,6 +26,8 @@ var (
 	reservationUnavailable   = problem{404, "No se encontraron reservas para este local."}
 	reservationMissing       = problem{404, "No se encontró la solicitud."}
 	reservationConflict      = problem{409, "Ese horario ya no está disponible."}
+	reservationInvalidPhone  = problem{422, "Ingresá un teléfono válido con código de país, por ejemplo +54 9 para un celular argentino."}
+	reservationInvalidNote   = problem{422, "La nota debe ser texto simple de hasta 300 caracteres."}
 	reservationStateConflict = problem{409, "La solicitud ya no se puede cambiar."}
 	reservationQueueFull     = problem{429, "Ya hay varias solicitudes para ese horario. Probá con otro."}
 )
@@ -302,11 +304,11 @@ func (s reservationsService) requestPublic(ctx context.Context, venue string, in
 		var valid bool
 		phone, valid = normalizeReservationPhone(in.Phone)
 		if !valid {
-			return reservationResult{}, problem{422, "Ingresá un teléfono válido con código de país, por ejemplo +54 9 para un celular argentino."}
+			return reservationResult{}, reservationInvalidPhone
 		}
 		note, valid = reservationText(in.Note, 0, 300)
 		if !valid {
-			return reservationResult{}, problem{422, "La nota debe ser texto simple de hasta 300 caracteres."}
+			return reservationResult{}, reservationInvalidNote
 		}
 	} else if in.Phone != "" || in.Note != "" {
 		return reservationResult{}, badInput

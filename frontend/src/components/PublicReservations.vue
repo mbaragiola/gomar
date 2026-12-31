@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useFieldFeedback } from '../fieldFeedback'
 import { ApiError, request } from '../api'
 import { todayInBuenosAires } from '../format'
 import ThemeSelect from './ThemeSelect.vue'
@@ -31,6 +32,8 @@ const slot = ref('')
 const searched = ref(false)
 const busy = ref(true)
 const problem = ref('')
+const { fieldForm, fieldId, fieldError, fieldAttrs, clearField, rejectField } =
+  useFieldFeedback<'guest_name' | 'phone' | 'note' | 'start_at'>()
 const confirmation = ref('')
 const submittedPolicy = ref<string | null>(null)
 
@@ -39,6 +42,7 @@ function showError(err: unknown, fallback: string) {
 }
 
 function resetSlots() {
+  clearField()
   slots.value = []
   slot.value = ''
   searched.value = false
@@ -73,9 +77,13 @@ async function availability() {
 }
 
 async function book() {
-  if (busy.value || !slot.value || !guest.value.trim() || (venueData.value?.collect_contact && !phone.value.trim())) return
-  busy.value = true
+  if (busy.value || !slot.value) return
+  clearField()
   problem.value = ''
+  if (!guest.value.trim()) return rejectField('guest_name', 'Ingresá tu nombre.')
+  if (venueData.value?.collect_contact && !phone.value.trim()) return rejectField('phone', 'Ingresá tu teléfono con código de país.')
+  busy.value = true
+  let field: unknown
   try {
     const result = await request<{ id: string; status: 'pending'; cancellation_policy?: string }>(`${path}/requests`, {
       method: 'POST',
@@ -83,7 +91,7 @@ async function book() {
         guest_name: guest.value.trim(), party_size: size.value, start_at: slot.value,
         ...(venueData.value?.collect_contact ? { phone: phone.value.trim(), note: note.value.trim() } : {}),
       }),
-    })
+    }, body => { if (body && typeof body === 'object' && 'field' in body) field = body.field })
     resetSlots()
     guest.value = ''
     phone.value = ''
@@ -91,7 +99,11 @@ async function book() {
     submittedPolicy.value = result.cancellation_policy ?? null
     confirmation.value = `Solicitud recibida. Todavía no está confirmada. Si el horario empieza sin confirmación, la solicitud vence. Referencia: ${result.id}.`
   } catch (err) {
-    showError(err, 'No se pudo solicitar la reserva.')
+    if (err instanceof ApiError && err.status === 422 && venueData.value?.collect_contact && (field === 'phone' || field === 'note')) {
+      rejectField(field, err.message)
+    } else if (err instanceof ApiError && (err.status === 409 || err.status === 429) && field === 'start_at') {
+      rejectField(field, err.message)
+    } else showError(err, 'No se pudo solicitar la reserva.')
   } finally {
     busy.value = false
   }
@@ -129,19 +141,20 @@ onMounted(async () => {
           <button class="primary" :disabled="busy">Consultar horarios</button>
         </form>
         <p v-if="searched && !slots.length">No hay lugares para esa fecha y cantidad de personas.</p>
-        <form v-if="slots.length" class="stack" @submit.prevent="book">
+        <form v-if="slots.length" ref="fieldForm" class="stack" @submit.prevent="book">
           <label>Horario
-            <select v-model="slot" required :disabled="busy">
+            <select v-model="slot" v-bind="fieldAttrs('start_at')" required :disabled="busy" @change="clearField('start_at')">
               <option value="" disabled>Elegí un horario</option>
               <option v-for="start in slots" :key="start" :value="start">{{ localTime(start) }}</option>
             </select>
           </label>
-          <label>Nombre<input v-model="guest" autocomplete="name" maxlength="80" required :disabled="busy" /></label>
+          <label>Nombre<input v-model="guest" v-bind="fieldAttrs('guest_name')" autocomplete="name" maxlength="80" required :disabled="busy" @input="clearField('guest_name')" /></label>
           <template v-if="venueData.collect_contact">
-            <label>Teléfono con código de país<input v-model="phone" type="tel" autocomplete="tel" maxlength="48" required :disabled="busy" /></label>
-            <p>Usamos tu teléfono para esta reserva. Si es un celular argentino, empezá con +54 9.</p>
-            <label>Nota para esta reserva (opcional)<input v-model="note" maxlength="300" :disabled="busy" /></label>
+            <label>Teléfono con código de país<input v-model="phone" v-bind="fieldAttrs('phone', 'reservation-phone-help')" type="tel" autocomplete="tel" maxlength="48" required :disabled="busy" @input="clearField('phone')" /></label>
+            <p id="reservation-phone-help">Usamos tu teléfono para esta reserva. Si es un celular argentino, empezá con +54 9.</p>
+            <label>Nota para esta reserva (opcional)<input v-model="note" v-bind="fieldAttrs('note')" maxlength="300" :disabled="busy" @input="clearField('note')" /></label>
           </template>
+          <p v-if="fieldError" :id="fieldId" class="error" role="alert">{{ fieldError }}</p>
           <button class="primary" :disabled="busy || !slot">Solicitar reserva</button>
         </form>
       </template>

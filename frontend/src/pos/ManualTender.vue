@@ -50,6 +50,11 @@ const parsedAmount = computed(() => {
   const match = /^([0-9]{1,9})(?:,([0-9]{1,2}))?$/.exec(amount.value)
   return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : 0
 })
+const amountError = computed(() => {
+  if (!amount.value || !status.value) return ''
+  if (!parsedAmount.value) return 'Ingresá un importe mayor que cero, con hasta dos decimales separados por coma.'
+  return parsedAmount.value > status.value.saldo_centavos ? 'El importe supera el saldo por registrar.' : ''
+})
 const validID = (value: unknown): value is string => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value)
 const permitted = () => !controller.signal.aborted && props.allowed()
 const signal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
@@ -215,7 +220,10 @@ onUnmounted(() => controller.abort())
       </div>
       <form v-if="status.saldo_centavos > 0 && !correcting" class="gomar-feature-actions" @submit.prevent="save('record')">
         <label>Importe ingresado
-          <input v-model="amount" data-focus-next inputmode="decimal" placeholder="0,00" :disabled="busy || uncertain" />
+          <input
+            v-model="amount" :aria-invalid="amountError ? true : undefined"
+            :aria-describedby="amountError ? 'tender-amount-error' : undefined" data-focus-next inputmode="decimal" placeholder="0,00" :disabled="busy || uncertain"
+          />
         </label>
         <label>Medio usado
           <select v-model="method" :disabled="busy || uncertain">
@@ -225,6 +233,7 @@ onUnmounted(() => controller.abort())
         </label>
         <button type="submit" :disabled="!method || !parsedAmount || parsedAmount > status.saldo_centavos || busy || uncertain">Anotar importe</button>
       </form>
+      <p v-if="amountError && status.saldo_centavos > 0 && !correcting" id="tender-amount-error" class="error" role="status">{{ amountError }}</p>
     </template>
   </section>
 </template>

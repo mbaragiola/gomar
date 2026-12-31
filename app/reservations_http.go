@@ -111,6 +111,22 @@ func (a *app) registerReservationPublic(add func(string, string, http.HandlerFun
 			return 0, nil, err
 		}
 		result, err := s.requestPublic(r.Context(), venue, in, clock(), a.reservationContacts)
+		// Attach only known booking errors to controls. Never echo guest input
+		// or infer a field from generic validation or service failures.
+		if issue, ok := err.(problem); ok {
+			var field string
+			switch issue {
+			case reservationInvalidPhone:
+				field = "phone"
+			case reservationInvalidNote:
+				field = "note"
+			case reservationConflict, reservationQueueFull:
+				field = "start_at"
+			}
+			if field != "" {
+				return issue.status, map[string]string{"detail": issue.detail, "field": field}, nil
+			}
+		}
 		return 201, result, err
 	}))
 }

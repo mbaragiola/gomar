@@ -7,6 +7,7 @@ import PrecloseSummary from './PrecloseSummary.vue'
 import { compareSaleReceipt } from './sale-review'
 import { receiptClock, saleTimeHandoff } from './sale-time'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useFieldFeedback } from '../fieldFeedback'
 import { ApiError, request } from '../api'
 import { localDateTime, money } from '../format'
 import { matchesWorkspaceReference, workspaceHref } from '../workspace-selection'
@@ -62,7 +63,9 @@ const reviewingSale = ref('')
 const reviewOutcome = ref<{ id: string; state: 'conflict' | 'unresolved' }>()
 const basket = ref(new Map<number, number>())
 const barcode = ref('')
-const scanError = ref('')
+const { fieldForm: scanForm, fieldId: scanErrorId, fieldError: scanError, fieldAttrs: scanAttrs,
+  clearField: clearScan, rejectField: rejectScan } = useFieldFeedback<'barcode'>()
+const scanLimit = ref('')
 const payment = ref<PaymentMethod | ''>('')
 const notice = ref('')
 const error = ref('')
@@ -147,7 +150,8 @@ function resetCart() {
   basketSaveID = undefined
   basket.value = new Map()
   barcode.value = ''
-  scanError.value = ''
+  clearScan()
+  scanLimit.value = ''
   payment.value = ''
   needsConfirm.value = false
   prebillOpen.value = false
@@ -582,15 +586,16 @@ function scanBarcode() {
   }
   const code = barcode.value
   barcode.value = ''
+  clearScan()
+  scanLimit.value = ''
   const product = productByBarcode(current.catalog, code)
   if (!product) {
-    scanError.value = 'No se encontró un producto activo con ese código en el catálogo de esta caja.'
+    rejectScan('barcode', 'No se encontró un producto activo con ese código en el catálogo de esta caja.')
     return
   }
   const before = basket.value.get(product.id) ?? 0
   quantity(product.id, 1)
-  scanError.value = (basket.value.get(product.id) ?? 0) === before
-    ? 'No se pudo agregar. Revisá el límite de productos o cantidades.' : ''
+  if ((basket.value.get(product.id) ?? 0) === before) scanLimit.value = 'No se pudo agregar. Revisá el límite de productos o cantidades.'
 }
 
 async function complete() {
@@ -863,13 +868,14 @@ onUnmounted(() => {
         <div class="section-heading"><h2>{{ grant.label }}</h2><button type="button" @click="endShift('Caja bloqueada.', true)">Bloquear caja</button></div>
         <p>{{ pending }} ventas pendientes · Catálogo guardado al habilitar la caja.</p>
         <p v-if="verifying" role="status">Verificando la cuenta…</p>
-        <form class="gomar-feature-actions" aria-label="Agregar producto por código" @submit.prevent="scanBarcode">
+        <form ref="scanForm" class="gomar-feature-actions" aria-label="Agregar producto por código" @submit.prevent="scanBarcode">
           <label>Código de barras
-            <input v-model="barcode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="cartControlsLocked" />
+            <input v-model="barcode" v-bind="scanAttrs('barcode')" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="cartControlsLocked" @input="clearScan(); scanLimit = ''" />
           </label>
           <button type="submit" :disabled="!barcode || cartControlsLocked">Agregar por código</button>
         </form>
-        <p v-if="scanError" class="error" role="alert">{{ scanError }}</p>
+        <p v-if="scanError" :id="scanErrorId" class="error" role="alert">{{ scanError }}</p>
+        <p v-if="scanLimit" class="error" role="alert">{{ scanLimit }}</p>
         <ul class="gomar-feature-list" aria-label="Catálogo">
           <li v-for="item in grant.catalog" :key="item.id" class="pos-catalog-row">
             <span>{{ item.nombre }} <small>{{ fmt(item.precio_centavos) }}</small></span>
